@@ -1,0 +1,179 @@
+// Package config reads every environment variable the application uses.
+// It is the single source of truth: no other package calls os.Getenv.
+//
+// No setting has a default that points at a real service or address: email
+// addresses, keys and storage are always set by whoever runs the CMS. In
+// production the CMS refuses to start without them.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/mail"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// Config is the whole application configuration.
+type Config struct {
+	Env         string // "dev" or "prod"
+	ListenAddr  string // address the HTTP server binds (behind the website's nginx)
+	SiteURL     string // the public site's base URL, no trailing slash
+	DatabaseURL string
+	// TrustedProxies are the addresses whose X-Forwarded-For is believed (nginx).
+	TrustedProxies []string
+	// TemplateDir, when set, reads the public page templates from this folder
+	// on every request (development), instead of the copies built into the binary.
+	TemplateDir string
+	Contact     ContactConfig
+	Auth        AuthConfig
+	Storage     StorageConfig
+	Mail        MailConfig
+	Timezone    *time.Location
+	// PageCache turns on the in-memory page cache (PAGE_CACHE=on|off). It
+	// defaults to on in production and off in dev.
+	PageCache bool
+}
+
+// ContactConfig says where enquiry emails go and who they come from.
+type ContactConfig struct {
+	ToEmail   string
+	FromEmail string
+}
+
+// AuthConfig holds the session secret.
+type AuthConfig struct {
+	JWTSecret string
+}
+
+// StorageConfig is the Google Cloud Storage bucket for uploaded images.
+type StorageConfig struct {
+	Bucket          string
+	CredentialsFile string
+	// ImageVariants turns on srcset for the WebP variants. Leave it off until
+	// every stored image has them.
+	ImageVariants bool
+}
+
+// PublicPrefix is the public URL prefix of objects in the bucket.
+func (s StorageConfig) PublicPrefix() string {
+	if s.Bucket == "" {
+		return ""
+	}
+	return "https://storage.googleapis.com/" + s.Bucket + "/"
+}
+
+// MailConfig is Resend.
+type MailConfig struct {
+	ResendAPIKey string
+}
+
+// IsDev reports whether the app runs in development mode.
+func (c *Config) IsDev() bool { return c.Env == "dev" }
+
+// Load reads the configuration from the environment and validates it.
+func Load() (*Config, error) { return load(os.Getenv) }
+
+func load(get func(string) string) (*Config, error) {
+	str := func(key, def string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return def
+	}
+	cfg := &Config{
+		Env:            str("ENV", "prod"),
+		ListenAddr:     str("LISTEN_ADDR", "127.0.0.1:8090"),
+		SiteURL:        strings.TrimRight(str("SITE_URL", ""), "/"),
+		DatabaseURL:    str("DATABASE_URL", ""),
+		TrustedProxies: list(str("TRUSTED_PROXIES", "127.0.0.1,::1")),
+		TemplateDir:    str("TEMPLATE_DIR", ""),
+		Contact: ContactConfig{
+			ToEmail:   str("CONTACT_TO_EMAIL", ""),
+			FromEmail: str("CONTACT_FROM_EMAIL", ""),
+		},
+		Auth: AuthConfig{JWTSecret: str("JWT_SECRET", "")},
+		Storage: StorageConfig{
+			Bucket:          str("GOOGLE_CLOUD_BUCKET", ""),
+			CredentialsFile: str("GOOGLE_APPLICATION_CREDENTIALS", ""),
+			ImageVariants:   str("IMAGE_VARIANTS", "") == "true",
+		},
+		Mail: MailConfig{ResendAPIKey: str("RESEND_API_KEY", "")},
+	}
+	switch str("PAGE_CACHE", "") {
+	case "on":
+		cfg.PageCache = true
+	case "off":
+		cfg.PageCache = false
+	default:
+		cfg.PageCache = cfg.Env != "dev"
+	}
+	loc, err := time.LoadLocation(str("SITE_TIMEZONE", "Europe/London"))
+	if err != nil {
+		return nil, fmt.Errorf("SITE_TIMEZONE: %w", err)
+	}
+	cfg.Timezone = loc
+	return cfg, cfg.validate()
+}
+
+func (c *Config) validate() error {
+	var errs []error
+	if c.Env != "dev" && c.Env != "prod" {
+		errs = append(errs, fmt.Errorf("ENV must be dev or prod, got %q", c.Env))
+	}
+	if c.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	u, err := url.Parse(c.SiteURL)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		errs = append(errs, fmt.Errorf("SITE_URL must be an absolute http(s) URL, got %q", c.SiteURL))
+	} else if c.Env == "prod" && u.Scheme != "https" {
+		errs = append(errs, errors.New("SITE_URL must use https in production"))
+	}
+	if c.Auth.JWTSecret != "" && len(c.Auth.JWTSecret) < 32 {
+		errs = append(errs, errors.New("JWT_SECRET must be at least 32 characters"))
+	}
+	for _, e := range []struct{ key, value string }{
+		{"CONTACT_TO_EMAIL", c.Contact.ToEmail}, {"CONTACT_FROM_EMAIL", c.Contact.FromEmail},
+	} {
+		if e.value == "" {
+			continue
+		}
+		if a, err := mail.ParseAddress(e.value); err != nil || a.Address != e.value {
+			errs = append(errs, fmt.Errorf("%s must be a plain email address, got %q", e.key, e.value))
+		}
+	}
+	if (c.Storage.Bucket == "") != (c.Storage.CredentialsFile == "") {
+		errs = append(errs, errors.New("GOOGLE_CLOUD_BUCKET and GOOGLE_APPLICATION_CREDENTIALS go together"))
+	}
+	if c.Env == "prod" {
+		for _, req := range []struct{ key, value string }{
+			{"JWT_SECRET", c.Auth.JWTSecret},
+			{"CONTACT_TO_EMAIL", c.Contact.ToEmail},
+			{"CONTACT_FROM_EMAIL", c.Contact.FromEmail},
+			{"RESEND_API_KEY", c.Mail.ResendAPIKey},
+			{"GOOGLE_CLOUD_BUCKET", c.Storage.Bucket},
+			{"GOOGLE_APPLICATION_CREDENTIALS", c.Storage.CredentialsFile},
+		} {
+			if req.value == "" {
+				errs = append(errs, fmt.Errorf("%s is required in production", req.key))
+			}
+		}
+		if c.TemplateDir != "" {
+			errs = append(errs, errors.New("TEMPLATE_DIR is for development only"))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func list(s string) []string {
+	var out []string
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}

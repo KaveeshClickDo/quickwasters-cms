@@ -1,0 +1,32 @@
+package views
+
+// Parts shared by the editor pages.
+
+templ SEOForm(action string, f Form) {
+	<form class="form-grid" hx-post={ action } hx-target="this" hx-swap="outerHTML" novalidate>
+		@SectionHeading("globe", "Search engines", "The page uses these exactly. Left empty, the post's own title and summary are used.", nil)
+		@FormError(f.Error)
+		@FieldSpan("full", "SEO title", "About 50–60 characters; shown as the search result's headline.", f.Err("seo_title")) {
+			<input name="seo_title" value={ f.Value("seo_title") } maxlength="200" data-count-to="70"/>
+		}
+		@FieldSpan("full", "Meta description", "About 150–160 characters.", f.Err("meta_description")) {
+			<textarea name="meta_description" rows="3" maxlength="500" data-count-to="170">{ f.Value("meta_description") }</textarea>
+		}
+		@FieldSpan("full", "Canonical URL", "Usually the page's own address. Leave empty to use it.", f.Err("canonical_url")) {
+			<input type="url" name="canonical_url" value={ f.Value("canonical_url") } maxlength="500" placeholder="https://…"/>
+		}
+		@FieldSpan("full", "Structured data (JSON-LD)", "A JSON object printed in the page as is. Leave empty for none.", f.Err("structured_data")) {
+			<textarea name="structured_data" rows="10" class="mono" spellcheck="false">{ f.Value("structured_data") }</textarea>
+		}
+		@SaveActions("Save SEO")
+	</form>
+}
+
+templ SaveActions(label string) {
+	<div class="form-actions full">
+		<button type="submit" class="btn btn-primary">
+			<span class="when-idle">{ label }</span>
+			<span class="when-busy">Saving…</span>
+		</button>
+	</div>
+}

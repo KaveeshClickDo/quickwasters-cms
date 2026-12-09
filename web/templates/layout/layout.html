@@ -1,0 +1,19 @@
+{{/* The page skeleton. nginx replaces the include lines with the website's
+     shared header and footer. A page defines "content", and may define "head". */}}
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{template "seo-head" .Meta}}
+{{block "head" .}}{{end}}
+</head>
+<body>
+{{include "/parts/header.html"}}
+<main id="main">
+{{template "content" .}}
+</main>
+{{include "/parts/footer.html"}}
+</body>
+</html>
+{{end}}

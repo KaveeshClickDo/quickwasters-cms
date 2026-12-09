@@ -1,0 +1,283 @@
+package web
+
+import (
+	"html/template"
+	"math"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"quickwasters-cms/repository"
+	"quickwasters-cms/richtext"
+)
+
+// The blog keeps the current site's addresses: /blog/ and /blog/page/2/ for
+// the list, /category/name/ (and /category/name/page/2/) for a category, and
+// /post-name/ for a post (served through Fallback).
+
+const blogsPerPage = 6
+
+// BlogsPage is the view model of pages/blog-list.html (the list and category pages).
+type BlogsPage struct {
+	Blogs      []repository.BlogCard
+	Categories []repository.BlogCategory
+	Category   *repository.BlogCategory // nil on /blog/
+	Pager      Pager
+}
+
+// Pager is the numbered pagination.
+type Pager struct {
+	Current, Total int
+	PrevURL        string
+	NextURL        string
+	Links          []PageLink
+}
+
+// PageLink is one entry: a page number, or an ellipsis when Gap is set.
+type PageLink struct {
+	Number int
+	URL    string
+	Gap    bool
+}
+
+// pageURL is the address of page n of a list whose first page is base ("/blog/").
+func pageURL(base string, n int) string {
+	if n <= 1 {
+		return base
+	}
+	return base + "page/" + strconv.Itoa(n) + "/"
+}
+
+// NewPager builds the pagination: up to five numbers around the current page,
+// plus the first and last with ellipses. base is the list's first page.
+func NewPager(current, total int, base string) Pager {
+	p := Pager{Current: current, Total: total}
+	if total <= 1 {
+		return p
+	}
+	start := max(1, current-2)
+	end := min(total, start+4)
+	if end-start+1 < 5 {
+		start = max(1, end-4)
+	}
+	if start > 1 {
+		p.Links = append(p.Links, PageLink{Number: 1, URL: pageURL(base, 1)})
+		if start > 2 {
+			p.Links = append(p.Links, PageLink{Gap: true})
+		}
+	}
+	for i := start; i <= end; i++ {
+		p.Links = append(p.Links, PageLink{Number: i, URL: pageURL(base, i)})
+	}
+	if end < total {
+		if end < total-1 {
+			p.Links = append(p.Links, PageLink{Gap: true})
+		}
+		p.Links = append(p.Links, PageLink{Number: total, URL: pageURL(base, total)})
+	}
+	if current > 1 {
+		p.PrevURL = pageURL(base, current-1)
+	}
+	if current < total {
+		p.NextURL = pageURL(base, current+1)
+	}
+	return p
+}
+
+// listPage reads {n} from ".../page/{n}/". It answers false after sending a
+// redirect (page 1 lives at the list's own address) or a 404.
+func (h *Handlers) listPage(w http.ResponseWriter, r *http.Request, base string) (int, bool) {
+	raw := r.PathValue("n")
+	if raw == "" {
+		return 1, true
+	}
+	n, err := strconv.Atoi(raw)
+	switch {
+	case err != nil || n < 1 || strconv.Itoa(n) != raw:
+		h.NotFound(w, r)
+		return 0, false
+	case n == 1:
+		http.Redirect(w, r, base, http.StatusMovedPermanently)
+		return 0, false
+	}
+	return n, true
+}
+
+// Blogs serves GET /blog/ and /blog/page/{n}/.
+func (h *Handlers) Blogs(w http.ResponseWriter, r *http.Request) {
+	const base = "/blog/"
+	page, ok := h.listPage(w, r, base)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	blogs, total, err := h.Content.ListBlogs(ctx, nil, blogsPerPage, (page-1)*blogsPerPage)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	pages := int(math.Ceil(float64(total) / blogsPerPage))
+	if page > max(pages, 1) {
+		h.NotFound(w, r)
+		return
+	}
+	view := BlogsPage{Blogs: blogs, Pager: NewPager(page, pages, base)}
+	if view.Categories, err = h.Content.BlogCategories(ctx); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	site := h.Config.SiteURL
+	own := site + pageURL(base, page)
+	m := DefaultMeta(own)
+	m.Simple(PageTitle("Blog"), "", own)
+	crumbs := []Crumb{{Name: "Blog", Href: base}}
+	m.JSONLD = append(m.JSONLD, BreadcrumbJSONLD(site, crumbs))
+	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, Page: view})
+}
+
+// BlogCategory serves GET /category/{slug}/ and /category/{slug}/page/{n}/.
+func (h *Handlers) BlogCategory(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cat, err := h.Content.BlogCategoryBySlug(ctx, r.PathValue("slug"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	base := "/category/" + cat.Slug + "/"
+	page, ok := h.listPage(w, r, base)
+	if !ok {
+		return
+	}
+	blogs, total, err := h.Content.ListBlogs(ctx, &cat.ID, blogsPerPage, (page-1)*blogsPerPage)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	pages := int(math.Ceil(float64(total) / blogsPerPage))
+	if page > max(pages, 1) {
+		h.NotFound(w, r)
+		return
+	}
+	view := BlogsPage{Blogs: blogs, Category: cat, Pager: NewPager(page, pages, base)}
+	if view.Categories, err = h.Content.BlogCategories(ctx); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	site := h.Config.SiteURL
+	own := site + pageURL(base, page)
+	m := DefaultMeta(own)
+	m.Simple(PageTitle(cat.Name), cat.Description, own)
+	crumbs := []Crumb{{Name: "Blog", Href: "/blog/"}, {Name: cat.Name, Href: base}}
+	m.JSONLD = append(m.JSONLD, BreadcrumbJSONLD(site, crumbs))
+	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, Page: view})
+}
+
+// BlogPostPage is the view model of pages/blog-post.html.
+type BlogPostPage struct {
+	*repository.Blog
+	ContentHTML template.HTML
+	ReadingTime int // minutes, 220 words a minute
+	URL         string
+	Related     []repository.BlogCard
+}
+
+var tagRE = regexp.MustCompile(`<[^>]*>`)
+
+// readingTime counts words: tags and &nbsp; become spaces.
+func readingTime(html string) int {
+	text := strings.ReplaceAll(tagRE.ReplaceAllString(html, " "), "&nbsp;", " ")
+	return max(1, int(math.Ceil(float64(len(strings.Fields(text)))/220)))
+}
+
+// BlogPost serves a post at /{slug}/. A post without its own SEO title or
+// description uses its title and summary.
+func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string) {
+	blog, err := h.Content.BlogBySlug(r.Context(), slug)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	related, err := h.relatedBlogs(r, blog)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	site := h.Config.SiteURL
+	path := "/" + blog.Slug + "/"
+	own := site + path
+	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own, Related: related}
+
+	m := DefaultMeta(own)
+	title, desc := blog.SEOTitle, blog.MetaDescription
+	if title == "" {
+		title = PageTitle(blog.Title)
+	}
+	if desc == "" {
+		desc = blog.Summary
+	}
+	m.Simple(title, desc, own)
+	if blog.CanonicalURL != "" {
+		m.Canonical = blog.CanonicalURL
+	}
+	if blog.Noindex {
+		m.Robots = "noindex"
+	}
+	m.OG.Type = "article"
+	if blog.ImageURL != "" {
+		m.OG.Images = []OGImage{{URL: blog.ImageURL}}
+		m.Twitter.Card, m.Twitter.Image = "summary_large_image", blog.ImageURL
+		m.Preloads = []Preload{h.imagePreload(blog.ImageURL, "(max-width: 768px) 100vw, 768px")}
+	}
+	m.Article = &Article{PublishedTime: isoTime(blog.PublishedAt), ModifiedTime: isoTime(blog.UpdatedAt), Section: blog.CategoryName}
+	crumbs := []Crumb{{Name: "Blog", Href: "/blog/"}, {Name: blog.Title, Href: path}}
+	m.JSONLD = append(m.JSONLD, BreadcrumbJSONLD(site, crumbs))
+	if len(blog.StructuredData) > 0 && string(blog.StructuredData) != "null" {
+		m.JSONLD = append(m.JSONLD, blog.StructuredData)
+	}
+	h.render(w, r, http.StatusOK, "blog-post.html", PageData{Meta: m, Crumbs: crumbs, Page: view})
+}
+
+// imagePreload is the preload hint for a page's largest image.
+func (h *Handlers) imagePreload(url, sizes string) Preload {
+	p := Preload{Href: url}
+	if set := h.Images.Srcset(url); set != "" {
+		p.ImageSrcset, p.ImageSizes = set, sizes
+	}
+	return p
+}
+
+// relatedBlogs: up to three posts from the same category (newest of the
+// category's six newest), topped up with the newest posts overall.
+func (h *Handlers) relatedBlogs(r *http.Request, blog *repository.Blog) ([]repository.BlogCard, error) {
+	same, _, err := h.Content.ListBlogs(r.Context(), &blog.CategoryID, 6, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]repository.BlogCard, 0, 3)
+	seen := map[string]bool{blog.ID: true}
+	for _, b := range same {
+		if !seen[b.ID] {
+			seen[b.ID] = true
+			out = append(out, b)
+		}
+	}
+	if len(out) >= 3 {
+		return out[:3], nil
+	}
+	recent, _, err := h.Content.ListBlogs(r.Context(), nil, 6, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range recent {
+		if !seen[b.ID] && len(out) < 3 {
+			seen[b.ID] = true
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+// isoTime formats a time for article:* tags, in UTC.
+func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }

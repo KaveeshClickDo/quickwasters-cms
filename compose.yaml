@@ -1,0 +1,30 @@
+# Development: the CMS's PostgreSQL, on this PC only. `go run ./tools/dev` starts it for you; on its own (for the
+# database tests): docker compose up --detach --wait
+# The data stays in the "db" volume until `go run ./tools/dev -reset` or `docker compose down --volumes`.
+name: quickwasters-cms
+
+services:
+  db:
+    image: postgres:18.7-alpine   # the major version production runs
+    # The name tells the development database apart from any other: tools/dev
+    # adds sample data and its known owner login only to a database with it.
+    command: ["postgres", "-c", "cluster_name=quickwasters-dev"]
+    environment:
+      POSTGRES_USER: qw
+      POSTGRES_PASSWORD: qw-dev
+      POSTGRES_DB: qw
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db:/var/lib/postgresql   # PostgreSQL 18 images keep their data under this folder
+    healthcheck:
+      # Over TCP: while the image sets up a new database it runs a server that
+      # only answers on its socket, so a socket check would pass too early.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=qw", "--dbname=qw"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  db:

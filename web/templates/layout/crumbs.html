@@ -1,0 +1,5 @@
+{{/* The visible breadcrumb trail: a []Crumb after "Home". */}}
+{{define "crumbs"}}{{if .}}<nav class="breadcrumbs" aria-label="Breadcrumb"><ol>
+<li><a href="/">Home</a></li>
+{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
+{{end}}</ol></nav>{{end}}{{end}}

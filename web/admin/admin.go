@@ -1,0 +1,212 @@
+// Package admin is the content admin at /admin (Go + templ + HTMX). Staff sign
+// in at /admin/login; only ADMIN users reach the rest. CSRF is covered by the
+// server-wide http.CrossOriginProtection. Every write purges the public page cache.
+package admin
+
+import (
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/a-h/templ"
+
+	"quickwasters-cms/auth"
+	"quickwasters-cms/httpx"
+	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
+	"quickwasters-cms/storage"
+	"quickwasters-cms/web/admin/views"
+)
+
+//go:embed static
+var staticFiles embed.FS
+
+// Purger clears the public page cache.
+type Purger interface{ Purge() }
+
+// Admin serves /admin.
+type Admin struct {
+	Store    Store
+	Uploader *services.ImageUploader // nil: uploads unavailable
+	Files    storage.Store           // deletes replaced and removed images; may be nil
+	Cache    Purger
+	Log      *slog.Logger
+	Secure   bool
+
+	// Sign-in.
+	Sessions   *auth.Sessions
+	Accounts   repository.Accounts
+	LoginLimit *httpx.Limiter
+	ClientIP   func(*http.Request) string // nil: the connection address
+
+	assetVersion string
+}
+
+// Handler returns the /admin routes, guarded for ADMIN users.
+func (a *Admin) Handler() http.Handler {
+	sub, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		panic(err)
+	}
+	a.assetVersion = assetHash(sub)
+	static := http.StripPrefix("/admin/static/", http.FileServer(http.FS(sub)))
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /admin/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		static.ServeHTTP(w, r)
+	}))
+	mux.HandleFunc("GET /admin/login", a.showLogin)
+	mux.HandleFunc("POST /admin/login", a.login)
+	mux.HandleFunc("POST /admin/logout", a.logout)
+	guarded := http.NewServeMux()
+	a.routes(guarded)
+	mux.Handle("/admin", a.requireAdmin(guarded))
+	mux.Handle("/admin/", a.requireAdmin(guarded))
+	return mux
+}
+
+func assetHash(fsys fs.FS) string {
+	h := sha256.New()
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := fs.ReadFile(fsys, p)
+			h.Write([]byte(p))
+			h.Write(b)
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// requireAdmin sends signed-out visitors, and accounts without admin access, to /admin/login.
+func (a *Admin) requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		u := auth.FromContext(r.Context())
+		switch {
+		case !u.IsAdmin():
+			target := "/admin/login"
+			if r.Method == http.MethodGet && u == nil {
+				target += "?next=" + url.QueryEscape(r.URL.RequestURI())
+			}
+			a.redirect(w, r, target)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
+// redirect performs a full-page redirect for normal and HTMX requests.
+func (a *Admin) redirect(w http.ResponseWriter, r *http.Request, target string) {
+	if isHTMX(r) {
+		w.Header().Set("HX-Redirect", target)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// render writes a templ component as HTML.
+func (a *Admin) render(w http.ResponseWriter, r *http.Request, status int, c templ.Component) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := c.Render(r.Context(), w); err != nil && a.Log != nil {
+		a.Log.Error("admin render", "path", r.URL.Path, "err", err)
+	}
+}
+
+// page renders content inside the admin shell.
+func (a *Admin) page(w http.ResponseWriter, r *http.Request, title string, content templ.Component) {
+	shell := views.Shell{Title: title, Path: r.URL.Path, AssetVersion: a.assetVersion, User: auth.FromContext(r.Context()), Flash: a.takeFlash(w, r)}
+	collapsed := false
+	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
+		collapsed = true
+	}
+	ctx := templ.WithChildren(r.Context(), content)
+	a.render(w, r.WithContext(ctx), http.StatusOK, views.Page(shell, collapsed))
+}
+
+const (
+	flashCookie   = "admin_flash"
+	sidebarCookie = "admin_sidebar"
+)
+
+func (a *Admin) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/admin", MaxAge: maxAge, HttpOnly: true, Secure: a.Secure, SameSite: http.SameSiteLaxMode})
+}
+
+// flash stores a toast for the next full page (after a redirect).
+func (a *Admin) flash(w http.ResponseWriter, kind, message string) {
+	data, _ := json.Marshal(views.Flash{Kind: kind, Message: message})
+	a.setCookie(w, flashCookie, base64.RawURLEncoding.EncodeToString(data), 60)
+}
+
+func (a *Admin) takeFlash(w http.ResponseWriter, r *http.Request) *views.Flash {
+	c, err := r.Cookie(flashCookie)
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	a.setCookie(w, flashCookie, "", -1)
+	data, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return nil
+	}
+	var f views.Flash
+	if json.Unmarshal(data, &f) != nil || f.Message == "" {
+		return nil
+	}
+	return &f
+}
+
+func (a *Admin) sidebarPreference(w http.ResponseWriter, r *http.Request) {
+	value := "0"
+	if r.FormValue("collapsed") == "true" {
+		value = "1"
+	}
+	a.setCookie(w, sidebarCookie, value, 365*24*3600)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// changed runs after every successful write: the public site must show it.
+func (a *Admin) changed() {
+	if a.Cache != nil {
+		a.Cache.Purge()
+	}
+}
+
+// removeFiles deletes stored images (and their variants) that are no longer
+// referenced. Failures are logged, never shown: the content change stands.
+func (a *Admin) removeFiles(ctx context.Context, urls ...string) {
+	if a.Files == nil {
+		return
+	}
+	for _, u := range urls {
+		if u == "" {
+			continue
+		}
+		if err := storage.DeleteWithVariants(ctx, a.Files, u); err != nil && a.Log != nil {
+			a.Log.Warn("admin: image not deleted", "url", u, "err", err)
+		}
+	}
+}
+
+func trimAll(values url.Values) {
+	for k, vs := range values {
+		for i := range vs {
+			vs[i] = strings.TrimSpace(vs[i])
+		}
+		values[k] = vs
+	}
+}

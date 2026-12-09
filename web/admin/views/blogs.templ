@@ -1,0 +1,175 @@
+package views
+
+import "quickwasters-cms/repository"
+
+type BlogsData struct {
+	ListData
+	Items []repository.AdminBlogRow
+}
+
+templ BlogsPage(d BlogsData) {
+	<div class="page">
+		@PageHeader("Content", "Blog posts", "Posts on /blogs, newest first.", newBlogButton())
+		@Toolbar(d.Count) {
+			@FilterForm("/admin/blogs") {
+				@SearchBox("q", d.Query, "Search posts")
+			}
+		}
+		@Results(d.Path, "data-card") {
+			if len(d.Items) == 0 {
+				@EmptyState("book-open", ternary(d.Total == 0, "No posts yet", "No matches"), "")
+			} else {
+				<table>
+					<thead><tr><th></th><th>Post</th><th>Category</th><th>SEO</th><th>Published</th><th>Updated</th><th></th></tr></thead>
+					<tbody>
+						for _, b := range d.Items {
+							<tr>
+								<td class="thumb-cell">
+									if b.ImageURL != "" {
+										<img src={ b.ImageURL } alt="" loading="lazy" class="table-thumb"/>
+									}
+								</td>
+								<td>
+									<a href={ templ.SafeURL("/admin/blogs/" + b.ID) }><strong>{ b.Title }</strong></a>
+									<div class="muted mono">/{ b.Slug }/</div>
+								</td>
+								<td>{ b.Category }</td>
+								<td>
+									if b.HasSEO {
+										@Badge(ToneSuccess, "Set")
+									} else {
+										@Badge(ToneWarning, "Missing")
+									}
+								</td>
+								<td>{ Day(b.CreatedAt) }</td>
+								<td>{ Day(b.UpdatedAt) }</td>
+								<td class="row-actions">
+									<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/admin/blogs/" + b.ID) } aria-label={ "Edit " + b.Title } title="Edit">
+										@Icon("pen-line", 16)
+									</a>
+									<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener" aria-label={ "View " + b.Title } title="View on the site">
+										@Icon("external-link", 16)
+									</a>
+									@IconButton("Delete "+b.Title, "trash-2", "danger", templ.Attributes{"hx-get": idURL("/admin/blogs", b.ID, "/delete"), "hx-target": "#modal"})
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		}
+	</div>
+}
+
+templ newBlogButton() {
+	<a class="btn btn-primary" href="/admin/blogs/new">
+		@Icon("plus", 16)
+		New post
+	</a>
+}
+
+type BlogEditor struct {
+	Blog       *repository.AdminBlog
+	Tab        string
+	Categories []Option
+	Form       Form
+	CanUpload  bool
+}
+
+var blogTabs = []Option{{"details", "Post"}, {"image", "Cover image"}, {"seo", "SEO"}}
+
+templ BlogEditorPage(e BlogEditor) {
+	<div class="page">
+		<a class="back-link" href="/admin/blogs">
+			@Icon("arrow-left", 15)
+			All posts
+		</a>
+		if e.Blog == nil {
+			@PageHeader("Content", "New post", "Write the post, then add a cover image and the SEO fields.", nil)
+		} else {
+			@PageHeader("Content", e.Blog.Title, "/"+e.Blog.Slug+"/ · updated "+DateTime(e.Blog.UpdatedAt), blogActions(e.Blog))
+			<nav class="tabs" aria-label="Post sections">
+				for _, t := range blogTabs {
+					<a href={ templ.SafeURL("/admin/blogs/" + e.Blog.ID + "?tab=" + t.Value) } class={ "tab", templ.KV("active", e.Tab == t.Value) }>{ t.Label }</a>
+				}
+			</nav>
+		}
+		<section class="data-card editor-card" id="tab-panel">
+			switch e.Tab {
+				case "image":
+					@BlogImageTab(e)
+				case "seo":
+					@SEOForm("/admin/blogs/"+e.Blog.ID+"/seo", e.Form)
+				default:
+					@BlogDetailsForm(e.Blog, e.Form, e.Categories)
+			}
+		</section>
+	</div>
+}
+
+templ blogActions(b *repository.AdminBlog) {
+	<a class="btn btn-secondary" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener">
+		@Icon("external-link", 16)
+		View on site
+	</a>
+}
+
+func blogDetailsAction(b *repository.AdminBlog) string {
+	if b == nil {
+		return "/admin/blogs"
+	}
+	return "/admin/blogs/" + b.ID + "/details"
+}
+
+templ BlogDetailsForm(b *repository.AdminBlog, f Form, categories []Option) {
+	<form class="form-grid" method="post" action={ templ.SafeURL(blogDetailsAction(b)) } hx-post={ blogDetailsAction(b) } hx-target="this" hx-swap="outerHTML" novalidate>
+		@FormError(f.Error)
+		@FieldSpan("span-2", "Title", "The post's heading.", f.Err("title")) {
+			<input name="title" value={ f.Value("title") } required maxlength="300" data-slug-source/>
+		}
+		@Field("Category", "", f.Err("category_id")) {
+			<select name="category_id" required>
+				@SelectOptions(categories, f.Value("category_id"), "Choose a category")
+			</select>
+		}
+		@FieldSpan("span-2", "Slug", "The post's address: /<slug>/. Changing it breaks existing links.", f.Err("slug")) {
+			<input name="slug" value={ f.Value("slug") } maxlength="200" pattern="[a-z0-9]+(-[a-z0-9]+)*" data-slug-target/>
+		}
+		@FieldSpan("full", "Summary", "Shown on blog cards and under the title.", f.Err("summary")) {
+			<textarea name="summary" rows="3" maxlength="1000" required>{ f.Value("summary") }</textarea>
+		}
+		@RichText("content", "Post", f.Value("content"), f.Err("content"))
+		<div class="form-actions full sticky-actions">
+			<button type="submit" class="btn btn-primary">
+				<span class="when-idle">{ ternary(b == nil, "Create post", "Save post") }</span>
+				<span class="when-busy">Saving…</span>
+			</button>
+		</div>
+	</form>
+}
+
+templ BlogImageTab(e BlogEditor) {
+	<div id="blog-image">
+		@SectionHeading("image", "Cover image", "Shown on the post, its card and social previews. Uploading replaces the current one.", nil)
+		if e.Blog.ImageURL != "" {
+			<img class="cover-preview" src={ e.Blog.ImageURL } alt=""/>
+		} else {
+			@EmptyState("image", "No cover image", "")
+		}
+		if e.CanUpload {
+			<form class="form-grid" method="post" enctype="multipart/form-data" action={ templ.SafeURL("/admin/blogs/" + e.Blog.ID + "/image") } hx-post={ "/admin/blogs/" + e.Blog.ID + "/image" } hx-encoding="multipart/form-data" hx-target="#tab-panel" hx-select="#blog-image" hx-swap="innerHTML">
+				@Field("New image", "JPEG, PNG or WebP, up to 10 MB.", "") {
+					<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required/>
+				}
+				<div class="form-actions full">
+					<button type="submit" class="btn btn-primary">
+						<span class="when-idle">Upload</span>
+						<span class="when-busy">Uploading…</span>
+					</button>
+				</div>
+			</form>
+		} else {
+			<p class="callout callout-warning">Image uploads are not configured on this server (GOOGLE_APPLICATION_CREDENTIALS).</p>
+		}
+	</div>
+}

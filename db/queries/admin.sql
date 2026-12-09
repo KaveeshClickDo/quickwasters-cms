@@ -1,0 +1,102 @@
+-- Admin. Every update sets updated_at; inserts get it from the column default.
+
+-- name: AdminCounts :one
+select (select count(*) from blog_posts)::bigint as blogs,
+       (select count(*) from blog_categories)::bigint as blog_categories,
+       (select count(*) from users)::bigint as users;
+
+-- ---- Blog categories --------------------------------------------------------
+
+-- name: AdminListBlogCategories :many
+select c.id, c.name, c.slug, c.description, c.updated_at,
+       ((select count(*) from blog_posts b where b.category_id = c.id)
+        + (select count(*) from blog_post_categories pc where pc.category_id = c.id))::bigint as blog_count
+  from blog_categories c
+ order by c.name;
+
+-- name: AdminGetBlogCategory :one
+select id, name, slug, description
+  from blog_categories where id = $1;
+
+-- name: AdminCreateBlogCategory :one
+insert into blog_categories (name, slug, description)
+values (sqlc.arg('name'), sqlc.arg('slug'), sqlc.arg('description'))
+returning id;
+
+-- name: AdminUpdateBlogCategory :execrows
+update blog_categories set name = sqlc.arg('name'), slug = sqlc.arg('slug'),
+       description = sqlc.arg('description'), updated_at = now()
+ where id = sqlc.arg('id');
+
+-- name: AdminBlogCategoryUses :one
+-- Posts in the category, as their main category or another one.
+select ((select count(*) from blog_posts b where b.category_id = sqlc.arg('id')::uuid)
+        + (select count(*) from blog_post_categories pc where pc.category_id = sqlc.arg('id')::uuid))::bigint;
+
+-- name: AdminDeleteBlogCategory :execrows
+-- The service refuses while posts use the category, and so do the foreign keys.
+delete from blog_categories where id = $1;
+
+-- name: AdminBlogCategorySlugTaken :one
+select exists (select 1 from blog_categories
+                where slug = sqlc.arg('slug')
+                  and (sqlc.narg('exclude_id')::uuid is null or id <> sqlc.narg('exclude_id')::uuid));
+
+-- ---- Blog posts --------------------------------------------------------------
+
+-- name: AdminListBlogs :many
+select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name,
+       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo
+  from blog_posts b join blog_categories c on c.id = b.category_id
+ order by b.created_at desc, b.id;
+
+-- name: AdminGetBlog :one
+select id, title, slug, category_id, summary, content, cover_image_url,
+       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at
+  from blog_posts where id = $1;
+
+-- name: AdminCreateBlog :one
+-- Published at once, as the editor has no draft or publish controls yet.
+insert into blog_posts (title, slug, category_id, summary, content, status, published_at)
+values (sqlc.arg('title'), sqlc.arg('slug'), sqlc.arg('category_id'), sqlc.arg('summary'),
+        sqlc.arg('content'), 'published', now())
+returning id;
+
+-- name: AdminUpdateBlog :execrows
+update blog_posts set title = sqlc.arg('title'), slug = sqlc.arg('slug'), category_id = sqlc.arg('category_id'),
+       summary = sqlc.arg('summary'), content = sqlc.arg('content'), updated_at = now()
+ where id = sqlc.arg('id');
+
+-- name: AdminSetBlogImage :one
+-- Returns the previous image so the caller can delete its file.
+update blog_posts b set cover_image_url = sqlc.arg('image_url'), updated_at = now()
+  from (select cover_image_url as old_url from blog_posts where id = sqlc.arg('id')) prev
+ where b.id = sqlc.arg('id')
+returning prev.old_url;
+
+-- name: AdminUpdateBlogSEO :execrows
+update blog_posts set seo_title = sqlc.arg('seo_title'), meta_description = sqlc.arg('meta_description'),
+       canonical_url = sqlc.arg('canonical_url'), structured_data = sqlc.narg('structured_data'), updated_at = now()
+ where id = sqlc.arg('id');
+
+-- name: AdminDeleteBlog :one
+delete from blog_posts where id = $1 returning cover_image_url;
+
+-- name: AdminBlogSlugTaken :one
+select exists (select 1 from blog_posts
+                where slug = sqlc.arg('slug')
+                  and (sqlc.narg('exclude_id')::uuid is null or id <> sqlc.narg('exclude_id')::uuid));
+
+-- ---- Staff accounts (create-admin) -------------------------------------------
+
+-- name: AdminPromoteUser :execrows
+-- create-admin on an existing account: an owner with the new password, enabled
+-- and unlocked.
+update users set role = 'owner', password_hash = sqlc.arg('password_hash'), disabled_at = null,
+       locked_until = null, failed_logins = 0, updated_at = now()
+ where id = sqlc.arg('id');
+
+-- name: AdminCreateOwner :one
+insert into users (email, name, role, password_hash)
+values (sqlc.arg('email'), sqlc.arg('name'), 'owner', sqlc.arg('password_hash'))
+returning id;

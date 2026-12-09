@@ -1,0 +1,25 @@
+{{/* The SEO head of every page: a Meta value. Empty fields print nothing. */}}
+{{define "seo-head"}}<title>{{.Title}}</title>
+{{with .Description}}<meta name="description" content="{{.}}">
+{{end}}{{with .Robots}}<meta name="robots" content="{{.}}">
+{{end}}{{with .Canonical}}<link rel="canonical" href="{{.}}">
+{{end}}{{with .OG.Locale}}<meta property="og:locale" content="{{.}}">
+{{end}}{{with .OG.Type}}<meta property="og:type" content="{{.}}">
+{{end}}{{with .OG.SiteName}}<meta property="og:site_name" content="{{.}}">
+{{end}}{{with .OG.Title}}<meta property="og:title" content="{{.}}">
+{{end}}{{with .OG.Description}}<meta property="og:description" content="{{.}}">
+{{end}}{{with .OG.URL}}<meta property="og:url" content="{{.}}">
+{{end}}{{range .OG.Images}}<meta property="og:image" content="{{.URL}}">
+{{with .Width}}<meta property="og:image:width" content="{{.}}">
+{{end}}{{with .Height}}<meta property="og:image:height" content="{{.}}">
+{{end}}{{with .Alt}}<meta property="og:image:alt" content="{{.}}">
+{{end}}{{end}}{{with .Article}}{{with .PublishedTime}}<meta property="article:published_time" content="{{.}}">
+{{end}}{{with .ModifiedTime}}<meta property="article:modified_time" content="{{.}}">
+{{end}}{{with .Section}}<meta property="article:section" content="{{.}}">
+{{end}}{{end}}{{with .Twitter.Card}}<meta name="twitter:card" content="{{.}}">
+{{end}}{{with .Twitter.Title}}<meta name="twitter:title" content="{{.}}">
+{{end}}{{with .Twitter.Description}}<meta name="twitter:description" content="{{.}}">
+{{end}}{{with .Twitter.Image}}<meta name="twitter:image" content="{{.}}">
+{{end}}{{range .Preloads}}<link rel="preload" as="image" href="{{.Href}}"{{with .ImageSrcset}} imagesrcset="{{.}}"{{end}}{{with .ImageSizes}} imagesizes="{{.}}"{{end}}{{with .Media}} media="{{.}}"{{end}} fetchpriority="high">
+{{end}}{{range .JSONLD}}<script type="application/ld+json">{{.}}</script>
+{{end}}{{end}}

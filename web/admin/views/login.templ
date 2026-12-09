@@ -1,0 +1,50 @@
+package views
+
+// LoginData is the staff sign-in page.
+type LoginData struct {
+	Email, Next, Error string
+	SignedInAs         string // a signed-in account without admin access
+	AssetVersion       string
+}
+
+templ LoginPage(d LoginData) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head("Sign in", d.AssetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card">
+					<div class="brand">
+						<div class="brand-mark">
+							@Icon("trash-2", 18)
+						</div>
+						<div class="brand-copy">
+							<strong>Quick Wasters</strong>
+							<span>Content admin</span>
+						</div>
+					</div>
+					if d.SignedInAs != "" {
+						<p class="callout callout-warning" role="alert">{ d.SignedInAs } has no access to the admin.</p>
+						<form method="post" action="/admin/logout">
+							<button type="submit" class="btn btn-secondary">Sign out</button>
+						</form>
+					} else {
+						<form class="form-grid" method="post" action="/admin/login">
+							@FormError(d.Error)
+							<input type="hidden" name="next" value={ d.Next }/>
+							@FieldSpan("full", "Email address", "", "") {
+								<input type="email" name="email" value={ d.Email } required autocomplete="username" autofocus/>
+							}
+							@FieldSpan("full", "Password", "", "") {
+								<input type="password" name="password" required autocomplete="current-password"/>
+							}
+							@SaveActions("Sign in")
+						</form>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}

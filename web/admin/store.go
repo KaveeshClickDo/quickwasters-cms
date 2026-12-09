@@ -1,0 +1,26 @@
+package admin
+
+import (
+	"context"
+
+	"quickwasters-cms/repository"
+)
+
+// Store is the admin's database (repository.Postgres).
+type Store interface {
+	AdminCounts(ctx context.Context) (repository.AdminCounts, error)
+
+	AdminBlogCategories(ctx context.Context) ([]repository.AdminCategory, error)
+	AdminBlogCategory(ctx context.Context, id string) (repository.AdminCategory, error)
+	AdminSaveBlogCategory(ctx context.Context, id string, in repository.CategoryInput) (string, error)
+	AdminDeleteBlogCategory(ctx context.Context, id string) error
+
+	AdminBlogs(ctx context.Context) ([]repository.AdminBlogRow, error)
+	AdminBlog(ctx context.Context, id string) (*repository.AdminBlog, error)
+	AdminSaveBlog(ctx context.Context, id string, in repository.BlogInput) (string, error)
+	AdminSetBlogImage(ctx context.Context, id, url string) (string, error)
+	AdminSaveBlogSEO(ctx context.Context, id string, in repository.SEOInput) error
+	AdminDeleteBlog(ctx context.Context, id string) (string, error)
+}
+
+var _ Store = (*repository.Postgres)(nil)

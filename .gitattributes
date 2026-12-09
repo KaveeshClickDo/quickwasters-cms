@@ -1,0 +1,20 @@
+# Text files are stored with LF line endings on every OS.
+* text=auto eol=lf
+
+# Binary files, never changed.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+
+# Generated and vendored code: folded away in diffs on GitHub.
+db/sqlc/*.go linguist-generated=true
+*_templ.go linguist-generated=true
+web/admin/views/icons_gen.go linguist-generated=true
+web/admin/static/vendor/** linguist-vendored=true

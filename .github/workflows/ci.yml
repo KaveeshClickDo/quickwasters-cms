@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # runs with -o pipefail, so a command that fails inside a pipe fails the step
+
+    services:
+      postgres:
+        image: postgres:18.7-alpine # the same as compose.yaml
+        env:
+          POSTGRES_USER: qw
+          POSTGRES_PASSWORD: qw-ci
+          POSTGRES_DB: qw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1 --username=qw --dbname=qw"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+
+    env:
+      TEST_DATABASE_URL: postgres://qw:qw-ci@localhost:5432/qw?sslmode=disable
+      VET_DATABASE_URL: postgres://qw:qw-ci@localhost:5432/qw?sslmode=disable
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every commit, for the secret scan
+
+      - uses: actions/setup-go@v7
+        with:
+          # The newest Go 1.26, so govulncheck counts every fix to the standard
+          # library. (go.mod's go line is only the oldest Go that builds this.)
+          go-version: 1.26.x
+          check-latest: true
+          cache-dependency-path: go.sum
+
+      - name: Secrets in any commit (gitleaks)
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact=100 --verbose .
+
+      - name: Formatting (gofmt)
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Run gofmt -w on:"; echo "$unformatted"; exit 1; fi
+
+      - name: Generated code is up to date (sqlc, templ)
+        run: |
+          go generate ./db/...
+          go tool templ generate -path web/admin/views
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "The generated code is out of date. Run go generate ./db/... and go tool templ generate -path web/admin/views, then commit:"
+            git status --porcelain
+            exit 1
+          fi
+
+      - name: Build
+        run: go build -trimpath -o "$RUNNER_TEMP/quickwasters-cms" .
+
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags=pg ./...
+
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags=pg ./...
+
+      - name: Migrations, with the built program
+        env:
+          ENV: dev
+          SITE_URL: http://localhost:8090
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: |
+          "$RUNNER_TEMP/quickwasters-cms" migrate
+          "$RUNNER_TEMP/quickwasters-cms" migrate status
+
+      - name: Tests, with the database tests on PostgreSQL 18 and the race detector
+        run: |
+          go test -race -tags=pg -v ./... | tee "$RUNNER_TEMP/tests.log"
+          if grep -- '--- SKIP' "$RUNNER_TEMP/tests.log"; then echo "No test may be skipped in CI."; exit 1; fi
+
+      - name: Queries match the database (sqlc vet)
+        run: go tool sqlc vet
+
+      - name: Known vulnerabilities (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

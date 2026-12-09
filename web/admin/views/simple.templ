@@ -1,0 +1,184 @@
+package views
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+
+	"quickwasters-cms/repository"
+	"quickwasters-cms/richtext"
+)
+
+// ListData is the common state of a list page.
+type ListData struct {
+	Path  string // current URL (path + query), refreshed after changes
+	Query string
+	Count string // "12 categories"
+	Total int    // before filtering
+}
+
+func idURL(base, id, suffix string) string { return base + "/" + url.PathEscape(id) + suffix }
+
+func ternary(cond bool, a, b string) string {
+	if cond {
+		return a
+	}
+	return b
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// ---- Dashboard -------------------------------------------------------------
+
+type DashboardData struct {
+	Counts repository.AdminCounts
+}
+
+templ Dashboard(d DashboardData) {
+	<div class="page">
+		@PageHeader("Overview", "Dashboard", "The blog and staff accounts at a glance.", nil)
+		<div class="stat-grid">
+			@stat("Blog posts", itoa(d.Counts.Blogs), "", "/admin/blogs", "book-open")
+			@stat("Blog categories", itoa(d.Counts.BlogCategories), "", "/admin/blog-categories", "folder")
+			@stat("Staff accounts", itoa(d.Counts.Users), "", "", "users")
+		</div>
+	</div>
+}
+
+templ stat(label, value, hint, href, icon string) {
+	<a class="stat-card" href={ templ.SafeURL(ternary(href == "", "#", href)) }>
+		<span class="stat-icon">
+			@Icon(icon, 18)
+		</span>
+		<span class="stat-label">{ label }</span>
+		<strong class="stat-value">{ value }</strong>
+		if hint != "" {
+			<small>{ hint }</small>
+		}
+	</a>
+}
+
+// ---- Categories ----------------------------------------------------------------
+
+// CategoryKind configures a category page.
+type CategoryKind struct {
+	Base, Eyebrow, Title, Description, Noun, UsesLabel, Icon string
+	Slug                                                    bool // has a public slug
+}
+
+type CategoriesData struct {
+	ListData
+	Kind  CategoryKind
+	Items []repository.AdminCategory
+}
+
+templ CategoriesPage(d CategoriesData) {
+	<div class="page">
+		@PageHeader(d.Kind.Eyebrow, d.Kind.Title, d.Kind.Description, OpenModalButton("New "+lowerFirst(d.Kind.Noun), "plus", d.Kind.Base+"/new"))
+		@Toolbar(d.Count) {
+			@FilterForm(d.Kind.Base) {
+				@SearchBox("q", d.Query, "Search "+lowerFirst(d.Kind.Title))
+			}
+		}
+		@Results(d.Path, "data-card") {
+			if len(d.Items) == 0 {
+				@EmptyState(d.Kind.Icon, ternary(d.Total == 0, "Nothing here yet", "No matches"), ternary(d.Total == 0, "Create the first one.", "Try a different search."))
+			} else {
+				<table>
+					<thead>
+						<tr>
+							<th>Name</th>
+							if d.Kind.Slug {
+								<th>Slug</th>
+							}
+							<th>Description</th><th class="num">{ d.Kind.UsesLabel }</th><th>Updated</th><th></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, c := range d.Items {
+							<tr>
+								<td><strong>{ c.Name }</strong></td>
+								if d.Kind.Slug {
+									<td class="mono">{ ternary(c.Slug == "", "—", c.Slug) }</td>
+								}
+								<td>{ ternary(c.Description == "", "—", Truncate(c.Description, 80)) }</td>
+								<td class="num">{ itoa(c.Uses) }</td>
+								<td>{ Day(c.UpdatedAt) }</td>
+								<td class="row-actions">
+									@RowActions(c.Name, idURL(d.Kind.Base, c.ID, "/edit"), idURL(d.Kind.Base, c.ID, "/delete"))
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		}
+	</div>
+}
+
+templ CategoryModal(k CategoryKind, f Form) {
+	@Modal(ternary(f.IsEdit(), "Edit "+lowerFirst(k.Noun), "New "+lowerFirst(k.Noun)), "", false) {
+		@CategoryForm(k, f)
+	}
+}
+
+templ CategoryForm(k CategoryKind, f Form) {
+	<form class="form-grid" { FormAttrs(f)... }>
+		@FormError(f.Error)
+		@Field("Name", "", f.Err("name")) {
+			<input name="name" value={ f.Value("name") } required maxlength="120" data-slug-source/>
+		}
+		if k.Slug {
+			@Field("Slug", "Used in the page URL. Lower-case letters, numbers and dashes; filled from the name if left empty.", f.Err("slug")) {
+				<input name="slug" value={ f.Value("slug") } maxlength="120" pattern="[a-z0-9]+(-[a-z0-9]+)*" data-slug-target/>
+			}
+		}
+		@FieldSpan("full", "Description", "", f.Err("description")) {
+			<textarea name="description" rows="3" maxlength="1000">{ f.Value("description") }</textarea>
+		}
+		@FormActions("Save", "Saving…", false)
+	</form>
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	if r[0] >= 'A' && r[0] <= 'Z' {
+		r[0] += 'a' - 'A'
+	}
+	return string(r)
+}
+
+// RichText is a Quill editor posting HTML in a hidden input (admin-editor.js).
+// Its colour button offers only the colours the public site keeps
+// (richtext.Palette).
+templ RichText(name, label, value, err string) {
+	<div class={ "field", "full", templ.KV("has-error", err != "") }>
+		<span class="field-label">{ label }</span>
+		// One grid item, so the field's gap does not split Quill's toolbar
+		// (inserted before the editor) from the editing area.
+		<div class="rich-wrap">
+			<input type="hidden" name={ name } value={ value } data-rich-input/>
+			<div class="rich-editor" data-rich-editor data-colours={ strings.Join(richtext.Palette, " ") }></div>
+		</div>
+		if err != "" {
+			<em>{ err }</em>
+		}
+	</div>
+}
+
+templ EmptyStateNotFound() {
+	<div class="page">
+		@EmptyState("triangle-alert", "Page not found", "This admin page does not exist.") {
+			<a class="btn btn-secondary" href="/admin">Back to the dashboard</a>
+		}
+	</div>
+}
+
+templ EmptyStateError() {
+	<div class="page">
+		@EmptyState("triangle-alert", "Something went wrong", "The page could not be loaded. Please try again.")
+	</div>
+}

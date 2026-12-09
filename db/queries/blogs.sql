@@ -1,0 +1,42 @@
+-- The public blog shows only published posts whose date has come.
+
+-- name: ListBlogs :many
+-- The /blog/ and /category/{slug}/ pages: newest first, optionally one
+-- category (a post's main category or one of its others).
+select b.id, b.title, b.slug, b.summary, b.cover_image_url,
+       coalesce(b.published_at, b.created_at) as published_at,
+       c.id as category_id, c.name as category_name, c.slug as category_slug
+  from blog_posts b
+  join blog_categories c on c.id = b.category_id
+ where b.status = 'published' and b.published_at <= now()
+   and (sqlc.narg('category_id')::uuid is null
+        or b.category_id = sqlc.narg('category_id')::uuid
+        or exists (select 1 from blog_post_categories pc
+                    where pc.post_id = b.id and pc.category_id = sqlc.narg('category_id')::uuid))
+ order by b.published_at desc, b.id
+ limit sqlc.arg('limit')::int offset sqlc.arg('offset')::int;
+
+-- name: CountBlogs :one
+select count(*)
+  from blog_posts b
+ where b.status = 'published' and b.published_at <= now()
+   and (sqlc.narg('category_id')::uuid is null
+        or b.category_id = sqlc.narg('category_id')::uuid
+        or exists (select 1 from blog_post_categories pc
+                    where pc.post_id = b.id and pc.category_id = sqlc.narg('category_id')::uuid));
+
+-- name: GetBlogBySlug :one
+select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url,
+       b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
+       coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
+       c.id as category_id, c.name as category_name, c.slug as category_slug
+  from blog_posts b
+  join blog_categories c on c.id = b.category_id
+ where b.slug = $1 and b.status = 'published' and b.published_at <= now();
+
+-- name: ListBlogSitemapEntries :many
+-- Posts hidden from Google stay out of the sitemap.
+select slug, updated_at
+  from blog_posts
+ where status = 'published' and published_at <= now() and not noindex
+ order by published_at desc, id;

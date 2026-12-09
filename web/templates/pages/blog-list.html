@@ -1,0 +1,22 @@
+{{/* /blog/ and /category/name/: a BlogsPage. */}}
+{{define "content"}}{{template "crumbs" .Crumbs}}
+<h1>{{with .Page.Category}}{{.Name}}{{else}}Blog{{end}}</h1>
+{{with .Page.Category}}{{with .Description}}<p>{{.}}</p>{{end}}{{end}}
+{{range .Page.Blogs}}<article class="post-card">
+{{with .ImageURL}}<img src="{{.}}" alt="" loading="lazy">{{end}}
+<h2><a href="/{{.Slug}}/">{{.Title}}</a></h2>
+<p><time datetime="{{localdate .PublishedAt "2006-01-02"}}">{{localdate .PublishedAt "2 January 2006"}}</time>{{if .CategoryName}} · <a href="/category/{{.CategorySlug}}/">{{.CategoryName}}</a>{{end}}</p>
+{{with .Summary}}<p>{{.}}</p>{{end}}
+</article>
+{{else}}<p>No posts yet.</p>
+{{end}}{{with .Page.Pager}}{{if gt .Total 1}}<nav class="pagination" aria-label="Pages">
+{{with .PrevURL}}<a href="{{.}}" rel="prev">Previous</a>
+{{end}}{{range .Links}}{{if .Gap}}<span>…</span>
+{{else if eq .Number $.Page.Pager.Current}}<span aria-current="page">{{.Number}}</span>
+{{else}}<a href="{{.URL}}">{{.Number}}</a>
+{{end}}{{end}}{{with .NextURL}}<a href="{{.}}" rel="next">Next</a>
+{{end}}</nav>{{end}}{{end}}
+{{with .Page.Categories}}<aside class="blog-categories"><h2>Categories</h2><ul>
+{{range .}}<li><a href="/category/{{.Slug}}/">{{.Name}}</a></li>
+{{end}}</ul></aside>{{end}}
+{{end}}

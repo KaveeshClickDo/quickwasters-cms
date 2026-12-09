@@ -1,0 +1,266 @@
+//go:build pg
+
+// Every admin action against a real PostgreSQL, brought up to date with the
+// migrations first, in one transaction that is rolled back. Run with:
+//
+//	TEST_DATABASE_URL=postgres://USER:PASSWORD@127.0.0.1:5432/DBNAME?sslmode=disable go test -tags=pg ./web/admin/
+package admin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"quickwasters-cms/auth"
+	"quickwasters-cms/db"
+	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
+	"quickwasters-cms/storage"
+)
+
+type purges struct{ n int }
+
+func (p *purges) Purge() { p.n++ }
+
+type env struct {
+	t       *testing.T
+	h       http.Handler
+	store   *repository.Postgres
+	purges  *purges
+	uploads string
+}
+
+// setup serves the admin, signed in, on a transaction that is rolled back
+// when the test ends, with the blog tables emptied inside it.
+func setup(t *testing.T) *env {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	for _, table := range []string{"blog_post_categories", "blog_posts", "blog_categories"} {
+		if _, err := tx.Exec(ctx, "delete from "+table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	files := storage.Dir{Root: dir, BaseURL: "http://localhost/uploads"}
+	e := &env{t: t, store: repository.NewPostgres(tx), purges: &purges{}, uploads: dir}
+	a := &Admin{Store: e.store, Files: files, Cache: e.purges,
+		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
+	admin := &auth.User{ID: "admin", Name: "Ada", Email: "ada@example.com", Role: auth.RoleOwner}
+	inner := a.Handler()
+	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), admin)))
+	})
+	return e
+}
+
+func (e *env) do(method, path string, form url.Values) *httptest.ResponseRecorder {
+	e.t.Helper()
+	body := strings.NewReader("")
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	r := httptest.NewRequest(method, path, body)
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	r.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+// upload posts an 800×600 PNG as each comma-separated file field.
+func (e *env) upload(path string, fields map[string]string, file string) *httptest.ResponseRecorder {
+	img := image.NewRGBA(image.Rect(0, 0, 800, 600))
+	img.Set(1, 1, color.RGBA{255, 0, 0, 255})
+	var pic bytes.Buffer
+	_ = png.Encode(&pic, img)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	for _, name := range strings.Split(file, ",") {
+		fw, _ := mw.CreateFormFile(name, "x.png")
+		_, _ = fw.Write(pic.Bytes())
+	}
+	_ = mw.Close()
+	r := httptest.NewRequest("POST", path, &body)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	r.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+func sameJSON(a []byte, b string) bool {
+	var x, y any
+	_ = json.Unmarshal(a, &x)
+	_ = json.Unmarshal([]byte(b), &y)
+	return reflect.DeepEqual(x, y)
+}
+
+func expect(t *testing.T, what string, w *httptest.ResponseRecorder, code int, contains ...string) {
+	t.Helper()
+	if w.Code != code {
+		t.Fatalf("%s: status %d, want %d; trigger %q; body %.400s", what, w.Code, code, w.Header().Get("HX-Trigger"), w.Body.String())
+	}
+	body := w.Body.String() + w.Header().Get("HX-Trigger") + w.Header().Get("HX-Redirect")
+	for _, c := range contains {
+		if !strings.Contains(body, c) {
+			t.Fatalf("%s: response lacks %q: %.600s", what, c, body)
+		}
+	}
+}
+
+// category finds a blog category by name.
+func (e *env) category(name string) repository.AdminCategory {
+	e.t.Helper()
+	cats, err := e.store.AdminBlogCategories(context.Background())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, c := range cats {
+		if c.Name == name {
+			return c
+		}
+	}
+	e.t.Fatalf("no blog category %q in %+v", name, cats)
+	return repository.AdminCategory{}
+}
+
+func TestEveryPageRenders(t *testing.T) {
+	e := setup(t)
+	expect(t, "category", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Furniture"}}), 204, "Blog category created")
+	w := e.do("POST", "/admin/blogs", url.Values{"title": {"Old sofas"}, "category_id": {e.category("Furniture").ID}, "summary": {"S"}, "content": {"<p>C</p>"}})
+	expect(t, "post", w, 204)
+	id := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
+
+	pages := []string{"/admin", "/admin/", "/admin/blogs", "/admin/blogs/new", "/admin/blog-categories", "/admin/blog-categories/new",
+		"/admin/blogs?q=sofa", "/admin/blog-categories/" + e.category("Furniture").ID + "/edit", "/admin/blogs/" + id + "/delete"}
+	for _, tab := range []string{"", "image", "seo"} {
+		pages = append(pages, "/admin/blogs/"+id+"?tab="+tab)
+	}
+	for _, p := range pages {
+		r := httptest.NewRequest("GET", p, nil)
+		w := httptest.NewRecorder()
+		e.h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Errorf("GET %s = %d: %.300s", p, w.Code, w.Body.String())
+		}
+	}
+	for _, p := range []string{"/admin/blogs/no-such-id", "/admin/blogs/00000000-0000-4000-8000-000000000000"} {
+		if w := e.do("GET", p, nil); w.Code != 404 {
+			t.Errorf("GET %s = %d", p, w.Code)
+		}
+	}
+	// The edit pop-up says the record is gone (a 200, so the pop-up shows).
+	expect(t, "unknown category", e.do("GET", "/admin/blog-categories/no-such-id/edit", nil), 200, "This record no longer exists")
+}
+
+func TestBlogCategories(t *testing.T) {
+	e := setup(t)
+
+	// The slug comes from the name; names and slugs are unique.
+	expect(t, "create", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Garden Waste"}, "description": {"Leaves and branches."}}), 204, "Blog category created")
+	c := e.category("Garden Waste")
+	if c.Slug != "garden-waste" || c.Description != "Leaves and branches." {
+		t.Fatalf("created %+v", c)
+	}
+	expect(t, "same name", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Garden Waste"}, "slug": {"other"}}), 422, "Already used")
+	expect(t, "same slug", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Gardens"}, "slug": {"garden-waste"}}), 422, "Already used")
+	expect(t, "bad slug", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Gardens"}, "slug": {"Not A Slug"}}), 422, "lower-case")
+
+	expect(t, "edit form", e.do("GET", "/admin/blog-categories/"+c.ID+"/edit", nil), 200, "Garden Waste")
+	expect(t, "edit", e.do("PATCH", "/admin/blog-categories/"+c.ID, url.Values{"name": {"Garden"}, "slug": {"garden"}}), 204, "Blog category updated")
+	if c = e.category("Garden"); c.Slug != "garden" {
+		t.Fatalf("edited %+v", c)
+	}
+
+	// A category with posts cannot be deleted: the schema would delete them too.
+	expect(t, "post", e.do("POST", "/admin/blogs", url.Values{"title": {"Leaves"}, "category_id": {c.ID}, "summary": {"S"}, "content": {"<p>C</p>"}}), 204)
+	expect(t, "in use", e.do("DELETE", "/admin/blog-categories/"+c.ID, nil), 409, "still in use")
+	blogs, _ := e.store.AdminBlogs(context.Background())
+	expect(t, "delete post", e.do("DELETE", "/admin/blogs/"+blogs[0].ID, nil), 204, "Post deleted")
+	expect(t, "delete", e.do("DELETE", "/admin/blog-categories/"+c.ID, nil), 204, "Blog category deleted")
+	expect(t, "gone", e.do("GET", "/admin/blog-categories/"+c.ID+"/edit", nil), 200, "no longer exists")
+	if e.purges.n < 4 {
+		t.Fatalf("page cache purged %d times", e.purges.n)
+	}
+}
+
+func TestBlogLifecycle(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	expect(t, "category", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Furniture"}}), 204)
+	cat := e.category("Furniture").ID
+
+	expect(t, "empty", e.do("POST", "/admin/blogs", url.Values{"title": {"Old sofas"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p><br></p>"}}), 422, "Write the post")
+	w := e.do("POST", "/admin/blogs", url.Values{"title": {"Old Sofas & Beds"}, "category_id": {cat}, "summary": {"Sum"},
+		"content": {`<h2>Hi</h2><p>Body<img src=x onerror=alert(1)></p><script>x</script>`}})
+	expect(t, "create", w, 204)
+	id := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
+	b, err := e.store.AdminBlog(ctx, id)
+	if err != nil || b.Slug != "old-sofas-beds" || strings.Contains(b.Content, "script") || strings.Contains(b.Content, "onerror") {
+		t.Fatalf("created %+v %v", b, err)
+	}
+	expect(t, "same slug", e.do("POST", "/admin/blogs", url.Values{"title": {"Old Sofas & Beds"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}}), 422, "Already used")
+	expect(t, "details", e.do("POST", "/admin/blogs/"+id+"/details", url.Values{"title": {"Old sofas"}, "slug": {"old-sofas"}, "category_id": {cat}, "summary": {"New"}, "content": {"<p>New</p>"}}), 200, "Post saved")
+
+	expect(t, "bad seo", e.do("POST", "/admin/blogs/"+id+"/seo", url.Values{"structured_data": {"{nope"}, "canonical_url": {"http://x"}}), 422, "Not valid JSON", "full https://")
+	expect(t, "seo", e.do("POST", "/admin/blogs/"+id+"/seo", url.Values{"seo_title": {"Old sofas - Quickwasters"}, "meta_description": {"Where they go."},
+		"structured_data": {`{"@type": "BlogPosting", "headline": "Old sofas"}`}}), 200, "SEO saved")
+	b, _ = e.store.AdminBlog(ctx, id)
+	if b.Slug != "old-sofas" || b.Summary != "New" || b.SEO.Title != "Old sofas - Quickwasters" || !sameJSON(b.SEO.StructuredData, `{"@type":"BlogPosting","headline":"Old sofas"}`) {
+		t.Fatalf("after the tabs: %+v", b)
+	}
+
+	// A new cover image replaces the old one and its files.
+	expect(t, "image", e.upload("/admin/blogs/"+id+"/image", nil, "image"), 200, "Cover image updated")
+	first, _ := e.store.AdminBlog(ctx, id)
+	expect(t, "image again", e.upload("/admin/blogs/"+id+"/image", nil, "image"), 200, "Cover image updated")
+	if files, _ := filepath.Glob(filepath.Join(e.uploads, "public/images/blogs", id, "*")); len(files) != 4 {
+		t.Fatalf("replaced image not cleaned up: %v (first was %s)", files, first.ImageURL)
+	}
+
+	expect(t, "confirm", e.do("GET", "/admin/blogs/"+id+"/delete", nil), 200, "Delete Old sofas?", "/old-sofas/ will stop working")
+	expect(t, "delete", e.do("DELETE", "/admin/blogs/"+id, nil), 204, "Post deleted")
+	if _, err := e.store.AdminBlog(ctx, id); err == nil {
+		t.Fatal("post still there")
+	}
+	if files, _ := filepath.Glob(filepath.Join(e.uploads, "public/images/blogs", id, "*")); len(files) != 0 {
+		t.Fatalf("files left: %v", files)
+	}
+	if e.purges.n < 6 {
+		t.Fatalf("page cache purged %d times", e.purges.n)
+	}
+}

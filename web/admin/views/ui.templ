@@ -1,0 +1,292 @@
+package views
+
+// Icon renders a lucide icon by name. Unknown names render nothing.
+templ Icon(name string, size int) {
+	if paths, ok := iconPaths[name]; ok {
+		<svg xmlns="http://www.w3.org/2000/svg" width={ size } height={ size } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			@templ.Raw(paths)
+		</svg>
+	}
+}
+
+// PageHeader renders the page title block; actions may be nil.
+templ PageHeader(eyebrow, title, description string, actions templ.Component) {
+	<header class="page-header">
+		<div>
+			<span class="eyebrow">{ eyebrow }</span>
+			<h1>{ title }</h1>
+			<p>{ description }</p>
+		</div>
+		if actions != nil {
+			<div class="page-header-actions">
+				@actions
+			</div>
+		}
+	</header>
+}
+
+templ Badge(tone Tone, label string) {
+	<span class={ "badge", "badge-" + string(tone) }>{ label }</span>
+}
+
+templ StatusBadge(option StatusOption) {
+	@Badge(option.Tone, option.Label)
+}
+
+templ ActiveBadge(active bool) {
+	if active {
+		@Badge(ToneSuccess, "Active")
+	} else {
+		@Badge(ToneNeutral, "Inactive")
+	}
+}
+
+templ EmptyState(icon, title, description string) {
+	<div class="empty-state">
+		<div class="empty-state-icon">
+			@Icon(icon, 22)
+		</div>
+		<h3>{ title }</h3>
+		<p>{ description }</p>
+		{ children... }
+	</div>
+}
+
+// Toolbar wraps search and filter controls; count is shown on the right.
+templ Toolbar(count string) {
+	<div class="toolbar">
+		{ children... }
+		if count != "" {
+			<span class="toolbar-count" id="result-count">{ count }</span>
+		}
+	</div>
+}
+
+// SearchBox filters the results table as you type (hx-get on the enclosing form).
+templ SearchBox(name, value, placeholder string) {
+	<label class="search-box">
+		@Icon("search", 16)
+		<input type="search" name={ name } value={ value } placeholder={ placeholder } aria-label={ placeholder } autocomplete="off" hx-trigger="input changed delay:300ms, search"/>
+	</label>
+}
+
+// StatusFilter is a select that submits the enclosing filter form.
+templ StatusFilter(name, value, allLabel string, options []StatusOption) {
+	<select class="select" name={ name } aria-label={ allLabel }>
+		<option value="">{ allLabel }</option>
+		for _, option := range options {
+			<option value={ option.Value } selected?={ option.Value == value }>{ option.Label }</option>
+		}
+	</select>
+}
+
+// FilterForm submits its controls to path and swaps #results, keeping the URL in sync.
+templ FilterForm(path string) {
+	<form class="filter-form" hx-disinherit="*" hx-get={ path } hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-select-oob="#result-count" hx-push-url="true" hx-trigger="input changed delay:300ms from:input[type=search], change from:select, submit">
+		{ children... }
+	</form>
+}
+
+// Results is the region refreshed after any change (HX-Trigger: refresh).
+templ Results(path string, class string) {
+	<div id="results" class={ class } hx-disinherit="*" hx-get={ path } hx-trigger="refresh from:body" hx-select="#results" hx-select-oob="#result-count" hx-swap="outerHTML">
+		{ children... }
+	</div>
+}
+
+// IconButton is an icon-only button that always carries a label.
+templ IconButton(label, icon, tone string, attrs templ.Attributes) {
+	<button type="button" class={ "icon-btn", "icon-btn-" + tone, extraClass(attrs) } aria-label={ label } title={ label } { withoutClass(attrs)... }>
+		@Icon(icon, 16)
+	</button>
+}
+
+// Modal is swapped into #modal. Esc, the backdrop and the close button empty it.
+templ Modal(title, subtitle string, wide bool) {
+	<div class="modal-backdrop" data-modal>
+		<section class={ "modal", templ.KV("modal-wide", wide) } role="dialog" aria-modal="true" aria-label={ title }>
+			<header class="modal-header">
+				<div>
+					<h2>{ title }</h2>
+					if subtitle != "" {
+						<p>{ subtitle }</p>
+					}
+				</div>
+				<button type="button" class="icon-btn icon-btn-default" data-modal-close aria-label="Close" title="Close">
+					@Icon("x", 18)
+				</button>
+			</header>
+			<div class="modal-body">
+				{ children... }
+			</div>
+		</section>
+	</div>
+}
+
+// Field wraps one input with its label and either an error or a hint.
+templ Field(label, hint, err string) {
+	<label class={ "field", templ.KV("has-error", err != "") }>
+		<span class="field-label">{ label }</span>
+		{ children... }
+		if err != "" {
+			<em>{ err }</em>
+		} else if hint != "" {
+			<small>{ hint }</small>
+		}
+	</label>
+}
+
+// FieldSpan is Field with an extra grid class (full, span-2).
+templ FieldSpan(class, label, hint, err string) {
+	<label class={ "field", class, templ.KV("has-error", err != "") }>
+		<span class="field-label">{ label }</span>
+		{ children... }
+		if err != "" {
+			<em>{ err }</em>
+		} else if hint != "" {
+			<small>{ hint }</small>
+		}
+	</label>
+}
+
+// CheckField posts "false" when unchecked (hidden input first; the last value wins).
+templ CheckField(name, label string, checked bool) {
+	<label class="check-field">
+		<input type="hidden" name={ name } value="false"/>
+		<input type="checkbox" name={ name } value="true" checked?={ checked }/>
+		<span>{ label }</span>
+	</label>
+}
+
+// SelectField options with one selected value.
+templ SelectOptions(options []Option, selected string, placeholder string) {
+	if placeholder != "" {
+		<option value="">{ placeholder }</option>
+	}
+	for _, option := range options {
+		<option value={ option.Value } selected?={ option.Value == selected }>{ option.Label }</option>
+	}
+}
+
+// FormActions is the Cancel / submit row at the bottom of a modal form.
+templ FormActions(submit, busy string, sticky bool) {
+	<div class={ "form-actions", "full", templ.KV("sticky-actions", sticky) }>
+		<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+		<button type="submit" class="btn btn-primary">
+			<span class="when-idle">{ submit }</span>
+			<span class="when-busy">{ busy }</span>
+		</button>
+	</div>
+}
+
+// FormError shows a form-level error above the fields.
+templ FormError(message string) {
+	if message != "" {
+		<p class="callout callout-danger full" role="alert">
+			@Icon("triangle-alert", 16)
+			{ message }
+		</p>
+	}
+}
+
+// ConfirmDelete asks before a DELETE request to action.
+templ ConfirmDelete(title, description, action string) {
+	@Modal(title, "", false) {
+		<p class="confirm-text">{ description }</p>
+		<div class="form-actions">
+			<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+			<button type="button" class="btn btn-danger" hx-delete={ action } hx-disabled-elt="this">
+				<span class="when-idle">Delete</span>
+				<span class="when-busy">Deleting…</span>
+			</button>
+		</div>
+	}
+}
+
+templ DetailSection(title string) {
+	<section class="detail-section">
+		<h3>{ title }</h3>
+		<dl class="detail-list">
+			{ children... }
+		</dl>
+	</section>
+}
+
+templ DetailRow(label, value string, mono bool) {
+	<div>
+		<dt>{ label }</dt>
+		<dd class={ templ.KV("mono", mono) }>
+			if value == "" {
+				—
+			} else {
+				{ value }
+			}
+		</dd>
+	</div>
+}
+
+// NotFoundModal is returned when a record disappeared before it was opened.
+templ NotFoundModal(title string) {
+	@Modal(title, "", false) {
+		@EmptyState("triangle-alert", "This record no longer exists", "It may have been deleted by someone else. Close this window to refresh the list.")
+	}
+}
+
+// OpenModalButton is a primary button that loads a modal form.
+templ OpenModalButton(label, icon, url string) {
+	<button type="button" class="btn btn-primary" hx-get={ url } hx-target="#modal">
+		@Icon(icon, 16)
+		{ label }
+	</button>
+}
+
+// RowActions are the edit/delete icon buttons at the end of a table row.
+templ RowActions(name, editURL, deleteURL string) {
+	@IconButton("Edit "+name, "pen-line", "default", templ.Attributes{"hx-get": editURL, "hx-target": "#modal"})
+	@IconButton("Delete "+name, "trash-2", "danger", templ.Attributes{"hx-get": deleteURL, "hx-target": "#modal"})
+}
+
+// FormAttrs are the htmx attributes of a modal form: submit with the form's
+// method and replace the form with the response (a 422 re-render).
+func FormAttrs(f Form) templ.Attributes {
+	return templ.Attributes{"hx-" + f.Method: f.Action, "hx-target": "this", "hx-swap": "outerHTML", "novalidate": true}
+}
+
+func extraClass(attrs templ.Attributes) string {
+	if class, ok := attrs["class"].(string); ok {
+		return class
+	}
+	return ""
+}
+
+func withoutClass(attrs templ.Attributes) templ.Attributes {
+	rest := templ.Attributes{}
+	for key, value := range attrs {
+		if key != "class" {
+			rest[key] = value
+		}
+	}
+	return rest
+}
+
+// SectionHeading titles a form section; icon and action are optional.
+templ SectionHeading(icon, title, description string, action templ.Component) {
+	<div class="section-heading">
+		if icon != "" {
+			<span class="section-heading-icon">
+				@Icon(icon, 18)
+			</span>
+		}
+		<div>
+			<h3>{ title }</h3>
+			if description != "" {
+				<p>{ description }</p>
+			}
+		</div>
+		if action != nil {
+			<div class="section-heading-action">
+				@action
+			</div>
+		}
+	</div>
+}

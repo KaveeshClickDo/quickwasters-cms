@@ -1,0 +1,17 @@
+# Builds and local data (uploads in development)
+/bin/
+/quickwasters-cms
+/quickwasters-cms.exe
+/workspace/
+*.log
+
+# Secrets and local settings never go in git
+.env
+.env.*
+!.env.example
+*credentials*.json
+*service-account*.json
+
+# Local editor and tool files
+.vscode/
+.idea/

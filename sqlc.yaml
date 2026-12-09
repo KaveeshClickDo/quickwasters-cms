@@ -1,0 +1,42 @@
+# sqlc compiles db/queries/*.sql against the tables the migrations in
+# db/migrations create (it skips their Down parts), and generates typed Go into
+# db/sqlc. Regenerate with `go generate ./db/...`.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries
+    # Used only by `go tool sqlc vet` (rule sqlc/db-prepare). generate stays
+    # offline: the analyzer works from the migrations, not a live database.
+    database:
+      uri: ${VET_DATABASE_URL}
+    analyzer:
+      database: false
+    gen:
+      go:
+        package: sqlc
+        out: db/sqlc
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_json_tags: false
+        emit_empty_slices: true
+        inflection_exclude_table_names: [media]
+        overrides:
+          # IDs are UUIDs; the Go code passes them around as strings.
+          - db_type: uuid
+            go_type: string
+          - db_type: uuid
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: { type: time.Time, pointer: true }
+          - db_type: jsonb
+            go_type: encoding/json.RawMessage
+          - db_type: jsonb
+            nullable: true
+            go_type: encoding/json.RawMessage
+    rules:
+      - sqlc/db-prepare

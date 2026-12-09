@@ -1,0 +1,66 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"quickwasters-cms/config"
+)
+
+func TestSessionKeyIsKept(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "workspace", "dev-session-key")
+	first, err := sessionKey(file)
+	if err != nil || len(first) != 64 {
+		t.Fatalf("new key %q (%v)", first, err)
+	}
+	if again, err := sessionKey(file); err != nil || again != first {
+		t.Fatalf("second run made a new key %q (%v)", again, err)
+	}
+	if err := os.WriteFile(file, []byte("too short\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if replaced, err := sessionKey(file); err != nil || len(replaced) != 64 || replaced == first {
+		t.Fatalf("a short key wasn't replaced: %q (%v)", replaced, err)
+	}
+}
+
+// The development settings make a valid configuration, keep what is set
+// already, never use another database, and never reach real services.
+func TestSetEnv(t *testing.T) {
+	for _, name := range []string{"ENV", "DATABASE_URL", "SITE_URL", "TEMPLATE_DIR", "JWT_SECRET", "PAGE_CACHE",
+		"LISTEN_ADDR", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "TRUSTED_PROXIES", "SITE_TIMEZONE", "IMAGE_VARIANTS"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("ENV", "prod")
+	t.Setenv("DATABASE_URL", "postgres://someone@db.example.test/qw")
+	t.Setenv("PAGE_CACHE", "on")
+	t.Setenv("RESEND_API_KEY", "re_x")
+	t.Setenv("GOOGLE_CLOUD_BUCKET", "bucket")
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "key.json")
+
+	removed := setEnv("k0123456789abcdef0123456789abcdef")
+	if len(removed) != 3 {
+		t.Errorf("removed %v, want the three settings that reach real services", removed)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IsDev() || cfg.DatabaseURL != databaseURL || cfg.SiteURL != "http://localhost:8090" || cfg.TemplateDir != "web/templates" ||
+		cfg.Auth.JWTSecret != "k0123456789abcdef0123456789abcdef" || !cfg.PageCache ||
+		cfg.Mail.ResendAPIKey != "" || cfg.Storage.Bucket != "" || cfg.Storage.CredentialsFile != "" {
+		t.Fatalf("settings: %+v", cfg)
+	}
+}
+
+func TestInRepoFolder(t *testing.T) {
+	t.Chdir("../..")
+	if !inRepoFolder() {
+		t.Error("the repo folder isn't recognised")
+	}
+	t.Chdir(t.TempDir())
+	if inRepoFolder() {
+		t.Error("an empty folder is taken for the repo")
+	}
+}

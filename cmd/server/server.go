@@ -1,0 +1,242 @@
+// Package server wires configuration, database, templates and routes into an
+// http.Server, and runs it until SIGINT/SIGTERM.
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"quickwasters-cms/auth"
+	"quickwasters-cms/cache"
+	"quickwasters-cms/config"
+	"quickwasters-cms/db"
+	"quickwasters-cms/db/sqlc"
+	"quickwasters-cms/httpx"
+	"quickwasters-cms/mail"
+	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
+	"quickwasters-cms/storage"
+	"quickwasters-cms/web"
+	"quickwasters-cms/web/admin"
+)
+
+// Pinger is the part of the database the health check needs.
+type Pinger interface {
+	Ping(context.Context) error
+}
+
+// Deps are everything the HTTP handler needs; tests pass fakes.
+type Deps struct {
+	Config     *config.Config
+	Views      *web.Views
+	DB         Pinger
+	Content    repository.Content
+	Accounts   repository.Accounts
+	AdminStore admin.Store
+	Cache      *cache.Cache // nil: no page cache
+	Log        *slog.Logger
+	Secret     []byte        // signs sessions and form stamps (JWT_SECRET)
+	Mail       mail.Sender   // enquiry emails
+	Store      storage.Store // nil: image uploads unavailable
+	Now        func() time.Time
+}
+
+// cachedPaths is the page cache's allow-list: public pages that are the same
+// for every visitor. Only 200 responses are stored, so an unknown address
+// never fills the cache.
+func cachedPaths(path string) bool {
+	if path == "/sitemap.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") {
+		return true
+	}
+	// A post: "/post-name/".
+	s := strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/")
+	return strings.HasSuffix(path, "/") && s != "" && !strings.Contains(s, "/") && s != "admin" && s != "api"
+}
+
+// Templates loads the public page templates with the application's functions.
+func Templates(cfg *config.Config, log *slog.Logger) (*web.Views, error) {
+	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()}
+	return web.NewViews(cfg.TemplateDir, web.Funcs(cfg.Timezone, images), log)
+}
+
+// NewHandler builds the router with its middleware.
+func NewHandler(d Deps) http.Handler {
+	mux := http.NewServeMux()
+	cfg := d.Config
+	clientIP := httpx.ClientIP(cfg.TrustedProxies)
+	secure := !cfg.IsDev()
+	sessions := &auth.Sessions{Secret: d.Secret, Secure: secure, Users: d.Accounts, Now: d.Now}
+	h := &web.Handlers{
+		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
+		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()},
+		Secret: d.Secret, ClientIP: clientIP,
+		Contact:      &services.Contact{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log},
+		ContactLimit: httpx.NewLimiter(5, 10*time.Minute),
+		Now:          d.Now,
+	}
+	var uploader *services.ImageUploader
+	if d.Store != nil {
+		uploader = &services.ImageUploader{Store: d.Store, MaxFiles: 5, MaxBytes: 5 << 20}
+	}
+	serverError := http.HandlerFunc(h.ServerError)
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		if err := d.DB.Ping(ctx); err != nil {
+			d.Log.Error("health check: database", "err", err)
+			httpx.JSON(w, http.StatusServiceUnavailable, map[string]string{"status": "database unavailable"})
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	// The blog, at the current site's addresses; posts ("/post-name/") are
+	// answered by the fallback below.
+	mux.HandleFunc("GET /blog/{$}", h.Blogs)
+	mux.HandleFunc("GET /blog/page/{n}/{$}", h.Blogs)
+	mux.HandleFunc("GET /category/{slug}/{$}", h.BlogCategory)
+	mux.HandleFunc("GET /category/{slug}/page/{n}/{$}", h.BlogCategory)
+	mux.HandleFunc("GET /sitemap.xml", h.Sitemap)
+
+	// Forms on the website's pages post here.
+	mux.HandleFunc("POST /api/forms/contact", h.ContactSubmit)
+
+	if dir, ok := d.Store.(storage.Dir); ok && cfg.IsDev() {
+		// Development uploads (production writes to the storage bucket).
+		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(dir.Root))))
+	}
+
+	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Log: d.Log, Secure: secure,
+		Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
+	adminHandler := adm.Handler()
+	mux.Handle("/admin", adminHandler)
+	mux.Handle("/admin/", adminHandler)
+
+	// Everything else: a post, or the 404 page. Registered last and least
+	// specific, so it never shadows a route.
+	mux.HandleFunc("/", h.Fallback)
+
+	// CSRF: Go's cross-origin protection rejects state-changing requests a
+	// browser sends from another site (Sec-Fetch-Site / Origin), so forms need
+	// no tokens and cached pages stay the same for everyone.
+	csrf := http.NewCrossOriginProtection()
+	return httpx.Chain(mux,
+		httpx.Logger(d.Log, clientIP),
+		httpx.Recover(d.Log, serverError),
+		securityHeaders,
+		csrf.Handler,
+		sessions.Middleware, // before the cache: an invalid session cookie is removed first
+		d.Cache.Middleware(cachedPaths),
+	)
+}
+
+// purger adapts an optional *cache.Cache to admin.Purger.
+type purger struct{ c *cache.Cache }
+
+func (p purger) Purge() { p.c.Purge() }
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Run starts the server and blocks until it is stopped by a signal.
+func Run(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("configuration: %w", err)
+	}
+	var handler slog.Handler = slog.NewJSONHandler(os.Stdout, nil)
+	if cfg.IsDev() {
+		handler = slog.NewTextHandler(os.Stdout, nil)
+	}
+	log := slog.New(handler)
+
+	// Load the templates before touching the database: a broken template fails fast.
+	views, err := Templates(cfg, log)
+	if err != nil {
+		return fmt.Errorf("templates: %w", err)
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if n, err := db.Pending(ctx, pool); err != nil {
+		return fmt.Errorf("checking the database migrations: %w", err)
+	} else if n > 0 {
+		return fmt.Errorf("the database is missing %d migration(s): run `quickwasters-cms migrate` first", n)
+	}
+	if err := db.CheckQueries(ctx, pool, sqlc.AllQueries); err != nil {
+		return err
+	}
+	var pageCache *cache.Cache
+	if cfg.PageCache {
+		pageCache = cache.New(2000, 64<<20)
+	}
+	secret := []byte(cfg.Auth.JWTSecret)
+	if len(secret) == 0 { // dev only: config requires JWT_SECRET in production
+		secret = make([]byte, 32)
+		_, _ = rand.Read(secret)
+		log.Warn("JWT_SECRET not set: using a random one; sessions end when the server restarts")
+	}
+	var sender mail.Sender = mail.Log{Logger: log}
+	if cfg.Mail.ResendAPIKey != "" {
+		sender = &mail.Resend{APIKey: cfg.Mail.ResendAPIKey}
+	}
+	var store storage.Store
+	switch {
+	case cfg.Storage.CredentialsFile != "" && cfg.Storage.Bucket != "":
+		if store, err = storage.NewGCS(cfg.Storage.Bucket, cfg.Storage.CredentialsFile); err != nil {
+			return fmt.Errorf("image storage: %w", err)
+		}
+	case cfg.IsDev():
+		store = storage.Dir{Root: "workspace/uploads", BaseURL: strings.TrimRight(cfg.SiteURL, "/") + "/uploads"}
+	}
+	repo := repository.NewPostgres(pool)
+	log.Info("starting", "env", cfg.Env, "addr", cfg.ListenAddr, "templates", len(views.Names()),
+		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache)
+
+	srv := &http.Server{
+		Addr: cfg.ListenAddr,
+		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Accounts: repo, AdminStore: repo,
+			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute, // image uploads from phones
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		ErrorLog:          slog.NewLogLogger(handler, slog.LevelWarn),
+	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}

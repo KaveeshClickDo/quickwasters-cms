@@ -1,0 +1,39 @@
+# Admin (`/admin`)
+
+The staff side of the CMS: pages drawn on the server with Go and templ, and HTMX for the modals, tabs and toasts. Plain `net/http`, no JavaScript framework.
+
+## Access
+
+Staff have one of four roles: `owner`, `office`, `writer` or `crew`. Until each role has its own screens, only owners reach `/admin`. Everyone else is sent to `/admin/login?next=…`. A signed-in account without admin access sees the sign-in page with a note and a sign-out button.
+
+- Sign in at `/admin/login`, sign out with `POST /admin/logout`.
+- Sign-in is limited to 10 tries per 15 minutes for each IP address and for each email address. A wrong password, a disabled account and one without admin access get the same message.
+- The session is a signed cookie (`token`, HttpOnly, Secure outside development). The user is loaded again on every request, so a removed or disabled account stops working at once.
+- CSRF protection is the server-wide `http.CrossOriginProtection`: no tokens in forms.
+
+Make an owner account, or make an existing account an owner again (enabled, unlocked, new password), with:
+
+```bash
+go run . create-admin        # asks for email, name and password (never an argument)
+```
+
+In development, `go run ./tools/dev` sets up the owner login `owner@example.test` / `dev-owner-password` in the development
+database at every start (see the main README).
+
+## Pages
+
+| Path | What |
+|---|---|
+| `/admin` | Dashboard: how many posts, categories and staff accounts there are |
+| `/admin/blogs`, `/admin/blogs/new`, `/admin/blogs/{id}?tab=…` | Post list and editor. Tabs `details` (Quill), `image` and `seo`, each saved on its own |
+| `/admin/blog-categories` | Blog categories (modal CRUD). Each has a public page at `/category/{slug}/`. A category with posts (as their main category or another one) cannot be deleted |
+
+## Conventions
+
+- **Every write empties the public page cache** (`a.changed()`). Every save cleans rich text (bluemonday, `richtext`) before storing it, and the public pages clean it again when printing.
+- **Images** go through `services.ImageUploader`: checked by content, turned upright, metadata removed, WebP variants written first. Replacing or deleting an image deletes the stored file and its variants (`storage.DeleteWithVariants`), only for addresses in our own storage.
+- **Modal pages** use the generic `resource[M, D]` in `crud.go`. The DTO's `json` tags are the form field names, and `binding` tags validate them (`forms.go`). Editor tabs use `decodeTab`.
+- **Repeatable rows** are named `name[i][field]`. The browser copies the form's `<template data-row-template>` (`static/admin-editor.js`), and the server draws rows with errors again.
+- **Templates**: edit `views/*.templ`, then run `go tool templ generate -path web/admin/views` and commit the generated `*_templ.go` files.
+- **Icons**: Lucide paths in `views/icons_gen.go`. To add one, add its name to `gen-icons.mjs` and run it against `lucide-react/dist/esm/icons`.
+- **Tests**: `admin_test.go` (the guard, slugs) runs everywhere. `admin_pg_test.go` runs every admin action against a real PostgreSQL in a transaction that is rolled back (`-tags=pg`, see the main README).

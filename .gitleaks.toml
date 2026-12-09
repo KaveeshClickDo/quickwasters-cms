@@ -1,0 +1,7 @@
+# The secret scan in CI (gitleaks) uses its built-in rules, with the exceptions below.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Third-party files kept exactly as released: their minified code looks like keys"
+paths = ['''^web/admin/static/vendor/''']

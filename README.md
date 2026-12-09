@@ -1,0 +1,145 @@
+# quickwasters-cms
+
+The CMS behind quickwasters.co.uk, written in Go with PostgreSQL. It runs the staff admin (`/admin`), the blog pages,
+the form endpoints (`/api/forms/…`) and `sitemap.xml`. The rest of the site is plain files in `quickwasters-website`,
+served by nginx. nginx sends the CMS every address it has no file for, so visitors never talk to the CMS directly.
+
+## Run it (development)
+Needs Go 1.26 and Docker. From this folder:
+
+```
+go run ./tools/dev
+```
+
+This one command starts PostgreSQL 18 in Docker (`compose.yaml`; production runs 18 too) and brings the database up
+to date. If the blog is empty, it adds a made-up sample blog. Then it starts the CMS with development settings. Open:
+
+- http://localhost:8090/blog/ for the blog: 16 sample posts over three pages and four categories, plus a draft and a
+  post dated next week, which only the admin shows.
+- http://localhost:8090/admin for the admin. Sign in with `owner@example.test` and `dev-owner-password`. The command
+  sets up this login at every start, in the development database only.
+
+Stop the CMS with Ctrl+C, and run the command again after changing Go code. You stay signed in, because the session key
+is kept in `workspace/`. PostgreSQL keeps running in Docker, with its data, until `docker compose stop`. To start
+again from nothing:
+
+```
+go run ./tools/dev -reset              # a new database, no uploaded images, and the sample blog
+go run ./tools/dev -reset -no-sample   # the same with an empty blog
+```
+
+Blog pages carry the include lines for the shared header and footer, which only nginx fills in, so on their own they
+show without them. Run the website's nginx (`quickwasters-website`, http://localhost:8080) to see them whole.
+
+In development:
+
+- Emails are written to the log instead of being sent.
+- Uploaded images go to `workspace/uploads/`.
+- The blog templates are read from `web/templates/` on every request, so a change shows when you reload the page.
+
+Settings already in your environment are kept (`PAGE_CACHE=on go run ./tools/dev`), with three exceptions:
+
+- The database is always the one in `compose.yaml`.
+- The email key is always dropped, so nothing reaches a real email service.
+- The image storage keys are always dropped, so nothing reaches real image storage.
+
+The command writes only to a PostgreSQL named `quickwasters-dev`. Only `compose.yaml` gives a database that name, so a
+real database reached through a tunnel on 127.0.0.1 is still refused.
+
+The sample blog is in `db/devdata/`. Everything in it is made up. Customer data never goes on a development PC.
+
+## Settings
+Every setting is an environment variable, listed with what it does in `.env.example` and checked in
+`config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
+to start without its session key, email settings and image storage. There, the first owner account is made with
+`quickwasters-cms create-admin`, which asks for an email, a name and a password.
+
+## Folders
+| Folder | What it is |
+|---|---|
+| `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate` and `create-admin` commands |
+| `config/` | Reads and checks the settings |
+| `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, 404 and error pages |
+| `web/templates/` | The public page templates (`html/template`): `layout/` is shared, `pages/` has one file per page |
+| `web/admin/` | The staff admin: templ and HTMX (see its README) |
+| `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
+| `db/` | Connecting, migrations and the start-up checks. `migrations/` creates the tables, `queries/` holds the SQL, `sqlc/` the Go generated from both, `devdata/` the made-up sample blog for development |
+| `auth/` | Passwords, the session cookie and the signed-in user |
+| `services/` | Enquiry emails and image uploads |
+| `mail/`, `storage/`, `images/` | Sending email (Resend), storing files (Google Cloud Storage, or a folder in development), image sizes (WebP) |
+| `cache/` | The in-memory page cache, emptied on every admin change |
+| `httpx/` | Small HTTP helpers: middleware, route groups, the client IP behind nginx, rate limits |
+| `richtext/` | Cleans the HTML written in the post editor |
+| `compose.yaml`, `tools/dev/` | Development: PostgreSQL in Docker, and the command that sets up the database and runs the CMS (`go run ./tools/dev`) |
+| `.github/` | CI (`workflows/ci.yml`) and Dependabot |
+| `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
+| `tools/querylist/`, `internal/querylist/` | Generates the list of queries the start-up check prepares |
+
+## Generated code
+The generated Go is committed. After changing an `.sql` file in `db/queries/` or `db/migrations/`, run:
+
+```
+go generate ./db/...
+```
+
+After changing a `.templ` file in `web/admin/views/`, run:
+
+```
+go tool templ generate -path web/admin/views
+```
+
+sqlc, templ and goose are Go tools pinned in `go.mod` (`go tool …`), so nothing else needs installing.
+
+## Database changes
+The tables are made by the goose migrations in `db/migrations/` (`00001_users.sql`, …), each with an Up and a Down
+part. They are built into the program, and `go run ./tools/dev` applies any new ones at every start. Elsewhere:
+
+```
+go run . migrate          # apply the migrations the database doesn't have yet
+go run . migrate status   # list them all, and when each was applied
+```
+
+The server refuses to start while a migration is missing, and checks at start-up that every query matches the
+tables. To change the database, add the next numbered file (until the first production deploy, the existing files
+may still be edited, and development databases rebuilt with `go run ./tools/dev -reset`). Then run
+`go generate ./db/...`.
+
+## Checks
+```
+gofmt -l .
+go vet ./...
+go test ./...
+```
+
+The database tests run against the development database, so start it first: `go run ./tools/dev`, or only the
+database with `docker compose up --detach --wait`. They bring it up to date, and each test works inside a transaction
+that is rolled back, so the sample blog stays as it was. The migration and sample blog tests each make a database of
+their own and drop it afterwards, so the PostgreSQL user must be allowed to create databases (the one in
+`compose.yaml` is):
+
+```
+TEST_DATABASE_URL='postgres://qw:qw-dev@127.0.0.1:5432/qw?sslmode=disable' go test -tags=pg ./...
+```
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`. It runs these checks in order:
+
+1. A secret scan of every commit (gitleaks, with the exceptions in `.gitleaks.toml`).
+2. gofmt.
+3. A check that the generated code is up to date.
+4. The build.
+5. vet.
+6. staticcheck.
+7. The migrations, run with the built program.
+8. Every test, with the race detector. The database tests run on PostgreSQL 18, and no test may be skipped.
+9. `sqlc vet`.
+10. govulncheck.
+
+staticcheck, govulncheck and gitleaks aren't in `go.mod`. The CI file runs each one at a fixed version with `go run`,
+and the same command works on your PC. Dependabot (`.github/dependabot.yml`) suggests updates every week for the Go
+modules, the GitHub actions and the PostgreSQL image. The versions in those `go run` lines are updated by hand.
+
+## Rules
+- The browser gets plain HTML, CSS and JavaScript, with HTMX for forms and the admin. No JavaScript frameworks.
+- No new library without a reason and the team's agreement.
+- No secrets in git, and no customer data anywhere in this repo.
+- Times are stored in UTC and shown in London time; prices are in pounds.

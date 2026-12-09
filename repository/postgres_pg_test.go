@@ -1,0 +1,318 @@
+//go:build pg
+
+// Repository tests on a real PostgreSQL, brought up to date with the
+// migrations first. Each test runs in one transaction that is rolled back at
+// the end: it empties the tables it reads, adds rows of its own and leaves
+// nothing behind. Run with:
+//
+//	TEST_DATABASE_URL=postgres://USER:PASSWORD@127.0.0.1:5432/DBNAME?sslmode=disable go test -tags=pg ./repository/...
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"quickwasters-cms/auth"
+	"quickwasters-cms/db"
+)
+
+// testRepo returns a repository on a transaction that is rolled back when the
+// test ends, with the blog tables emptied inside it.
+func testRepo(t *testing.T) (*Postgres, pgx.Tx) {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	for _, table := range []string{"blog_post_categories", "blog_posts", "blog_categories"} {
+		if _, err := tx.Exec(ctx, "delete from "+table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return NewPostgres(tx), tx
+}
+
+func exec(t *testing.T, tx pgx.Tx, sql string, args ...any) {
+	t.Helper()
+	if _, err := tx.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// missing is a well-formed ID that matches nothing.
+const missing = "00000000-0000-4000-8000-000000000000"
+
+var day = time.Date(2026, 5, 6, 9, 30, 0, 0, time.UTC)
+
+func addCategory(t *testing.T, p *Postgres, name, slug string) string {
+	t.Helper()
+	id, err := p.AdminSaveBlogCategory(context.Background(), "", CategoryInput{Name: name, Slug: slug, Description: name + " removal."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// addPost adds a published post dated at. now() is the same all through a
+// transaction, so the dates are set afterwards.
+func addPost(t *testing.T, p *Postgres, tx pgx.Tx, slug, categoryID string, at time.Time) string {
+	t.Helper()
+	ctx := context.Background()
+	id, err := p.AdminSaveBlog(ctx, "", BlogInput{Title: "Post " + slug, Slug: slug, CategoryID: categoryID, Summary: "About " + slug + ".", Content: "<p>Text.</p>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "update blog_posts set published_at = $2, created_at = $2, updated_at = $2 where id = $1", id, at); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestBlogPages(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	furniture := addCategory(t, p, "Furniture", "furniture")
+	garden := addCategory(t, p, "Garden", "garden")
+	addCategory(t, p, "Empty", "empty")
+	addPost(t, p, tx, "old-sofa", furniture, day)
+	addPost(t, p, tx, "old-bed", furniture, day.AddDate(0, 0, 1))
+	newest := addPost(t, p, tx, "garden-waste", garden, day.AddDate(0, 0, 2))
+	// Never on the public pages: a draft, and a post dated next week.
+	draft := addPost(t, p, tx, "draft-post", furniture, day.AddDate(0, 0, 3))
+	exec(t, tx, "update blog_posts set status = 'draft', published_at = null where id = $1", draft)
+	addPost(t, p, tx, "next-week", furniture, time.Now().AddDate(0, 0, 7))
+
+	page1, total, err := p.ListBlogs(ctx, nil, 2, 0)
+	if err != nil || total != 3 || len(page1) != 2 || page1[0].ID != newest || page1[1].Slug != "old-bed" {
+		t.Fatalf("ListBlogs page 1: %+v, %d, %v", page1, total, err)
+	}
+	if c := page1[0]; c.CategoryName != "Garden" || c.CategorySlug != "garden" || c.Summary != "About garden-waste." || !c.PublishedAt.Equal(day.AddDate(0, 0, 2)) {
+		t.Fatalf("card: %+v", c)
+	}
+	page2, _, err := p.ListBlogs(ctx, nil, 2, 2)
+	if err != nil || len(page2) != 1 || page2[0].Slug != "old-sofa" {
+		t.Fatalf("ListBlogs page 2: %+v, %v", page2, err)
+	}
+	inFurniture, n, err := p.ListBlogs(ctx, &furniture, 6, 0)
+	if err != nil || n != 2 || len(inFurniture) != 2 || inFurniture[0].Slug != "old-bed" {
+		t.Fatalf("one category: %+v, %d, %v", inFurniture, n, err)
+	}
+	// A post with a second category is listed there too, under its main one.
+	exec(t, tx, "insert into blog_post_categories (post_id, category_id) values ($1, $2)", newest, furniture)
+	inFurniture, n, err = p.ListBlogs(ctx, &furniture, 6, 0)
+	if err != nil || n != 3 || len(inFurniture) != 3 || inFurniture[0].ID != newest || inFurniture[0].CategoryName != "Garden" {
+		t.Fatalf("second category: %+v, %d, %v", inFurniture, n, err)
+	}
+	latest, err := p.LatestBlogs(ctx, 1)
+	if err != nil || len(latest) != 1 || latest[0].ID != newest {
+		t.Fatalf("LatestBlogs: %+v, %v", latest, err)
+	}
+
+	cats, err := p.BlogCategories(ctx)
+	if err != nil || len(cats) != 3 || cats[0].Name != "Empty" || cats[1].Slug != "furniture" || cats[1].Description != "Furniture removal." {
+		t.Fatalf("BlogCategories: %+v, %v", cats, err)
+	}
+	if c, err := p.BlogCategoryBySlug(ctx, "garden"); err != nil || c.ID != garden {
+		t.Fatalf("BlogCategoryBySlug: %+v, %v", c, err)
+	}
+	if _, err := p.BlogCategoryBySlug(ctx, "no-such-category"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown category: %v", err)
+	}
+
+	post, err := p.BlogBySlug(ctx, "old-bed")
+	if err != nil || post.Content != "<p>Text.</p>" || post.CategoryID != furniture || post.Title != "Post old-bed" || post.SEOTitle != "" || post.StructuredData != nil {
+		t.Fatalf("BlogBySlug: %+v, %v", post, err)
+	}
+	for _, slug := range []string{"no-such-post", "draft-post", "next-week"} {
+		if _, err := p.BlogBySlug(ctx, slug); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: %v", slug, err)
+		}
+	}
+
+	// "Hide from Google": still a page, but marked and not in the sitemap.
+	exec(t, tx, "update blog_posts set noindex = true where slug = 'old-sofa'")
+	if hidden, err := p.BlogBySlug(ctx, "old-sofa"); err != nil || !hidden.Noindex {
+		t.Fatalf("hidden post: %+v, %v", hidden, err)
+	}
+	s, err := p.Sitemap(ctx)
+	if err != nil || len(s.Blogs) != 2 || s.Blogs[0].URL != "garden-waste" || !s.Blogs[0].LastMod.Equal(day.AddDate(0, 0, 2)) || len(s.BlogCategories) != 3 {
+		t.Fatalf("Sitemap: %+v, %v", s, err)
+	}
+}
+
+func TestAdminWrites(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	furniture := addCategory(t, p, "Furniture", "furniture")
+
+	// Clashes come back as the field to fix, and the transaction stays usable.
+	if _, err := p.AdminSaveBlogCategory(ctx, "", CategoryInput{Name: "Furniture", Slug: "sofas"}); !errors.Is(err, ErrDuplicate{"name"}) {
+		t.Fatalf("same name: %v", err)
+	}
+	if _, err := p.AdminSaveBlogCategory(ctx, "", CategoryInput{Name: "Sofas", Slug: "furniture"}); !errors.Is(err, ErrDuplicate{"slug"}) {
+		t.Fatalf("same slug: %v", err)
+	}
+	if _, err := p.AdminSaveBlogCategory(ctx, furniture, CategoryInput{Name: "Furniture", Slug: "furniture", Description: "  "}); err != nil {
+		t.Fatalf("saving a category under its own slug: %v", err)
+	}
+	if c, err := p.AdminBlogCategory(ctx, furniture); err != nil || c.Description != "" {
+		t.Fatalf("blank description not cleared: %+v, %v", c, err)
+	}
+	// Malformed IDs (from an address or a form) and unknown ones are not found,
+	// and leave the transaction usable.
+	for _, id := range []string{"no-such-id", missing} {
+		if _, err := p.AdminSaveBlogCategory(ctx, id, CategoryInput{Name: "X", Slug: "x"}); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("saving category %q: %v", id, err)
+		}
+		if _, err := p.AdminBlogCategory(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("category %q: %v", id, err)
+		}
+		if err := p.AdminDeleteBlogCategory(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("deleting category %q: %v", id, err)
+		}
+		if _, err := p.AdminBlog(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("post %q: %v", id, err)
+		}
+		if _, err := p.AdminDeleteBlog(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("deleting post %q: %v", id, err)
+		}
+	}
+	if _, err := p.AdminSaveBlog(ctx, "", BlogInput{Title: "T", Slug: "t", CategoryID: "x", Summary: "S", Content: "C"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("malformed category on a post: %v", err)
+	}
+
+	id := addPost(t, p, tx, "old-sofa", furniture, day)
+	if _, err := p.AdminSaveBlog(ctx, "", BlogInput{Title: "Again", Slug: "old-sofa", CategoryID: furniture, Summary: "S", Content: "<p>C</p>"}); !errors.Is(err, ErrDuplicate{"slug"}) {
+		t.Fatalf("same post slug: %v", err)
+	}
+	// A category used only as a post's second category is in use too.
+	beds := addCategory(t, p, "Beds", "beds")
+	exec(t, tx, "insert into blog_post_categories (post_id, category_id) values ($1, $2)", id, beds)
+	if err := p.AdminDeleteBlogCategory(ctx, beds); !errors.Is(err, ErrInUse) {
+		t.Fatalf("deleting a second category: %v", err)
+	}
+	if cats, err := p.AdminBlogCategories(ctx); err != nil || len(cats) != 2 || cats[0].Name != "Beds" || cats[0].Uses != 1 || cats[1].Uses != 1 {
+		t.Fatalf("AdminBlogCategories: %+v, %v", cats, err)
+	}
+	if _, err := p.AdminSaveBlog(ctx, id, BlogInput{Title: "Old sofas", Slug: "old-sofas", CategoryID: furniture, Summary: "S", Content: "<p>C</p>"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AdminDeleteBlogCategory(ctx, furniture); !errors.Is(err, ErrInUse) {
+		t.Fatalf("deleting a category with posts: %v", err)
+	}
+
+	if old, err := p.AdminSetBlogImage(ctx, id, "https://cdn.example/1.jpg"); err != nil || old != "" {
+		t.Fatalf("first image: %q, %v", old, err)
+	}
+	if old, err := p.AdminSetBlogImage(ctx, id, "https://cdn.example/2.jpg"); err != nil || old != "https://cdn.example/1.jpg" {
+		t.Fatalf("second image returns the old one: %q, %v", old, err)
+	}
+	seo := SEOInput{Title: "Old sofas - Quickwasters", Description: "Where old sofas go.", Canonical: "https://www.example.test/old-sofas/",
+		StructuredData: json.RawMessage(`{"@type": "BlogPosting"}`)}
+	if err := p.AdminSaveBlogSEO(ctx, id, seo); err != nil {
+		t.Fatal(err)
+	}
+	b, err := p.AdminBlog(ctx, id)
+	if err != nil || b.Slug != "old-sofas" || b.ImageURL != "https://cdn.example/2.jpg" || b.SEO.Title != seo.Title || b.SEO.Canonical != seo.Canonical || string(b.SEO.StructuredData) != `{"@type": "BlogPosting"}` {
+		t.Fatalf("AdminBlog: %+v, %v", b, err)
+	}
+	rows, err := p.AdminBlogs(ctx)
+	if err != nil || len(rows) != 1 || !rows[0].HasSEO || rows[0].Category != "Furniture" {
+		t.Fatalf("AdminBlogs: %+v, %v", rows, err)
+	}
+	if err := p.AdminSaveBlogSEO(ctx, id, SEOInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := p.AdminBlog(ctx, id); b.SEO.Title != "" || b.SEO.StructuredData != nil {
+		t.Fatalf("SEO not cleared: %+v", b.SEO)
+	}
+	counts, err := p.AdminCounts(ctx)
+	if err != nil || counts.Blogs != 1 || counts.BlogCategories != 2 {
+		t.Fatalf("AdminCounts: %+v, %v", counts, err)
+	}
+
+	// Deleting the post takes its second-category link with it.
+	if img, err := p.AdminDeleteBlog(ctx, id); err != nil || img != "https://cdn.example/2.jpg" {
+		t.Fatalf("AdminDeleteBlog: %q, %v", img, err)
+	}
+	if _, err := p.AdminDeleteBlog(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleting twice: %v", err)
+	}
+	for _, c := range []string{furniture, beds} {
+		if err := p.AdminDeleteBlogCategory(ctx, c); err != nil {
+			t.Fatalf("deleting an unused category: %v", err)
+		}
+	}
+}
+
+func TestAccounts(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	const email = "Repo.Test.Admin@Example.com"
+
+	created, err := p.MakeAdmin(ctx, "Ada Admin", email, "$2a$10$first")
+	if err != nil || !created {
+		t.Fatalf("MakeAdmin (new): %v, %v", created, err)
+	}
+	acct, err := p.AccountByEmail(ctx, "  repo.test.admin@example.COM ")
+	if err != nil || acct.Email != email || acct.Role != auth.RoleOwner || acct.Name != "Ada Admin" || acct.PasswordHash != "$2a$10$first" {
+		t.Fatalf("AccountByEmail: %+v, %v", acct, err)
+	}
+	// The database refuses a second account with the same email in other letter case.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sp.Exec(ctx, "insert into users (email, role) values ($1, 'crew')", "repo.test.admin@example.com")
+	_ = sp.Rollback(ctx)
+	if pg := (*pgconn.PgError)(nil); !errors.As(err, &pg) || pg.Code != "23505" || pg.ConstraintName != "users_email_key" {
+		t.Fatalf("same email twice: %v", err)
+	}
+	// A disabled account can't sign in, and its session ends.
+	exec(t, tx, "update users set disabled_at = now(), failed_logins = 5 where id = $1", acct.ID)
+	if _, err := p.AccountByEmail(ctx, email); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disabled account signs in: %v", err)
+	}
+	if _, err := p.UserByID(ctx, acct.ID); !errors.Is(err, auth.ErrNoUser) {
+		t.Fatalf("disabled account keeps its session: %v", err)
+	}
+	if created, err := p.MakeAdmin(ctx, "", "repo.test.admin@example.com", "$2a$10$second"); err != nil || created {
+		t.Fatalf("MakeAdmin (existing): %v, %v", created, err)
+	}
+	// create-admin also enables the account again.
+	if again, err := p.AccountByEmail(ctx, email); err != nil || again.ID != acct.ID || again.PasswordHash != "$2a$10$second" {
+		t.Fatalf("password not replaced or still disabled: %+v, %v", again, err)
+	}
+	if u, err := p.UserByID(ctx, acct.ID); err != nil || u.Email != email || !u.IsAdmin() {
+		t.Fatalf("UserByID: %+v, %v", u, err)
+	}
+	for _, id := range []string{"no-such-user", missing} {
+		if _, err := p.UserByID(ctx, id); !errors.Is(err, auth.ErrNoUser) {
+			t.Fatalf("unknown id %q: %v", id, err)
+		}
+	}
+	if _, err := p.AccountByEmail(ctx, "nobody@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown email: %v", err)
+	}
+}
