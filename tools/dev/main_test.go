@@ -47,10 +47,26 @@ func TestSetEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.IsDev() || cfg.DatabaseURL != databaseURL || cfg.SiteURL != "http://localhost:8090" || cfg.TemplateDir != "web/templates" ||
+	// SITE_URL is the website's nginx, which sits in front of the CMS.
+	if !cfg.IsDev() || cfg.DatabaseURL != databaseURL || cfg.SiteURL != "http://localhost:8080" || cfg.TemplateDir != "web/templates" ||
 		cfg.Auth.JWTSecret != "k0123456789abcdef0123456789abcdef" || !cfg.PageCache ||
+		cfg.Contact.ToEmail != "office@example.test" || cfg.Contact.FromEmail != "website@example.test" ||
 		cfg.Mail.ResendAPIKey != "" || cfg.Storage.Bucket != "" || cfg.Storage.CredentialsFile != "" {
 		t.Fatalf("settings: %+v", cfg)
+	}
+}
+
+func TestCMSURL(t *testing.T) {
+	for listen, want := range map[string]string{
+		"127.0.0.1:8090": "http://localhost:8090", // the default
+		":8090":          "http://localhost:8090",
+		"[::1]:8090":     "http://localhost:8090",
+		"10.0.0.5:9000":  "http://10.0.0.5:9000",
+		"[fd00::5]:9000": "http://[fd00::5]:9000",
+	} {
+		if got := cmsURL(listen); got != want {
+			t.Errorf("cmsURL(%q) = %q, want %q", listen, got, want)
+		}
 	}
 }
 

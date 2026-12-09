@@ -12,12 +12,28 @@ go run ./tools/dev
 ```
 
 This one command starts PostgreSQL 18 in Docker (`compose.yaml`; production runs 18 too) and brings the database up
-to date. If the blog is empty, it adds a made-up sample blog. Then it starts the CMS with development settings. Open:
+to date. If the blog is empty, it adds a made-up sample blog. Then it starts the CMS with development settings, on
+port 8090.
 
-- http://localhost:8090/blog/ for the blog: 16 sample posts over three pages and four categories, plus a draft and a
-  post dated next week, which only the admin shows.
+As on the server, visitors reach the CMS through the website's nginx, which adds the shared header and footer to the
+CMS's pages. Start it too, in `quickwasters-website`:
+
+```
+docker compose up
+```
+
+Then open:
+
+- http://localhost:8080/blog/ for the blog, as visitors will see it: 16 sample posts over three pages and four
+  categories, plus a draft and a post dated next week, which only the admin shows. Forms on the website's pages post
+  to the CMS through the same nginx.
 - http://localhost:8090/admin for the admin. Sign in with `owner@example.test` and `dev-owner-password`. The command
   sets up this login at every start, in the development database only.
+
+`SITE_URL` is http://localhost:8080 in development, so canonical addresses, the sitemap and uploaded images point at
+the website's nginx, as they will at the real address on the server. http://localhost:8090/blog/ shows the CMS on its
+own: the pages carry the include lines for the header and footer, which only nginx fills in, so they show without
+them.
 
 Stop the CMS with Ctrl+C, and run the command again after changing Go code. You stay signed in, because the session key
 is kept in `workspace/`. PostgreSQL keeps running in Docker, with its data, until `docker compose stop`. To start
@@ -28,12 +44,10 @@ go run ./tools/dev -reset              # a new database, no uploaded images, and
 go run ./tools/dev -reset -no-sample   # the same with an empty blog
 ```
 
-Blog pages carry the include lines for the shared header and footer, which only nginx fills in, so on their own they
-show without them. Run the website's nginx (`quickwasters-website`, http://localhost:8080) to see them whole.
-
 In development:
 
-- Emails are written to the log instead of being sent.
+- Emails are written to the log instead of being sent. The forms' emails go to made-up addresses
+  (`office@example.test`, from `website@example.test`), so a form can be sent all the way through.
 - Uploaded images go to `workspace/uploads/`.
 - The blog templates are read from `web/templates/` on every request, so a change shows when you reload the page.
 

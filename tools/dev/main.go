@@ -9,6 +9,10 @@
 // date, adds the made-up sample blog (db/devdata) when the blog is empty,
 // makes the development owner login, and runs the CMS on this PC with
 // development settings. It changes no database but the one in compose.yaml.
+//
+// As on the server, visitors reach the CMS through the website's nginx
+// (quickwasters-website: docker compose up, http://localhost:8080), which adds
+// the shared header and footer to the CMS's pages. SITE_URL is that address.
 package main
 
 import (
@@ -18,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,12 +101,27 @@ func run(ctx context.Context, reset, sample bool) error {
 		return fmt.Errorf("configuration: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, `
-  Blog:   %[1]s/blog/
-  Admin:  %[1]s/admin   (sign in with %[2]s and %[3]s)
+  Blog:   %[1]s/blog/   through the website's nginx, with the header and footer
+          (start it in quickwasters-website: docker compose up)
+  Admin:  %[2]s/admin   (sign in with %[3]s and %[4]s)
+  The CMS on its own: %[2]s/blog/   (no header and footer)
   Stop with Ctrl+C. PostgreSQL keeps running in Docker until: docker compose stop
 
-`, cfg.SiteURL, ownerEmail, ownerPassword)
+`, cfg.SiteURL, cmsURL(cfg.ListenAddr), ownerEmail, ownerPassword)
 	return server.Run(ctx)
+}
+
+// cmsURL is the CMS's own address, from the address it listens on.
+func cmsURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "http://" + listen
+	}
+	switch host {
+	case "", "0.0.0.0", "::", "127.0.0.1", "::1":
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // inRepoFolder reports whether the working folder is the repo's: the CMS
@@ -192,9 +212,15 @@ func setEnv(sessionKey string) (removed []string) {
 	_ = os.Setenv("ENV", "dev")
 	_ = os.Setenv("DATABASE_URL", databaseURL)
 	for _, kv := range [][2]string{
-		{"SITE_URL", "http://localhost:8090"},
+		// The website's nginx in front of the CMS: canonical addresses, the
+		// sitemap and uploaded images point there, as they will on the server.
+		{"SITE_URL", "http://localhost:8080"},
 		{"TEMPLATE_DIR", "web/templates"}, // template changes show on reload
 		{"JWT_SECRET", sessionKey},
+		// Made up, so the forms can be sent: in development, emails are
+		// written to the log, never sent (RESEND_API_KEY is dropped below).
+		{"CONTACT_TO_EMAIL", "office@example.test"},
+		{"CONTACT_FROM_EMAIL", "website@example.test"},
 	} {
 		if strings.TrimSpace(os.Getenv(kv[0])) == "" {
 			_ = os.Setenv(kv[0], kv[1])
