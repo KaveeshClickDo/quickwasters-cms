@@ -1,8 +1,9 @@
 # quickwasters-cms
 
 The CMS behind quickwasters.co.uk, written in Go with PostgreSQL. It runs the staff admin (`/admin`), the blog pages,
-the form endpoints (`/api/forms/…`) and `sitemap.xml`. The rest of the site is plain files in `quickwasters-website`,
-served by nginx. nginx sends the CMS every address it has no file for, so visitors never talk to the CMS directly.
+the form endpoints (`/api/forms/…`), the blog's sitemap (`/sitemap-blog.xml`), `robots.txt` and the redirects for
+old addresses. The rest of the site is plain files in `quickwasters-website`, served by nginx. nginx sends the CMS
+every address it has no file for, so visitors never talk to the CMS directly.
 
 ## Run it (development)
 Needs Go 1.26 and Docker. From this folder:
@@ -77,7 +78,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, old addresses, 404 and error pages, with their SEO tags and structured data |
+| `web/` | The public side: blog list, category and post pages, the contact form endpoint, the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
 | `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
@@ -114,6 +115,11 @@ Each page writes its own search tags:
 
 `/blog/` shows 12 posts a page and a category 10, as the old site did, so the old list addresses
 (`/category/recycling/page/3/`) keep their posts.
+
+The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, every published post not hidden from Google, and every
+category with a published post, each with the date and time its content last changed (`/blog/` and a category: their
+newest post). The website's `/sitemap.xml` lists it next to the sitemap of the website's own pages. `robots.txt` lets
+crawlers read everything but `/api/` and names `/sitemap.xml`.
 
 ## Old addresses
 nginx sends the CMS every address the website has no file for. When the CMS has no page there, it sends an old

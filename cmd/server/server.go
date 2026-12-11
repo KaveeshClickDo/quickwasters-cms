@@ -54,7 +54,7 @@ type Deps struct {
 // for every visitor. Only 200 responses are stored, so an unknown address
 // never fills the cache.
 func cachedPaths(path string) bool {
-	if path == "/sitemap.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") {
+	if path == "/sitemap-blog.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") {
 		return true
 	}
 	// A post: "/post-name/".
@@ -113,7 +113,9 @@ func NewHandler(d Deps) http.Handler {
 	for _, pattern := range []string{"GET /blog", "GET /blog/page/{n}", "GET /category/{slug}", "GET /category/{slug}/page/{n}"} {
 		mux.HandleFunc(pattern, h.Fallback)
 	}
-	mux.HandleFunc("GET /sitemap.xml", h.Sitemap)
+	// The blog's sitemap; the website's /sitemap.xml lists it next to its own.
+	mux.HandleFunc("GET /sitemap-blog.xml", h.BlogSitemap)
+	mux.HandleFunc("GET /robots.txt", h.Robots)
 
 	// Forms on the website's pages post here.
 	mux.HandleFunc("POST /api/forms/contact", h.ContactSubmit)

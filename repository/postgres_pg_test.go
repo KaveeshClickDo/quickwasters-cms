@@ -160,8 +160,15 @@ func TestBlogPages(t *testing.T) {
 		t.Fatalf("hidden post: %+v, %v", hidden, err)
 	}
 	s, err := p.Sitemap(ctx)
-	if err != nil || len(s.Blogs) != 2 || s.Blogs[0].URL != "garden-waste" || !s.Blogs[0].LastMod.Equal(day.AddDate(0, 0, 2)) || len(s.BlogCategories) != 4 {
+	if err != nil || len(s.Blogs) != 2 || s.Blogs[0].URL != "garden-waste" || !s.Blogs[0].LastMod.Equal(day.AddDate(0, 0, 2)) {
 		t.Fatalf("Sitemap: %+v, %v", s, err)
+	}
+	// Categories with a published post, the hidden one too, each dated by its
+	// newest post (garden-waste is in Furniture as well): not Empty, nor
+	// Drafts only.
+	if c := s.BlogCategories; len(c) != 2 || c[0].URL != "furniture" || !c[0].LastMod.Equal(day.AddDate(0, 0, 2)) ||
+		c[1].URL != "garden" || !c[1].LastMod.Equal(day.AddDate(0, 0, 2)) {
+		t.Fatalf("Sitemap categories: %+v", c)
 	}
 }
 

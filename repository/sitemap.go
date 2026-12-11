@@ -5,15 +5,16 @@ import (
 	"time"
 )
 
-// SitemapEntry is one <url> in a sitemap; URL is the slug for generated entries.
+// SitemapEntry is one <url> in a sitemap: a slug, and when its content last
+// changed.
 type SitemapEntry struct {
-	URL        string
-	LastMod    time.Time
-	ChangeFreq string
-	Priority   float64
+	URL     string
+	LastMod time.Time
 }
 
-// SitemapSources are the rows the sitemap is built from.
+// SitemapSources are the rows the blog's sitemap is built from: the posts
+// that may be indexed, and the categories with a published post, each with
+// the newest change among its posts.
 type SitemapSources struct {
 	Blogs          []SitemapEntry
 	BlogCategories []SitemapEntry
@@ -34,7 +35,7 @@ func (p *Postgres) Sitemap(ctx context.Context) (*SitemapSources, error) {
 		return nil, err
 	}
 	for _, c := range cats {
-		s.BlogCategories = append(s.BlogCategories, SitemapEntry{URL: c.Slug, LastMod: c.UpdatedAt})
+		s.BlogCategories = append(s.BlogCategories, SitemapEntry{URL: c.Slug, LastMod: c.LastMod})
 	}
 	return &s, nil
 }

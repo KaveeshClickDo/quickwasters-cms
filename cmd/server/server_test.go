@@ -216,24 +216,41 @@ func TestUserContentIsEscapedAndSanitised(t *testing.T) {
 	}
 }
 
+// The blog's sitemap: the posts that may be indexed and the categories with
+// posts, each dated to the second; /blog/ by its newest post.
 func TestSitemap(t *testing.T) {
 	e := newEnv(t, nil, nil, content())
-	rec := get(e.h, "/sitemap.xml")
+	rec := get(e.h, "/sitemap-blog.xml")
 	body := rec.Body.String()
 	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/xml") {
 		t.Errorf("content type %q", rec.Header().Get("Content-Type"))
 	}
 	for _, want := range []string{
-		"<loc>https://www.example.test/blog/</loc>",
-		"<loc>https://www.example.test/sofa-disposal-tips/</loc>\n    <lastmod>2026-05-06</lastmod>",
-		"<loc>https://www.example.test/category/furniture/</loc>",
+		"<loc>https://www.example.test/blog/</loc>\n    <lastmod>2026-05-06T14:03:42+00:00</lastmod>",
+		"<loc>https://www.example.test/sofa-disposal-tips/</loc>\n    <lastmod>2026-05-06T14:03:42+00:00</lastmod>",
+		"<loc>https://www.example.test/category/furniture/</loc>\n    <lastmod>2026-05-06T14:03:42+00:00</lastmod>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sitemap lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "hidden-post") {
-		t.Error("the sitemap lists a post hidden from Google")
+	for _, not := range []string{"hidden-post", "/category/empty/", "<priority>", "<changefreq>"} {
+		if strings.Contains(body, not) {
+			t.Errorf("the sitemap has %q", not)
+		}
+	}
+	if strings.Index(body, "/blog/</loc>") > strings.Index(body, "/sofa-disposal-tips/</loc>") {
+		t.Error("/blog/ isn't listed first")
+	}
+}
+
+// robots.txt lets crawlers read everything but the form handlers, and names
+// the sitemap at the site's address.
+func TestRobots(t *testing.T) {
+	rec := get(newEnv(t, nil, nil, content()).h, "/robots.txt")
+	want := "User-agent: *\nDisallow: /api/\n\nSitemap: https://www.example.test/sitemap.xml\n"
+	if rec.Code != http.StatusOK || rec.Body.String() != want || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("= %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
 }
 
