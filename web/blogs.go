@@ -226,8 +226,14 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string)
 	}
 	m.OG.Type = "article"
 	if blog.ImageURL != "" {
-		m.OG.Images = []OGImage{{URL: blog.ImageURL}}
-		m.Twitter.Card, m.Twitter.Image = "summary_large_image", blog.ImageURL
+		// Covers moved from WordPress are files on the site, stored as paths;
+		// share images need the whole address.
+		img := blog.ImageURL
+		if strings.HasPrefix(img, "/") && !strings.HasPrefix(img, "//") {
+			img = site + img
+		}
+		m.OG.Images = []OGImage{{URL: img}}
+		m.Twitter.Card, m.Twitter.Image = "summary_large_image", img
 		m.Preloads = []Preload{h.imagePreload(blog.ImageURL, "(max-width: 768px) 100vw, 768px")}
 	}
 	m.Article = &Article{PublishedTime: isoTime(blog.PublishedAt), ModifiedTime: isoTime(blog.UpdatedAt), Section: blog.CategoryName}
