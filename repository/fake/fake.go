@@ -3,16 +3,21 @@ package fake
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sort"
+	"strings"
 
 	"quickwasters-cms/repository"
 )
 
 // Content holds the rows a test needs. Err, when set, is returned by every method.
 type Content struct {
-	Blogs    []repository.Blog
-	BlogCats []repository.BlogCategory
-	Err      error
+	Blogs     []repository.Blog
+	BlogCats  []repository.BlogCategory
+	Redirects map[string]repository.Redirect // by old address
+	Hits      map[string]int                 // counted by Redirect, by old address
+	Err       error
 }
 
 var _ repository.Content = (*Content)(nil)
@@ -61,6 +66,32 @@ func (f *Content) BlogBySlug(_ context.Context, slug string) (*repository.Blog, 
 		}
 	}
 	return nil, repository.ErrNotFound
+}
+
+// Redirect matches an old address as written, then without regard to case
+// (the first such rule by address).
+func (f *Content) Redirect(_ context.Context, from string) (*repository.Redirect, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	key, ok := from, false
+	if _, ok = f.Redirects[from]; !ok {
+		for _, k := range slices.Sorted(maps.Keys(f.Redirects)) {
+			if strings.EqualFold(k, from) {
+				key, ok = k, true
+				break
+			}
+		}
+	}
+	if !ok {
+		return nil, repository.ErrNotFound
+	}
+	if f.Hits == nil {
+		f.Hits = map[string]int{}
+	}
+	f.Hits[key]++
+	rd := f.Redirects[key]
+	return &rd, nil
 }
 
 func (f *Content) Sitemap(context.Context) (*repository.SitemapSources, error) {

@@ -107,6 +107,12 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /blog/page/{n}/{$}", h.Blogs)
 	mux.HandleFunc("GET /category/{slug}/{$}", h.BlogCategory)
 	mux.HandleFunc("GET /category/{slug}/page/{n}/{$}", h.BlogCategory)
+	// The same addresses without their final slash go to the fallback, which
+	// adds the slash (301) only when the page is there. Left to the router,
+	// they would get a 307 to a page that may not be there.
+	for _, pattern := range []string{"GET /blog", "GET /blog/page/{n}", "GET /category/{slug}", "GET /category/{slug}/page/{n}"} {
+		mux.HandleFunc(pattern, h.Fallback)
+	}
 	mux.HandleFunc("GET /sitemap.xml", h.Sitemap)
 
 	// Forms on the website's pages post here.

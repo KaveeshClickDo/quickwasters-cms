@@ -69,8 +69,10 @@ var (
 )
 
 // updated_at defaults to now() for new rows but has no trigger, so every query
-// that changes an existing row of a table with updated_at must set it.
+// that changes an existing row of a table with updated_at must set it. Queries
+// that only count leave it alone, since it says when the row was last edited.
 func TestUpdatesSetUpdatedAt(t *testing.T) {
+	counters := map[string]bool{"HitRedirect": true} // a redirect's hits and last hit
 	files, err := filepath.Glob(filepath.Join("migrations", "*.sql"))
 	if err != nil || len(files) == 0 {
 		t.Fatal("no migrations", err)
@@ -97,6 +99,9 @@ func TestUpdatesSetUpdatedAt(t *testing.T) {
 		}
 		for _, q := range strings.Split(string(src), "-- name: ")[1:] {
 			name := strings.Fields(q)[0]
+			if counters[name] {
+				continue
+			}
 			body := stripComments(q)
 			m := updateStmt.FindStringSubmatch(body)
 			if m == nil {

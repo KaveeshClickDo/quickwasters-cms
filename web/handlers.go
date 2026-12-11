@@ -55,12 +55,25 @@ func (h *Handlers) render(w http.ResponseWriter, r *http.Request, status int, pa
 	h.Views.Render(w, status, page, d)
 }
 
+// NotFoundPage is the 404 page's view model: Gone says the page was removed
+// for good (410).
+type NotFoundPage struct{ Gone bool }
+
 // NotFound draws the 404 page.
 func (h *Handlers) NotFound(w http.ResponseWriter, r *http.Request) {
 	m := DefaultMeta("")
 	m.Title = PageTitle("Page not found")
 	m.Robots = "noindex"
-	h.render(w, r, http.StatusNotFound, "not-found.html", PageData{Meta: m})
+	h.render(w, r, http.StatusNotFound, "not-found.html", PageData{Meta: m, Page: NotFoundPage{}})
+}
+
+// Gone draws the 404 page for an address that is gone for good (410), so
+// search engines drop it sooner.
+func (h *Handlers) Gone(w http.ResponseWriter, r *http.Request) {
+	m := DefaultMeta("")
+	m.Title = PageTitle("Page removed")
+	m.Robots = "noindex"
+	h.render(w, r, http.StatusGone, "not-found.html", PageData{Meta: m, Page: NotFoundPage{Gone: true}})
 }
 
 // ServerError draws the 500 page.
@@ -83,15 +96,25 @@ func (h *Handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 // Fallback answers every address no route claims. nginx sends here each
 // address the website has no file for: a single-segment address ending in a
-// slash is a blog post ("/post-name/"); anything else is the 404 page.
+// slash is a blog post ("/post-name/"); anything else is an old address or the
+// 404 page.
 func (h *Handlers) Fallback(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		if slug, ok := postSlug(r.URL.Path); ok {
-			h.BlogPost(w, r, slug)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.NotFound(w, r)
+		return
+	}
+	if slug, ok := postSlug(r.URL.Path); ok {
+		blog, err := h.Content.BlogBySlug(r.Context(), slug)
+		if err == nil {
+			h.BlogPost(w, r, blog)
+			return
+		}
+		if !errors.Is(err, repository.ErrNotFound) {
+			h.fail(w, r, err)
 			return
 		}
 	}
-	h.NotFound(w, r)
+	h.oldAddress(w, r)
 }
 
 // postSlug reads "/post-name/" as the slug "post-name".

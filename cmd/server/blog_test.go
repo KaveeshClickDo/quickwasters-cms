@@ -134,8 +134,12 @@ func TestBlogListPages(t *testing.T) {
 				t.Errorf("GET %s: body lacks %q", path, w)
 			}
 		}
-		if path == "/blog/" && strings.Contains(body, `href="/post-12/"`) {
-			t.Errorf("GET %s: more than 12 posts", path)
+	}
+	// /blog/ shows 12 posts a page, as the old one did; a category 10, as the
+	// old category pages did, so their page addresses keep their posts.
+	for path, want := range map[string]int{"/blog/": 12, "/blog/page/2/": 1, "/category/furniture/": 10, "/category/furniture/page/2/": 3} {
+		if got := strings.Count(get(e.h, path).Body.String(), `<h2 class="blog-card-title">`); got != want {
+			t.Errorf("GET %s: %d posts, want %d", path, got, want)
 		}
 	}
 	nodes := graph(t, get(e.h, "/blog/page/2/").Body.String())
