@@ -11,16 +11,18 @@ import (
 )
 
 const getBlogCategoryBySlug = `-- name: GetBlogCategoryBySlug :one
-select id, name, slug, description
+select id, name, slug, description, seo_title, meta_description
   from blog_categories
  where slug = $1
 `
 
 type GetBlogCategoryBySlugRow struct {
-	ID          string
-	Name        string
-	Slug        string
-	Description string
+	ID              string
+	Name            string
+	Slug            string
+	Description     string
+	SeoTitle        string
+	MetaDescription string
 }
 
 func (q *Queries) GetBlogCategoryBySlug(ctx context.Context, slug string) (GetBlogCategoryBySlugRow, error) {
@@ -31,14 +33,21 @@ func (q *Queries) GetBlogCategoryBySlug(ctx context.Context, slug string) (GetBl
 		&i.Name,
 		&i.Slug,
 		&i.Description,
+		&i.SeoTitle,
+		&i.MetaDescription,
 	)
 	return i, err
 }
 
 const listBlogCategories = `-- name: ListBlogCategories :many
-select id, name, slug, description
-  from blog_categories
- order by name
+select c.id, c.name, c.slug, c.description
+  from blog_categories c
+ where exists (select 1 from blog_posts b
+                where b.status = 'published' and b.published_at <= now()
+                  and (b.category_id = c.id
+                       or exists (select 1 from blog_post_categories pc
+                                   where pc.post_id = b.id and pc.category_id = c.id)))
+ order by c.name
 `
 
 type ListBlogCategoriesRow struct {
@@ -48,6 +57,8 @@ type ListBlogCategoriesRow struct {
 	Description string
 }
 
+// The categories the blog pages link to: those with a published post (as its
+// main category or one of its others), by name.
 func (q *Queries) ListBlogCategories(ctx context.Context) ([]ListBlogCategoriesRow, error) {
 	rows, err := q.db.Query(ctx, listBlogCategories)
 	if err != nil {

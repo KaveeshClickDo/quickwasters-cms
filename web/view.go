@@ -20,10 +20,11 @@ type Site struct {
 
 // PageData is the envelope every page template receives.
 type PageData struct {
-	Site   Site
-	Meta   Meta
-	Crumbs []Crumb // visible breadcrumb trail after "Home" (empty: none)
-	Page   any     // the page's own view model
+	Site      Site
+	Meta      Meta
+	Crumbs    []Crumb // visible breadcrumb trail after "Home" (empty: none)
+	BodyClass string  // the theme's body classes for the page type ("single", "archive", "page")
+	Page      any     // the page's own view model
 }
 
 // SiteFor builds the Site part of PageData for a request.

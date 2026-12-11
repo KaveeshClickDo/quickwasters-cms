@@ -8,12 +8,15 @@ import (
 	"quickwasters-cms/db/sqlc"
 )
 
-// BlogCategory is a blog category.
+// BlogCategory is a blog category. SEOTitle and MetaDescription are filled
+// only by BlogCategoryBySlug, for the category's own page.
 type BlogCategory struct {
-	ID          string
-	Name        string
-	Slug        string
-	Description string
+	ID              string
+	Name            string
+	Slug            string
+	Description     string
+	SEOTitle        string
+	MetaDescription string
 }
 
 // Blog is a full blog post.
@@ -50,7 +53,7 @@ func (p *Postgres) ListBlogs(ctx context.Context, categoryID *string, limit, off
 	return out, int(total), nil
 }
 
-// BlogCategories lists every blog category by name.
+// BlogCategories lists the categories with a published post, by name.
 func (p *Postgres) BlogCategories(ctx context.Context) ([]BlogCategory, error) {
 	rows, err := p.q.ListBlogCategories(ctx)
 	if err != nil {
@@ -69,7 +72,7 @@ func (p *Postgres) BlogCategoryBySlug(ctx context.Context, slug string) (*BlogCa
 	if err != nil {
 		return nil, notFound(err)
 	}
-	return &BlogCategory{ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description}, nil
+	return &BlogCategory{ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, SEOTitle: r.SeoTitle, MetaDescription: r.MetaDescription}, nil
 }
 
 // BlogBySlug loads a published post, or ErrNotFound (drafts too).

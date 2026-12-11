@@ -42,11 +42,15 @@ func (h *Handlers) clientIP(r *http.Request) string {
 	return h.ClientIP(r)
 }
 
-// render fills the shared parts of PageData and draws a page.
+// render fills the shared parts of PageData and draws a page. A page that
+// names no body class gets the theme's plain page's ("page").
 func (h *Handlers) render(w http.ResponseWriter, r *http.Request, status int, page string, d PageData) {
 	d.Site = SiteFor(h.Config, r)
 	if d.Meta.Title == "" {
 		d.Meta = DefaultMeta(h.Config.SiteURL + r.URL.Path)
+	}
+	if d.BodyClass == "" {
+		d.BodyClass = "page"
 	}
 	h.Views.Render(w, status, page, d)
 }

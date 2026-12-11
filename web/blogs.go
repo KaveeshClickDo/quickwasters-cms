@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"html/template"
 	"math"
 	"net/http"
@@ -15,15 +16,24 @@ import (
 
 // The blog keeps the current site's addresses: /blog/ and /blog/page/2/ for
 // the list, /category/name/ (and /category/name/page/2/) for a category, and
-// /post-name/ for a post (served through Fallback).
+// /post-name/ for a post (served through Fallback). Its pages use the theme's
+// markup and the website's shared parts, so they look like the rest of the
+// site.
 
-const blogsPerPage = 6
+// blogsPerPage: the old /blog/ showed 12 posts before its "Load More" button.
+const blogsPerPage = 12
+
+// blogDescription is the description of /blog/ (the old one was the page's
+// text run together).
+const blogDescription = "Tips and guides on rubbish removal, recycling and clearing homes and businesses in London, from Quick Wasters."
 
 // BlogsPage is the view model of pages/blog-list.html (the list and category pages).
 type BlogsPage struct {
+	Heading    string // the H1: "Blog", or the category's name
+	Intro      string // the category's description
 	Blogs      []repository.BlogCard
-	Categories []repository.BlogCategory
-	Category   *repository.BlogCategory // nil on /blog/
+	Categories []repository.BlogCategory // those with posts, for the links under the list
+	Category   *repository.BlogCategory  // nil on /blog/
 	Pager      Pager
 }
 
@@ -107,71 +117,87 @@ func (h *Handlers) listPage(w http.ResponseWriter, r *http.Request, base string)
 
 // Blogs serves GET /blog/ and /blog/page/{n}/.
 func (h *Handlers) Blogs(w http.ResponseWriter, r *http.Request) {
-	const base = "/blog/"
-	page, ok := h.listPage(w, r, base)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	blogs, total, err := h.Content.ListBlogs(ctx, nil, blogsPerPage, (page-1)*blogsPerPage)
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	pages := int(math.Ceil(float64(total) / blogsPerPage))
-	if page > max(pages, 1) {
-		h.NotFound(w, r)
-		return
-	}
-	view := BlogsPage{Blogs: blogs, Pager: NewPager(page, pages, base)}
-	if view.Categories, err = h.Content.BlogCategories(ctx); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	site := h.Config.SiteURL
-	own := site + pageURL(base, page)
-	m := DefaultMeta(own)
-	m.Simple(PageTitle("Blog"), "", own)
-	crumbs := []Crumb{{Name: "Blog", Href: base}}
-	m.JSONLD = append(m.JSONLD, BreadcrumbJSONLD(site, crumbs))
-	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, Page: view})
+	h.blogList(w, r, nil)
 }
 
 // BlogCategory serves GET /category/{slug}/ and /category/{slug}/page/{n}/.
 func (h *Handlers) BlogCategory(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	cat, err := h.Content.BlogCategoryBySlug(ctx, r.PathValue("slug"))
+	cat, err := h.Content.BlogCategoryBySlug(r.Context(), r.PathValue("slug"))
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	base := "/category/" + cat.Slug + "/"
+	h.blogList(w, r, cat)
+}
+
+// blogList draws a page of /blog/ (cat is nil) or of a category. A category
+// without its own SEO title or description uses its name, and its description
+// or a sentence made from its name. A category with no posts is kept out of
+// search.
+func (h *Handlers) blogList(w http.ResponseWriter, r *http.Request, cat *repository.BlogCategory) {
+	base, title, desc := "/blog/", "Blog", blogDescription
+	view := BlogsPage{Heading: "Blog", Category: cat}
+	crumbs := []Crumb{{Name: "Blog", Href: base}}
+	bodyClass := "archive blog"
+	var catID *string
+	if cat != nil {
+		base, title = "/category/"+cat.Slug+"/", cmp.Or(cat.SEOTitle, cat.Name)
+		desc = cmp.Or(cat.MetaDescription, cat.Description, cat.Name+": articles and tips from the Quick Wasters blog.")
+		view.Heading, view.Intro = cat.Name, cat.Description
+		crumbs = append(crumbs, Crumb{Name: cat.Name, Href: base})
+		bodyClass = "archive category"
+		catID = &cat.ID
+	}
 	page, ok := h.listPage(w, r, base)
 	if !ok {
 		return
 	}
-	blogs, total, err := h.Content.ListBlogs(ctx, &cat.ID, blogsPerPage, (page-1)*blogsPerPage)
+	ctx := r.Context()
+	blogs, total, err := h.Content.ListBlogs(ctx, catID, blogsPerPage, (page-1)*blogsPerPage)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	pages := int(math.Ceil(float64(total) / blogsPerPage))
+	pages := (total + blogsPerPage - 1) / blogsPerPage
 	if page > max(pages, 1) {
 		h.NotFound(w, r)
 		return
 	}
-	view := BlogsPage{Blogs: blogs, Category: cat, Pager: NewPager(page, pages, base)}
+	view.Blogs, view.Pager = blogs, NewPager(page, pages, base)
 	if view.Categories, err = h.Content.BlogCategories(ctx); err != nil {
 		h.fail(w, r, err)
 		return
 	}
+
 	site := h.Config.SiteURL
-	own := site + pageURL(base, page)
+	path := pageURL(base, page)
+	own := site + path
+	if page > 1 {
+		crumbs = append(crumbs, Crumb{Name: "Page " + strconv.Itoa(page), Href: path})
+	}
 	m := DefaultMeta(own)
-	m.Simple(PageTitle(cat.Name), cat.Description, own)
-	crumbs := []Crumb{{Name: "Blog", Href: "/blog/"}, {Name: cat.Name, Href: base}}
-	m.JSONLD = append(m.JSONLD, BreadcrumbJSONLD(site, crumbs))
-	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, Page: view})
+	m.Simple(listTitle(title, page), desc, own)
+	if total == 0 {
+		m.Robots = "noindex"
+	}
+	m.JSONLD = []any{Graph(
+		map[string]any{
+			"@type": "CollectionPage", "@id": own + "#collectionpage", "url": own, "name": strings.TrimSuffix(m.Title, " - "+SiteName),
+			"description": desc, "isPartOf": ref(WebSiteID), "breadcrumb": ref(own + "#breadcrumb"), "inLanguage": Lang,
+		},
+		BreadcrumbJSONLD(site, own, crumbs),
+	)}
+	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: bodyClass, Page: view})
+}
+
+// listTitle is the title of page n of a list: "Blog - Quickwasters", then
+// "Blog - Page 2 - Quickwasters".
+func listTitle(title string, n int) string {
+	if n > 1 {
+		title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(title), "- "+SiteName))
+		title += " - Page " + strconv.Itoa(n)
+	}
+	return PageTitle(title)
 }
 
 // BlogPostPage is the view model of pages/blog-post.html.
@@ -181,7 +207,12 @@ type BlogPostPage struct {
 	ReadingTime int // minutes, 220 words a minute
 	URL         string
 	Related     []repository.BlogCard
+	Recent      []repository.BlogCard // the newest posts, in the sidebar
 }
+
+// coverSizes is how wide a post's cover is drawn: the page's main column
+// (blog-post.html gives the same sizes).
+const coverSizes = "(max-width: 991px) 100vw, 750px"
 
 var tagRE = regexp.MustCompile(`<[^>]*>`)
 
@@ -192,7 +223,8 @@ func readingTime(html string) int {
 }
 
 // BlogPost serves a post at /{slug}/. A post without its own SEO title or
-// description uses its title and summary.
+// description uses its title and summary. Its structured data is written from
+// its fields: schema pasted into a post isn't printed.
 func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string) {
 	blog, err := h.Content.BlogBySlug(r.Context(), slug)
 	if err != nil {
@@ -204,10 +236,15 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string)
 		h.fail(w, r, err)
 		return
 	}
+	recent, err := h.Content.LatestBlogs(r.Context(), 5)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	site := h.Config.SiteURL
 	path := "/" + blog.Slug + "/"
 	own := site + path
-	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own, Related: related}
+	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own, Related: related, Recent: recent}
 
 	m := DefaultMeta(own)
 	title, desc := blog.SEOTitle, blog.MetaDescription
@@ -225,6 +262,16 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string)
 		m.Robots = "noindex"
 	}
 	m.OG.Type = "article"
+	published, modified := h.isoTime(blog.PublishedAt), h.isoTime(blog.UpdatedAt)
+	post := map[string]any{
+		"@type": "BlogPosting", "@id": own + "#article", "headline": blog.Title, "description": desc,
+		"datePublished": published, "dateModified": modified,
+		"author": ref(OrganizationID), "publisher": ref(OrganizationID),
+		"mainEntityOfPage": own, "inLanguage": Lang,
+	}
+	if blog.CategoryName != "" {
+		post["articleSection"] = blog.CategoryName
+	}
 	if blog.ImageURL != "" {
 		// Covers moved from WordPress are files on the site, stored as paths;
 		// share images need the whole address.
@@ -234,15 +281,13 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string)
 		}
 		m.OG.Images = []OGImage{{URL: img}}
 		m.Twitter.Card, m.Twitter.Image = "summary_large_image", img
-		m.Preloads = []Preload{h.imagePreload(blog.ImageURL, "(max-width: 768px) 100vw, 768px")}
+		m.Preloads = []Preload{h.imagePreload(blog.ImageURL, coverSizes)}
+		post["image"] = []string{img}
 	}
-	m.Article = &Article{PublishedTime: isoTime(blog.PublishedAt), ModifiedTime: isoTime(blog.UpdatedAt), Section: blog.CategoryName}
+	m.Article = &Article{PublishedTime: published, ModifiedTime: modified, Section: blog.CategoryName}
 	crumbs := []Crumb{{Name: "Blog", Href: "/blog/"}, {Name: blog.Title, Href: path}}
-	m.JSONLD = append(m.JSONLD, BreadcrumbJSONLD(site, crumbs))
-	if len(blog.StructuredData) > 0 && string(blog.StructuredData) != "null" {
-		m.JSONLD = append(m.JSONLD, blog.StructuredData)
-	}
-	h.render(w, r, http.StatusOK, "blog-post.html", PageData{Meta: m, Crumbs: crumbs, Page: view})
+	m.JSONLD = []any{Graph(post, BreadcrumbJSONLD(site, own, crumbs))}
+	h.render(w, r, http.StatusOK, "blog-post.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: "single single-post", Page: view})
 }
 
 // imagePreload is the preload hint for a page's largest image.
@@ -285,5 +330,11 @@ func (h *Handlers) relatedBlogs(r *http.Request, blog *repository.Blog) ([]repos
 	return out, nil
 }
 
-// isoTime formats a time for article:* tags, in UTC.
-func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+// isoTime formats a time for the article:* tags and the structured data: in
+// the site's time zone, with its offset.
+func (h *Handlers) isoTime(t time.Time) string {
+	if tz := h.Config.Timezone; tz != nil {
+		t = t.In(tz)
+	}
+	return t.Format(time.RFC3339)
+}

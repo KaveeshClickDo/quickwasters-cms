@@ -56,7 +56,7 @@ func content() *fake.Content {
 			BlogCard: repository.BlogCard{ID: "b3", Slug: "hidden-post", Title: "Hidden from Google", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-2 * time.Hour)},
 			Content:  "<p>Text</p>", CategoryID: "bc1", UpdatedAt: day, Noindex: true,
 		}},
-		BlogCats: []repository.BlogCategory{{ID: "bc1", Name: "Furniture", Slug: "furniture", Description: "Furniture removal."}},
+		BlogCats: []repository.BlogCategory{{ID: "bc1", Name: "Furniture", Slug: "furniture", Description: "Furniture removal."}, {ID: "bc2", Name: "Empty", Slug: "empty"}},
 	}
 }
 
@@ -155,14 +155,21 @@ func TestRoutes(t *testing.T) {
 		code int
 		want []string
 	}{
-		{"/blog/", 200, []string{"<title>Blog - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/blog/">`, `href="/sofa-disposal-tips/"`, "Sofa &lt;disposal&gt; tips", `href="/category/furniture/"`, `"@type":"BreadcrumbList"`}},
-		{"/category/furniture/", 200, []string{"<title>Furniture - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/">`, "Furniture removal."}},
-		{"/sofa-disposal-tips/", 200, []string{"<title>Sofa Disposal Tips - Quickwasters</title>", `<meta property="og:type" content="article">`, `content="2026-05-06T14:03:42Z"`, "1 min read", `<link rel="canonical" href="https://www.example.test/sofa-disposal-tips/">`, `"@type":"BlogPosting"`, `<meta name="robots" content="index, follow">`}},
+		{"/blog/", 200, []string{"<title>Blog - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/blog/">`, `href="/sofa-disposal-tips/"`, "Sofa &lt;disposal&gt; tips", `href="/category/furniture/"`,
+			`<meta name="description" content="Tips and guides on rubbish removal, recycling and clearing homes and businesses in London, from Quick Wasters.">`,
+			`<meta name="robots" content="max-image-preview:large">`, `<body class="archive blog">`, `"@type":"CollectionPage"`, `"@type":"BreadcrumbList"`, "<h1>Blog</h1>"}},
+		{"/category/furniture/", 200, []string{"<title>Furniture - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/">`,
+			`<meta name="description" content="Furniture removal.">`, `<body class="archive category">`, "<h1>Furniture</h1>", `<span aria-current="page">Furniture</span>`}},
+		{"/category/empty/", 200, []string{"<title>Empty - Quickwasters</title>", `<meta name="robots" content="noindex">`,
+			`<meta name="description" content="Empty: articles and tips from the Quick Wasters blog.">`, "No posts yet."}},
+		{"/sofa-disposal-tips/", 200, []string{"<title>Sofa Disposal Tips - Quickwasters</title>", `<meta property="og:type" content="article">`, `content="2026-05-06T14:03:42Z"`, "1 min read", `<link rel="canonical" href="https://www.example.test/sofa-disposal-tips/">`,
+			`"@type":"BlogPosting"`, `<meta name="robots" content="max-image-preview:large">`, `<body class="single single-post">`, "6 May 2026",
+			"Recent Posts", `<a class="wp-block-latest-posts__post-title" href="/no-seo/">`, `<!--# include virtual="/parts/blog-quote.html" -->`, `<!--# include virtual="/parts/blog-sidebar.html" -->`}},
 		{"/hidden-post/", 200, []string{`<meta name="robots" content="noindex">`}},
 		{"/no-seo/", 200, []string{"<title>A post without SEO fields - Quickwasters</title>", `<meta name="description" content="Its summary.">`,
 			`<meta property="og:image" content="https://www.example.test/wp-content/uploads/2016/09/a.jpg">`}},
 		{"/healthz", 200, []string{`"status":"ok"`}},
-		{"/no-such-page/", 404, []string{"Page not found", `<meta name="robots" content="noindex">`}},
+		{"/no-such-page/", 404, []string{"Page not found", `<meta name="robots" content="noindex">`, `<body class="page">`}},
 		{"/category/unknown/", 404, nil},
 		{"/blog/page/9/", 404, nil},
 		{"/blog/page/x/", 404, nil},
@@ -180,9 +187,12 @@ func TestRoutes(t *testing.T) {
 			}
 		}
 		// Every page carries the include lines nginx fills with the website's parts.
-		if strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") &&
-			(!strings.Contains(body, `<!--# include virtual="/parts/header.html" -->`) || !strings.Contains(body, `<!--# include virtual="/parts/footer.html" -->`)) {
-			t.Errorf("GET %s: include lines missing", tc.path)
+		if strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			for _, part := range []string{"head", "schema", "header", "footer", "foot"} {
+				if strings.Count(body, `<!--# include virtual="/parts/`+part+`.html" -->`) != 1 {
+					t.Errorf("GET %s: the %s include line isn't there once", tc.path, part)
+				}
+			}
 		}
 	}
 	if rec := get(e.h, "/blog/page/1/"); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/blog/" {

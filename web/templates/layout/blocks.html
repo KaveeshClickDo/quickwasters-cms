@@ -1,0 +1,32 @@
+{{/* Pieces the pages share, in the theme's markup. */}}
+
+{{/* The green band with the page's H1: a dict with Heading and, optionally, Intro. */}}
+{{define "page-header"}}<div class="page-header"><div class="container"><div class="row"><div class="col-md-12">
+<h1>{{.Heading}}</h1>
+{{with .Intro}}<p>{{.}}</p>
+{{end}}</div></div></div></div>
+{{end}}
+
+{{/* One post in a grid of cards: a dict with Card (a BlogCard) and Sub, set
+     when the cards sit under an H2 of their own. */}}
+{{define "blog-card"}}{{$c := .Card}}<div class="col-sm-6 col-md-4">
+<article class="blog-card">
+{{with $c.ImageURL}}<a class="blog-card-image" href="/{{$c.Slug}}/" tabindex="-1" aria-hidden="true"><img src="{{.}}" alt="" loading="lazy" decoding="async"></a>
+{{end}}<div class="blog-card-body">
+{{if .Sub}}<h3 class="blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h3>{{else}}<h2 class="blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h2>{{end}}
+<p class="blog-card-meta"><time datetime="{{localdate $c.PublishedAt "2006-01-02"}}">{{localdate $c.PublishedAt "2 January 2006"}}</time></p>
+<a class="blog-card-more" href="/{{$c.Slug}}/">Read More<span class="sr-only">: {{$c.Title}}</span></a>
+</div>
+</article>
+</div>
+{{end}}
+
+{{/* The numbered pages of a list: a Pager. */}}
+{{define "pager"}}{{if gt .Total 1}}<nav class="blog-pages" aria-label="Pages">
+{{with .PrevURL}}<a href="{{.}}" rel="prev">Previous</a>
+{{end}}{{range .Links}}{{if .Gap}}<span>…</span>
+{{else if eq .Number $.Current}}<span aria-current="page">{{.Number}}</span>
+{{else}}<a href="{{.URL}}">{{.Number}}</a>
+{{end}}{{end}}{{with .NextURL}}<a href="{{.}}" rel="next">Next</a>
+{{end}}</nav>
+{{end}}{{end}}
