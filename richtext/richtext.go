@@ -2,7 +2,8 @@
 // posts) when it is saved and again when it is printed.
 //
 // Kept: headings, paragraphs, lists, emphasis, links, images, tables, block
-// quotes, code, Quill's ql-* classes, YouTube/Vimeo embeds and text colours
+// quotes, code, Quill's ql-* classes, WordPress's image placement classes (the
+// posts moved from WordPress use them), YouTube/Vimeo embeds and text colours
 // from the editor's palette. Removed: scripts, event handlers, every other
 // inline style (including black and white text, which is what pasting from
 // Google Docs leaves behind), javascript: URLs, forms and any other iframe.
@@ -43,7 +44,7 @@ func build() *bluemonday.Policy {
 	p.AllowDataURIImages()
 	p.AllowAttrs("width", "height").Matching(regexp.MustCompile(`^[0-9]{1,4}(%|px)?$`)).OnElements("img", "iframe")
 	p.AllowAttrs("colspan", "rowspan").Matching(regexp.MustCompile(`^[0-9]{1,2}$`)).OnElements("td", "th")
-	p.AllowAttrs("class").Matching(regexp.MustCompile(`^(ql-[a-z0-9-]+)( ql-[a-z0-9-]+)*$`)).Globally()
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^` + className + `( ` + className + `)*$`)).Globally()
 	p.AllowAttrs("data-list").Matching(regexp.MustCompile(`^(bullet|ordered|checked|unchecked)$`)).OnElements("li")
 	p.AllowAttrs("spellcheck").Matching(regexp.MustCompile(`^(true|false)$`)).OnElements("pre")
 	p.AllowAttrs("src").Matching(regexp.MustCompile(`^https://(www\.youtube(-nocookie)?\.com/embed/|player\.vimeo\.com/video/)[A-Za-z0-9_?=&.-]+$`)).OnElements("iframe")
@@ -53,6 +54,11 @@ func build() *bluemonday.Policy {
 	p.AllowStyles("color").Matching(paletteColour).Globally()
 	return p
 }
+
+// className is one class the stored HTML may carry: Quill's, or one of those
+// WordPress places images and captions with (left, right, centred, captioned).
+// A class list with any other class is removed whole.
+const className = `(ql-[a-z0-9-]+|align(left|right|center|none)|wp-caption|wp-caption-text)`
 
 // Palette is Quill 1.3.7's colour picker (the admin's text colour button),
 // without black and white: those come from pasted text, and the site's own

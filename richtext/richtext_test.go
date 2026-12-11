@@ -35,6 +35,9 @@ func TestSanitize(t *testing.T) {
 		// (data:image/svg+xml is allowed: an SVG shown through <img> never runs script.)
 		{"non-image data refused", `<img src="data:text/html;base64,PGI+eDwvYj4=">`, nil, []string{"data:"}},
 		{"non-ql class removed", `<p class="fixed inset-0">x</p>`, []string{"<p>x</p>"}, []string{"inset"}},
+		{"wordpress image placement kept", `<p><img class="alignright" src="/wp-content/uploads/a.jpg" alt="A"></p><figure class="wp-caption aligncenter"><img src="/b.jpg"><figcaption class="wp-caption-text">B</figcaption></figure>`,
+			[]string{`class="alignright"`, `class="wp-caption aligncenter"`, `class="wp-caption-text"`}, nil},
+		{"a class list with any other class removed whole", `<img class="wp-image-321 alignright" src="/a.jpg">`, nil, []string{"class"}},
 	} {
 		got := string(Sanitize(tc.in))
 		for _, w := range tc.want {
