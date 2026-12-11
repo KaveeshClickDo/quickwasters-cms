@@ -71,7 +71,7 @@ to start without its session key, email settings and image storage. There, the f
 ## Folders
 | Folder | What it is |
 |---|---|
-| `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin` and `import-blog` commands |
+| `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
 | `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, 404 and error pages |
 | `web/templates/` | The public page templates (`html/template`): `layout/` is shared, `pages/` has one file per page |
@@ -85,6 +85,7 @@ to start without its session key, email settings and image storage. There, the f
 | `httpx/` | Small HTTP helpers: middleware, route groups, the client IP behind nginx, rate limits |
 | `richtext/` | Cleans the HTML written in the post editor |
 | `blogimport/` | Moves the WordPress blog in: reads the export and the address map, rewrites each post, writes them |
+| `redirectimport/` | Moves the old site's redirects in: reads the address map and WordPress's IDs, checks each leads to an address that stays, writes them |
 | `compose.yaml`, `tools/dev/` | Development: PostgreSQL in Docker, and the command that sets up the database and runs the CMS (`go run ./tools/dev`) |
 | `.github/` | CI (`workflows/ci.yml`) and Dependabot |
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
@@ -140,6 +141,27 @@ What it does to each post (package `blogimport`):
 
 Posts are published with their WordPress dates, and their last change is WordPress's modified date. A post or
 category whose address is already in the CMS is updated, so it can run again with a newer export. Nothing is deleted.
+
+## Moving the redirects in
+`import-redirects` writes the old site's redirects into the `redirects` table. It reads two files made outside this
+repo: the address map (the same CSV as the blog import, with `old_address`, `kind`, `action`, `new_address` and
+`served_by` columns) and WordPress's IDs (CSV, with `id`, `type` and `address` columns).
+
+```
+go run . import-redirects -ids wordpress-ids.csv -dry-run url-map.csv   # check the list and report; nothing is written
+go run . import-redirects -ids wordpress-ids.csv url-map.csv            # write it
+```
+
+What it writes (package `redirectimport`), all as 301s:
+- the map's rows served by `cms (redirect rule)`: the Redirection plugin's rules, old pages and other old
+  addresses, WordPress's sitemaps, and lost addresses that pages linked to;
+- for each WordPress ID, the addresses WordPress answered for it: `/?p=N` and `/blog/?p=N` for a post, `/?page_id=N`
+  and `/?p=N` for a page, `/?cat=N` for a category.
+
+Each one must lead to an address that stays on the new site, in one hop, and none may start at one. An ID whose
+item is at an old address goes straight to where that address leads now. Anything else stops it before it writes. A
+row already in the table is brought back to the map's address and keeps whether it is switched on and its hits;
+rows the map doesn't have are left as they are. The CMS doesn't answer old addresses from this table yet.
 
 ## Checks
 ```
