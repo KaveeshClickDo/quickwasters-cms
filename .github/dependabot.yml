@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # One pull request a week for every Go module. When it updates templ or sqlc, regenerate their code on its
+    # branch (README, "Generated code"), or CI fails.
+    groups:
+      go-modules:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
