@@ -1,5 +1,10 @@
 {{/* The answer to a form post: a ContactForm. HTMX gets only "result". */}}
-{{define "content"}}{{template "result" .}}{{end}}
+{{define "content"}}<div class="entry-content simple-page">
+{{template "page-header" (dict "Heading" (ternary .Page.Sent "Message sent" "Message not sent"))}}<div class="container">
+{{template "result" .}}
+</div>
+</div>
+{{end}}
 {{define "result"}}<div class="form-result" role="status">
 {{if .Page.Sent}}<p>Thank you. Your message has been sent.</p>
 {{else}}<p>{{.Page.Error}}</p>

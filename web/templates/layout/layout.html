@@ -1,19 +1,24 @@
 {{/* The page skeleton. nginx replaces the include lines with the website's
-     shared header and footer. A page defines "content", and may define "head". */}}
+     shared parts: the stylesheets and scripts the theme's pages load (head
+     and foot), the business as structured data (schema), and the header and
+     footer. A page defines "content", and may define "head". */}}
 {{define "layout"}}<!DOCTYPE html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{template "seo-head" .Meta}}
+{{include "/parts/head.html"}}
+{{include "/parts/schema.html"}}
 {{block "head" .}}{{end}}
 </head>
-<body>
+<body{{with .BodyClass}} class="{{.}}"{{end}}>
 {{include "/parts/header.html"}}
 <main id="main">
 {{template "content" .}}
 </main>
 {{include "/parts/footer.html"}}
+{{include "/parts/foot.html"}}
 </body>
 </html>
 {{end}}

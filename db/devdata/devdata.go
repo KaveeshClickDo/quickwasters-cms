@@ -125,8 +125,8 @@ var Categories = []Category{
 	{Name: "Empty (sample)", Slug: "sample-empty", Description: "A made-up category with no posts, to show the empty page."},
 }
 
-// Posts are the sample posts: 16 on the site, newest first (three pages of
-// six), then a draft and one dated next week, which the site doesn't show.
+// Posts are the sample posts: 16 on the site, newest first (two pages of
+// twelve), then a draft and one dated next week, which the site doesn't show.
 var Posts = []Post{
 	{Slug: "sample-loft-clear-out", Title: "Getting a loft ready for a clear-out", Category: "sample-tips", DaysAgo: 1,
 		Summary: "A made-up post for development, with an everyday summary of about two lines.", Content: standard},

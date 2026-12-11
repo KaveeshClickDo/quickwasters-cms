@@ -1,12 +1,32 @@
-{{/* A post at /post-name/: a BlogPostPage. */}}
-{{define "content"}}{{template "crumbs" .Crumbs}}
-<article class="post">
-<h1>{{.Page.Title}}</h1>
-<p><time datetime="{{localdate .Page.PublishedAt "2006-01-02"}}">{{dateord .Page.PublishedAt}}</time> · {{.Page.ReadingTime}} min read{{if .Page.CategoryName}} · <a href="/category/{{.Page.CategorySlug}}/">{{.Page.CategoryName}}</a>{{end}}</p>
-{{with .Page.ImageURL}}<img src="{{.}}" alt="" fetchpriority="high"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 768px) 100vw, 768px"{{end}}>{{end}}
+{{/* A post at /post-name/: a BlogPostPage. The quote box under it and the
+     sidebar's picture are website parts. */}}
+{{define "content"}}<div class="entry-content single-blog-post">
+<div class="container">
+<div class="row">
+<div class="col-md-8">
+{{template "crumbs" .Crumbs}}<article id="blogpost" class="post">
+{{with .Page.ImageURL}}<img src="{{.}}" alt="" fetchpriority="high"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 991px) 100vw, 750px"{{end}}>
+{{end}}<h1>{{.Page.Title}}</h1>
+<p class="post-meta"><time datetime="{{localdate .Page.PublishedAt "2006-01-02"}}">{{localdate .Page.PublishedAt "2 January 2006"}}</time> · {{.Page.ReadingTime}} min read{{if .Page.CategoryName}} · <a href="/category/{{.Page.CategorySlug}}/">{{.Page.CategoryName}}</a>{{end}}</p>
 {{.Page.ContentHTML}}
 </article>
-{{with .Page.Related}}<aside class="related-posts"><h2>Related posts</h2><ul>
-{{range .}}<li><a href="/{{.Slug}}/">{{.Title}}</a></li>
-{{end}}</ul></aside>{{end}}
+{{include "/parts/blog-quote.html"}}
+{{with .Page.Related}}<section class="blog-related" aria-labelledby="blog-related-title">
+<h2 id="blog-related-title">Related posts</h2>
+<div class="row blog-cards">
+{{range .}}{{template "blog-card" (dict "Card" . "Sub" true)}}{{end}}</div>
+</section>
+{{end}}</div>
+<div class="col-md-4">
+<aside id="secondary" class="widget-area">
+{{with .Page.Recent}}<section class="widget widget_block"><h2 class="wp-block-heading">Recent Posts</h2>
+<ul class="wp-block-latest-posts__list wp-block-latest-posts">
+{{range .}}<li><a class="wp-block-latest-posts__post-title" href="/{{.Slug}}/">{{.Title}}</a></li>
+{{end}}</ul></section>
+{{end}}{{include "/parts/blog-sidebar.html"}}
+</aside>
+</div>
+</div>
+</div>
+</div>
 {{end}}

@@ -129,11 +129,15 @@ func TestBlogPages(t *testing.T) {
 		t.Fatalf("LatestBlogs: %+v, %v", latest, err)
 	}
 
+	// Only categories with a published post: not Empty, nor one whose only post is a draft.
+	draftsOnly := addCategory(t, p, "Drafts only", "drafts-only")
+	exec(t, tx, "update blog_posts set category_id = $2 where id = $1", draft, draftsOnly)
 	cats, err := p.BlogCategories(ctx)
-	if err != nil || len(cats) != 3 || cats[0].Name != "Empty" || cats[1].Slug != "furniture" || cats[1].Description != "Furniture removal." {
+	if err != nil || len(cats) != 2 || cats[0].Slug != "furniture" || cats[0].Description != "Furniture removal." || cats[1].Slug != "garden" {
 		t.Fatalf("BlogCategories: %+v, %v", cats, err)
 	}
-	if c, err := p.BlogCategoryBySlug(ctx, "garden"); err != nil || c.ID != garden {
+	exec(t, tx, "update blog_categories set seo_title = 'Garden waste tips', meta_description = 'Garden posts.' where id = $1", garden)
+	if c, err := p.BlogCategoryBySlug(ctx, "garden"); err != nil || c.ID != garden || c.SEOTitle != "Garden waste tips" || c.MetaDescription != "Garden posts." {
 		t.Fatalf("BlogCategoryBySlug: %+v, %v", c, err)
 	}
 	if _, err := p.BlogCategoryBySlug(ctx, "no-such-category"); !errors.Is(err, ErrNotFound) {
@@ -156,7 +160,7 @@ func TestBlogPages(t *testing.T) {
 		t.Fatalf("hidden post: %+v, %v", hidden, err)
 	}
 	s, err := p.Sitemap(ctx)
-	if err != nil || len(s.Blogs) != 2 || s.Blogs[0].URL != "garden-waste" || !s.Blogs[0].LastMod.Equal(day.AddDate(0, 0, 2)) || len(s.BlogCategories) != 3 {
+	if err != nil || len(s.Blogs) != 2 || s.Blogs[0].URL != "garden-waste" || !s.Blogs[0].LastMod.Equal(day.AddDate(0, 0, 2)) || len(s.BlogCategories) != 4 {
 		t.Fatalf("Sitemap: %+v, %v", s, err)
 	}
 }

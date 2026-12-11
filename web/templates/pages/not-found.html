@@ -1,4 +1,7 @@
-{{define "content"}}<h1>Page not found</h1>
+{{define "content"}}<div class="entry-content simple-page">
+{{template "page-header" (dict "Heading" "Page not found")}}<div class="container">
 <p>The page you were looking for isn't here. It may have moved.</p>
 <p><a href="/">Go to the home page</a> or <a href="/blog/">read the blog</a>.</p>
+</div>
+</div>
 {{end}}

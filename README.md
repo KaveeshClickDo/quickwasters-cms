@@ -15,8 +15,8 @@ This one command starts PostgreSQL 18 in Docker (`compose.yaml`; production runs
 to date. If the blog is empty, it adds a made-up sample blog. Then it starts the CMS with development settings, on
 port 8090.
 
-As on the server, visitors reach the CMS through the website's nginx, which adds the shared header and footer to the
-CMS's pages. Start it too, in `quickwasters-website`:
+As on the server, visitors reach the CMS through the website's nginx, which adds the website's shared parts (header,
+footer and stylesheets) to the CMS's pages. Start it too, in `quickwasters-website`:
 
 ```
 docker compose up
@@ -24,7 +24,7 @@ docker compose up
 
 Then open:
 
-- http://localhost:8080/blog/ for the blog, as visitors will see it: 16 sample posts over three pages and four
+- http://localhost:8080/blog/ for the blog, as visitors will see it: 16 sample posts over two pages and four
   categories, plus a draft and a post dated next week, which only the admin shows. Forms on the website's pages post
   to the CMS through the same nginx.
 - http://localhost:8090/admin for the admin. Sign in with `owner@example.test` and `dev-owner-password`. The command
@@ -32,8 +32,8 @@ Then open:
 
 `SITE_URL` is http://localhost:8080 in development, so canonical addresses, the sitemap and uploaded images point at
 the website's nginx, as they will at the real address on the server. http://localhost:8090/blog/ shows the CMS on its
-own: the pages carry the include lines for the header and footer, which only nginx fills in, so they show without
-them.
+own: the pages carry the include lines for the website's parts, which only nginx fills in, so they show without the
+header, footer and styles.
 
 Stop the CMS with Ctrl+C, and run the command again after changing Go code. You stay signed in, because the session key
 is kept in `workspace/`. PostgreSQL keeps running in Docker, with its data, until `docker compose stop`. To start
@@ -73,8 +73,8 @@ to start without its session key, email settings and image storage. There, the f
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, 404 and error pages |
-| `web/templates/` | The public page templates (`html/template`): `layout/` is shared, `pages/` has one file per page |
+| `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, 404 and error pages, with their SEO tags and structured data |
+| `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
 | `db/` | Connecting, migrations and the start-up checks. `migrations/` creates the tables, `queries/` holds the SQL, `sqlc/` the Go generated from both, `devdata/` the made-up sample blog for development |
@@ -90,6 +90,23 @@ to start without its session key, email settings and image storage. There, the f
 | `.github/` | CI (`workflows/ci.yml`) and Dependabot |
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
 | `tools/querylist/`, `internal/querylist/` | Generates the list of queries the start-up check prepares |
+
+## The public pages
+The blog, its 404 page and the form replies use the old site's theme markup, so they look like the website's pages.
+The layout (`web/templates/layout/layout.html`) prints include lines for the website's parts, which nginx fills in:
+`head.html` (the theme's stylesheets and the blog's own) and `schema.html` in the head, then `header.html`, the page,
+`footer.html` and `foot.html` (what the website's pages load after their footer). A post adds `blog-quote.html`, the
+quote box under it, and `blog-sidebar.html`, the picture in its sidebar. The parts are files of `quickwasters-website`
+and are edited there.
+
+Each page writes its own search tags:
+- titles such as `Blog - Quickwasters` and `Blog - Page 2 - Quickwasters`; a post or category uses its own SEO title
+  and description when it has one;
+- `max-image-preview:large` for pages search engines may show, and `noindex` for posts marked "hide from Google",
+  categories with no posts, the 404 page and the form replies;
+- structured data (JSON-LD): BlogPosting on a post, CollectionPage on `/blog/` and the categories, and a
+  BreadcrumbList. They point to the business and the website by id (`https://www.quickwasters.co.uk/#organization`
+  and `…/#website`), which the website's `schema.html` describes. Schema pasted into a post isn't printed.
 
 ## Generated code
 The generated Go is committed. After changing an `.sql` file in `db/queries/` or `db/migrations/`, run:
