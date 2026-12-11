@@ -16,27 +16,19 @@ jobs:
       run:
         shell: bash # runs with -o pipefail, so a command that fails inside a pipe fails the step
 
-    services:
-      postgres:
-        image: postgres:18.7-alpine # the same as compose.yaml
-        env:
-          POSTGRES_USER: qw
-          POSTGRES_PASSWORD: qw-ci
-          POSTGRES_DB: qw
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready --host=127.0.0.1 --username=qw --dbname=qw"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-
     env:
-      TEST_DATABASE_URL: postgres://qw:qw-ci@localhost:5432/qw?sslmode=disable
-      VET_DATABASE_URL: postgres://qw:qw-ci@localhost:5432/qw?sslmode=disable
+      TEST_DATABASE_URL: postgres://qw:qw-dev@127.0.0.1:5432/qw?sslmode=disable
+      VET_DATABASE_URL: postgres://qw:qw-dev@127.0.0.1:5432/qw?sslmode=disable
 
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # every commit, for the secret scan
+
+      # The development database from compose.yaml, so CI runs the PostgreSQL image named there. Dependabot keeps
+      # that image up to date; it wouldn't update one named in this file.
+      - name: Database (compose.yaml)
+        run: docker compose up --detach --wait
 
       - uses: actions/setup-go@v7
         with:

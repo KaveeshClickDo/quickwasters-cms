@@ -145,7 +145,9 @@ After changing a `.templ` file in `web/admin/views/`, run:
 go tool templ generate -path web/admin/views
 ```
 
-sqlc, templ and goose are Go tools pinned in `go.mod` (`go tool …`), so nothing else needs installing.
+sqlc, templ and goose are Go tools pinned in `go.mod` (`go tool …`), so nothing else needs installing. The generated
+files name the sqlc or templ version that wrote them, so an update to either (Dependabot's too) needs both commands
+run and their output committed on the same branch; CI fails until then.
 
 ## Database changes
 The tables are made by the goose migrations in `db/migrations/` (`00001_users.sql`, …), each with an Up and a Down
@@ -221,7 +223,8 @@ database of their own and drop it afterwards, so the PostgreSQL user must be all
 TEST_DATABASE_URL='postgres://qw:qw-dev@127.0.0.1:5432/qw?sslmode=disable' go test -tags=pg ./...
 ```
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`. It runs these checks in order:
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`. It starts the database from
+`compose.yaml`, as in development, then runs these checks in order:
 
 1. A secret scan of every commit (gitleaks, with the exceptions in `.gitleaks.toml`).
 2. gofmt.
@@ -236,7 +239,8 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `ma
 
 staticcheck, govulncheck and gitleaks aren't in `go.mod`. The CI file runs each one at a fixed version with `go run`,
 and the same command works on your PC. Dependabot (`.github/dependabot.yml`) suggests updates every week for the Go
-modules, the GitHub actions and the PostgreSQL image. The versions in those `go run` lines are updated by hand.
+modules (all in one pull request), the GitHub actions and the PostgreSQL image in `compose.yaml`, which CI uses too.
+The versions in those `go run` lines are updated by hand.
 
 ## Rules
 - The browser gets plain HTML, CSS and JavaScript, with HTMX for forms and the admin. No JavaScript frameworks.
