@@ -50,6 +50,8 @@ In development:
   (`office@example.test`, from `website@example.test`), so a form can be sent all the way through.
 - Uploaded images go to `workspace/uploads/`.
 - The blog templates are read from `web/templates/` on every request, so a change shows when you reload the page.
+- If `quickwasters-website` is next to this folder, its `site/` folder is `SITE_DIR`, so the admin refuses a post
+  address that one of its pages has, as on the server.
 
 Settings already in your environment are kept (`PAGE_CACHE=on go run ./tools/dev`), with three exceptions:
 
@@ -65,7 +67,9 @@ The sample blog is in `db/devdata/`. Everything in it is made up. Customer data 
 ## Settings
 Every setting is an environment variable, listed with what it does in `.env.example` and checked in
 `config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
-to start without its session key, email settings and image storage. There, the first owner account is made with
+to start without its session key, email settings, image storage and the website's `site/` folder (`SITE_DIR`).
+nginx sends a page from that folder before it asks the CMS, so the admin refuses a post address a page has, or one
+the site uses itself (`/blog/`, `/admin/`). In production, the first owner account is made with
 `quickwasters-cms create-admin`, which asks for an email, a name and a password.
 
 ## Folders

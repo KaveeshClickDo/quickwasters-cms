@@ -200,6 +200,10 @@ func sessionKey(file string) (string, error) {
 	return key, os.WriteFile(file, []byte(key+"\n"), 0o600)
 }
 
+// websiteSite is the website's site/ folder when the two repositories are
+// side by side.
+const websiteSite = "../quickwasters-website/site"
+
 // localOnly are the settings that reach real services. They are removed, so
 // nothing done in development emails anyone or writes to the image bucket.
 var localOnly = []string{"RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS"}
@@ -224,6 +228,13 @@ func setEnv(sessionKey string) (removed []string) {
 	} {
 		if strings.TrimSpace(os.Getenv(kv[0])) == "" {
 			_ = os.Setenv(kv[0], kv[1])
+		}
+	}
+	// The website next to this folder, when it is there: a post can't take
+	// the address of one of its pages.
+	if os.Getenv("SITE_DIR") == "" {
+		if st, err := os.Stat(websiteSite); err == nil && st.IsDir() {
+			_ = os.Setenv("SITE_DIR", websiteSite)
 		}
 	}
 	for _, name := range localOnly {
