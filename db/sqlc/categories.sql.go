@@ -85,16 +85,24 @@ func (q *Queries) ListBlogCategories(ctx context.Context) ([]ListBlogCategoriesR
 }
 
 const listBlogCategorySitemapEntries = `-- name: ListBlogCategorySitemapEntries :many
-select slug, updated_at
-  from blog_categories
- order by created_at, id
+select c.slug, max(b.updated_at)::timestamptz as last_mod
+  from blog_categories c
+  join blog_posts b
+    on b.status = 'published' and b.published_at <= now()
+   and (b.category_id = c.id
+        or exists (select 1 from blog_post_categories pc
+                    where pc.post_id = b.id and pc.category_id = c.id))
+ group by c.id, c.slug
+ order by c.slug
 `
 
 type ListBlogCategorySitemapEntriesRow struct {
-	Slug      string
-	UpdatedAt time.Time
+	Slug    string
+	LastMod time.Time
 }
 
+// The categories with a published post (as its main category or one of its
+// others), each with the newest change among those posts.
 func (q *Queries) ListBlogCategorySitemapEntries(ctx context.Context) ([]ListBlogCategorySitemapEntriesRow, error) {
 	rows, err := q.db.Query(ctx, listBlogCategorySitemapEntries)
 	if err != nil {
@@ -104,7 +112,7 @@ func (q *Queries) ListBlogCategorySitemapEntries(ctx context.Context) ([]ListBlo
 	items := []ListBlogCategorySitemapEntriesRow{}
 	for rows.Next() {
 		var i ListBlogCategorySitemapEntriesRow
-		if err := rows.Scan(&i.Slug, &i.UpdatedAt); err != nil {
+		if err := rows.Scan(&i.Slug, &i.LastMod); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

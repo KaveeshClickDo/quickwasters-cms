@@ -79,11 +79,12 @@ func TestRun(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]int{
-		"/blog/":         http.StatusOK,
-		"/sitemap.xml":   http.StatusOK,
-		"/admin/login":   http.StatusOK,
-		"/admin":         http.StatusSeeOther, // to the sign-in page
-		"/no-such-page/": http.StatusNotFound,
+		"/blog/":            http.StatusOK,
+		"/sitemap-blog.xml": http.StatusOK,
+		"/robots.txt":       http.StatusOK,
+		"/admin/login":      http.StatusOK,
+		"/admin":            http.StatusSeeOther, // to the sign-in page
+		"/no-such-page/":    http.StatusNotFound,
 	} {
 		if code, err := status(path); err != nil || code != want {
 			t.Errorf("GET %s = %d (%v), want %d", path, code, err, want)

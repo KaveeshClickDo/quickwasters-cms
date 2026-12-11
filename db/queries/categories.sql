@@ -16,6 +16,14 @@ select id, name, slug, description, seo_title, meta_description
  where slug = $1;
 
 -- name: ListBlogCategorySitemapEntries :many
-select slug, updated_at
-  from blog_categories
- order by created_at, id;
+-- The categories with a published post (as its main category or one of its
+-- others), each with the newest change among those posts.
+select c.slug, max(b.updated_at)::timestamptz as last_mod
+  from blog_categories c
+  join blog_posts b
+    on b.status = 'published' and b.published_at <= now()
+   and (b.category_id = c.id
+        or exists (select 1 from blog_post_categories pc
+                    where pc.post_id = b.id and pc.category_id = c.id))
+ group by c.id, c.slug
+ order by c.slug;

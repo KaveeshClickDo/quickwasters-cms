@@ -102,7 +102,15 @@ func (f *Content) Sitemap(context.Context) (*repository.SitemapSources, error) {
 		}
 	}
 	for _, c := range f.BlogCats {
-		s.BlogCategories = append(s.BlogCategories, repository.SitemapEntry{URL: c.Slug})
+		e := repository.SitemapEntry{URL: c.Slug}
+		for _, b := range f.Blogs {
+			if b.CategoryID == c.ID && b.UpdatedAt.After(e.LastMod) {
+				e.LastMod = b.UpdatedAt
+			}
+		}
+		if !e.LastMod.IsZero() { // a category with posts
+			s.BlogCategories = append(s.BlogCategories, e)
+		}
 	}
 	return s, f.Err
 }
