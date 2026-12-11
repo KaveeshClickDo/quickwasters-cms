@@ -49,8 +49,9 @@ func content() *fake.Content {
 			SEOTitle: "Sofa Disposal Tips - Quickwasters", MetaDescription: "How to get rid of a sofa.", CategoryID: "bc1", UpdatedAt: day,
 			StructuredData: json.RawMessage(`{"@type":"BlogPosting","headline":"</script><b>x</b>"}`),
 		}, {
-			BlogCard: repository.BlogCard{ID: "b2", Slug: "no-seo", Title: "A post without SEO fields", Summary: "Its summary.", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-time.Hour)},
-			Content:  "<p>Text</p>", CategoryID: "bc1", UpdatedAt: day,
+			BlogCard: repository.BlogCard{ID: "b2", Slug: "no-seo", Title: "A post without SEO fields", Summary: "Its summary.", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-time.Hour),
+				ImageURL: "/wp-content/uploads/2016/09/a.jpg"}, // a cover moved from WordPress: a file on the site
+			Content: "<p>Text</p>", CategoryID: "bc1", UpdatedAt: day,
 		}, {
 			BlogCard: repository.BlogCard{ID: "b3", Slug: "hidden-post", Title: "Hidden from Google", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-2 * time.Hour)},
 			Content:  "<p>Text</p>", CategoryID: "bc1", UpdatedAt: day, Noindex: true,
@@ -158,7 +159,8 @@ func TestRoutes(t *testing.T) {
 		{"/category/furniture/", 200, []string{"<title>Furniture - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/">`, "Furniture removal."}},
 		{"/sofa-disposal-tips/", 200, []string{"<title>Sofa Disposal Tips - Quickwasters</title>", `<meta property="og:type" content="article">`, `content="2026-05-06T14:03:42Z"`, "1 min read", `<link rel="canonical" href="https://www.example.test/sofa-disposal-tips/">`, `"@type":"BlogPosting"`, `<meta name="robots" content="index, follow">`}},
 		{"/hidden-post/", 200, []string{`<meta name="robots" content="noindex">`}},
-		{"/no-seo/", 200, []string{"<title>A post without SEO fields - Quickwasters</title>", `<meta name="description" content="Its summary.">`}},
+		{"/no-seo/", 200, []string{"<title>A post without SEO fields - Quickwasters</title>", `<meta name="description" content="Its summary.">`,
+			`<meta property="og:image" content="https://www.example.test/wp-content/uploads/2016/09/a.jpg">`}},
 		{"/healthz", 200, []string{`"status":"ok"`}},
 		{"/no-such-page/", 404, []string{"Page not found", `<meta name="robots" content="noindex">`}},
 		{"/category/unknown/", 404, nil},

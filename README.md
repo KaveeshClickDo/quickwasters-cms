@@ -71,7 +71,7 @@ to start without its session key, email settings and image storage. There, the f
 ## Folders
 | Folder | What it is |
 |---|---|
-| `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate` and `create-admin` commands |
+| `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin` and `import-blog` commands |
 | `config/` | Reads and checks the settings |
 | `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, 404 and error pages |
 | `web/templates/` | The public page templates (`html/template`): `layout/` is shared, `pages/` has one file per page |
@@ -84,6 +84,7 @@ to start without its session key, email settings and image storage. There, the f
 | `cache/` | The in-memory page cache, emptied on every admin change |
 | `httpx/` | Small HTTP helpers: middleware, route groups, the client IP behind nginx, rate limits |
 | `richtext/` | Cleans the HTML written in the post editor |
+| `blogimport/` | Moves the WordPress blog in: reads the export and the address map, rewrites each post, writes them |
 | `compose.yaml`, `tools/dev/` | Development: PostgreSQL in Docker, and the command that sets up the database and runs the CMS (`go run ./tools/dev`) |
 | `.github/` | CI (`workflows/ci.yml`) and Dependabot |
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
@@ -118,6 +119,28 @@ tables. To change the database, add the next numbered file (until the first prod
 may still be edited, and development databases rebuilt with `go run ./tools/dev -reset`). Then run
 `go generate ./db/...`.
 
+## Moving the WordPress blog in
+`import-blog` writes the live blog into the database: its posts, their categories and the SEO fields the pages show.
+It reads two files made outside this repo from the live site's public data: the blog export (JSON) and the address
+map (CSV, with `old_address`, `action` and `new_address` columns).
+
+```
+go run . import-blog -links url-map.csv -dry-run blog-export.json   # rewrite every post and report; nothing is written
+go run . import-blog -links url-map.csv blog-export.json            # write them
+```
+
+What it does to each post (package `blogimport`):
+- Links to the site follow the address map. A link to an address that redirects goes to the new address, a link to
+  one that is gone is removed with its words kept, and the rest become root-relative. Image addresses become
+  root-relative too: the images are the website's files, at their WordPress paths.
+- The quote box that 20 posts carried is removed (the blog pages show their own), and so is schema pasted into the
+  text. Of the classes, only WordPress's image placement ones stay. The text is then cleaned as the editor's save
+  cleans it.
+- If a post's words would change in any other way, it stops and writes nothing.
+
+Posts are published with their WordPress dates, and their last change is WordPress's modified date. A post or
+category whose address is already in the CMS is updated, so it can run again with a newer export. Nothing is deleted.
+
 ## Checks
 ```
 gofmt -l .
@@ -127,8 +150,8 @@ go test ./...
 
 The database tests run against the development database, so start it first: `go run ./tools/dev`, or only the
 database with `docker compose up --detach --wait`. They bring it up to date, and each test works inside a transaction
-that is rolled back, so the sample blog stays as it was. The migration and sample blog tests each make a database of
-their own and drop it afterwards, so the PostgreSQL user must be allowed to create databases (the one in
+that is rolled back, so the sample blog stays as it was. The migration, sample blog and blog import tests each make a
+database of their own and drop it afterwards, so the PostgreSQL user must be allowed to create databases (the one in
 `compose.yaml` is):
 
 ```

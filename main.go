@@ -5,6 +5,8 @@
 //	quickwasters-cms migrate          bring the database up to date
 //	quickwasters-cms migrate status   list the migrations and which are applied
 //	quickwasters-cms create-admin     create an owner account, or make an account an owner (asks for the password)
+//	quickwasters-cms import-blog -links <map.csv> [-dry-run] <export.json>
+//	                                  move the WordPress blog in (package blogimport)
 package main
 
 import (
@@ -24,6 +26,8 @@ func main() {
 			run = server.CreateAdmin
 		case "migrate":
 			run = func(ctx context.Context) error { return server.Migrate(ctx, os.Args[2:]) }
+		case "import-blog":
+			run = func(ctx context.Context) error { return server.ImportBlog(ctx, os.Args[2:]) }
 		default:
 			fmt.Fprintln(os.Stderr, "quickwasters-cms: unknown command", os.Args[1])
 			os.Exit(2)
