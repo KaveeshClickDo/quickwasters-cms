@@ -320,3 +320,52 @@ func TestAccounts(t *testing.T) {
 		t.Fatalf("unknown email: %v", err)
 	}
 }
+
+// An old address finds its switched-on rule, written exactly so or in another
+// case, and each find counts as a hit.
+func TestRedirects(t *testing.T) {
+	p, tx := testRepo(t)
+	ctx := context.Background()
+	exec(t, tx, "delete from redirects")
+	exec(t, tx, `insert into redirects (from_path, to_url, status, enabled, created_at, updated_at) values
+		('/?p=12', '/old-sofas/', 301, true, now(), now()),
+		('/Commercial_Waste.php', '/commercial-waste-collection/', 301, true, now(), '2020-01-02T03:04:05Z'),
+		('/Office.php', '/office-clearance/', 301, true, '2020-01-01', now()),
+		('/office.php', '/', 302, true, now(), now()),
+		('/off/', '/elsewhere/', 301, false, now(), now()),
+		('/removed/', '', 410, true, now(), now())`)
+
+	for from, want := range map[string]Redirect{
+		"/?p=12":                {To: "/old-sofas/", Status: 301},
+		"/Commercial_Waste.php": {To: "/commercial-waste-collection/", Status: 301},
+		"/COMMERCIAL_WASTE.PHP": {To: "/commercial-waste-collection/", Status: 301}, // any case
+		"/office.php":           {To: "/", Status: 302},                             // as written wins
+		"/Office.php":           {To: "/office-clearance/", Status: 301},
+		"/OFFICE.PHP":           {To: "/office-clearance/", Status: 301}, // then the oldest
+		"/removed/":             {Status: 410},
+	} {
+		got, err := p.Redirect(ctx, from)
+		if err != nil || *got != want {
+			t.Errorf("Redirect(%q) = %+v, %v; want %+v", from, got, err, want)
+		}
+	}
+	for _, from := range []string{"/off/", "/?p=1", "/old-sofas/"} {
+		if _, err := p.Redirect(ctx, from); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Redirect(%q): %v, want ErrNotFound", from, err)
+		}
+	}
+
+	// A hit isn't an edit: updated_at still says when the rule was changed.
+	var hits int
+	var last *time.Time
+	var updated time.Time
+	if err := tx.QueryRow(ctx, "select hits, last_hit_at, updated_at from redirects where from_path = '/Commercial_Waste.php'").Scan(&hits, &last, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if hits != 2 || last == nil || !updated.Equal(time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)) {
+		t.Errorf("hits %d, last hit %v, updated %v; want 2, a time, and 2020-01-02 03:04:05 UTC", hits, last, updated)
+	}
+	if err := tx.QueryRow(ctx, "select hits from redirects where from_path = '/off/'").Scan(&hits); err != nil || hits != 0 {
+		t.Errorf("a switched-off rule counted %d hits (%v)", hits, err)
+	}
+}

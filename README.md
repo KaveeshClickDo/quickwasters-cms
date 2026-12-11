@@ -77,7 +77,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, 404 and error pages, with their SEO tags and structured data |
+| `web/` | The public side: blog list, category and post pages, the contact form endpoint, `sitemap.xml`, old addresses, 404 and error pages, with their SEO tags and structured data |
 | `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
@@ -111,6 +111,20 @@ Each page writes its own search tags:
 - structured data (JSON-LD): BlogPosting on a post, CollectionPage on `/blog/` and the categories, and a
   BreadcrumbList. They point to the business and the website by id (`https://www.quickwasters.co.uk/#organization`
   and `…/#website`), which the website's `schema.html` describes. Schema pasted into a post isn't printed.
+
+`/blog/` shows 12 posts a page and a category 10, as the old site did, so the old list addresses
+(`/category/recycling/page/3/`) keep their posts.
+
+## Old addresses
+nginx sends the CMS every address the website has no file for. When the CMS has no page there, it sends an old
+address on in one hop before it shows the 404 page (`web/redirects.go`), in this order:
+- a switched-on rule from the `redirects` table, matched as written, then in any case. Each use adds to the rule's
+  hit count. WordPress's addresses by ID (`/?p=12`, `/?page_id=7`, `/?cat=3`, `/blog/?p=12`) are rules too, found
+  by the one parameter, so tracking parameters don't stop a match;
+- tags, authors and feeds (`/tag/…`, `/author/…`, `…/feed/`) answer 410, gone for good;
+- a page written another way gets a 301 to it: without its final slash (`/blog`), in capitals (`/House-Clearance/`),
+  or a post under `/blog/` (`/blog/post-name/`). Only when the page is there: a post, a list page, or a page of the
+  website, found in `SITE_DIR`.
 
 ## Generated code
 The generated Go is committed. After changing an `.sql` file in `db/queries/` or `db/migrations/`, run:
@@ -182,7 +196,7 @@ What it writes (package `redirectimport`), all as 301s:
 Each one must lead to an address that stays on the new site, in one hop, and none may start at one. An ID whose
 item is at an old address goes straight to where that address leads now. Anything else stops it before it writes. A
 row already in the table is brought back to the map's address and keeps whether it is switched on and its hits;
-rows the map doesn't have are left as they are. The CMS doesn't answer old addresses from this table yet.
+rows the map doesn't have are left as they are. The CMS answers old addresses from this table (above).
 
 ## Checks
 ```

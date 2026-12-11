@@ -27,7 +27,8 @@ type BlogCard struct {
 	PublishedAt  time.Time // the post's date
 }
 
-// Content is the read side the public blog pages need.
+// Content is what the public pages need: the blog, and the rules for old
+// addresses.
 type Content interface {
 	LatestBlogs(ctx context.Context, limit int) ([]BlogCard, error)
 	ListBlogs(ctx context.Context, categoryID *string, limit, offset int) ([]BlogCard, int, error)
@@ -35,6 +36,7 @@ type Content interface {
 	BlogCategoryBySlug(ctx context.Context, slug string) (*BlogCategory, error)
 	BlogBySlug(ctx context.Context, slug string) (*Blog, error)
 	Sitemap(ctx context.Context) (*SitemapSources, error)
+	Redirect(ctx context.Context, from string) (*Redirect, error)
 }
 
 // Postgres implements Content (and Accounts) on the generated queries.

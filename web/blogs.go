@@ -20,8 +20,22 @@ import (
 // markup and the website's shared parts, so they look like the rest of the
 // site.
 
-// blogsPerPage: the old /blog/ showed 12 posts before its "Load More" button.
-const blogsPerPage = 12
+// Posts a page. The old /blog/ showed 12 before its "Load More" button, and the
+// old category pages 10 a page, so each of their page addresses (/category/
+// recycling/page/3/) keeps its place.
+const (
+	blogsPerPage    = 12
+	categoryPerPage = 10
+)
+
+// perPage is how many posts a page of the list shows: /blog/ (catID is nil)
+// or a category.
+func perPage(catID *string) int {
+	if catID == nil {
+		return blogsPerPage
+	}
+	return categoryPerPage
+}
 
 // blogDescription is the description of /blog/ (the old one was the page's
 // text run together).
@@ -115,8 +129,12 @@ func (h *Handlers) listPage(w http.ResponseWriter, r *http.Request, base string)
 	return n, true
 }
 
-// Blogs serves GET /blog/ and /blog/page/{n}/.
+// Blogs serves GET /blog/ and /blog/page/{n}/. The posts' first addresses
+// were /blog/?p=N: those go to the post, by the redirects table.
 func (h *Handlers) Blogs(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("n") == "" && r.URL.Query().Get("p") != "" && h.redirectRule(w, r, ruleAddress(r.URL)) {
+		return
+	}
 	h.blogList(w, r, nil)
 }
 
@@ -153,12 +171,13 @@ func (h *Handlers) blogList(w http.ResponseWriter, r *http.Request, cat *reposit
 		return
 	}
 	ctx := r.Context()
-	blogs, total, err := h.Content.ListBlogs(ctx, catID, blogsPerPage, (page-1)*blogsPerPage)
+	n := perPage(catID)
+	blogs, total, err := h.Content.ListBlogs(ctx, catID, n, (page-1)*n)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	pages := (total + blogsPerPage - 1) / blogsPerPage
+	pages := (total + n - 1) / n
 	if page > max(pages, 1) {
 		h.NotFound(w, r)
 		return
@@ -225,12 +244,7 @@ func readingTime(html string) int {
 // BlogPost serves a post at /{slug}/. A post without its own SEO title or
 // description uses its title and summary. Its structured data is written from
 // its fields: schema pasted into a post isn't printed.
-func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, slug string) {
-	blog, err := h.Content.BlogBySlug(r.Context(), slug)
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
+func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *repository.Blog) {
 	related, err := h.relatedBlogs(r, blog)
 	if err != nil {
 		h.fail(w, r, err)

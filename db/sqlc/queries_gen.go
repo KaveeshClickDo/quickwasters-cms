@@ -27,6 +27,7 @@ var AllQueries = map[string]string{
 	"GetBlogCategoryBySlug":          getBlogCategoryBySlug,
 	"GetUserByEmail":                 getUserByEmail,
 	"GetUserByID":                    getUserByID,
+	"HitRedirect":                    hitRedirect,
 	"ListBlogCategories":             listBlogCategories,
 	"ListBlogCategorySitemapEntries": listBlogCategorySitemapEntries,
 	"ListBlogSitemapEntries":         listBlogSitemapEntries,

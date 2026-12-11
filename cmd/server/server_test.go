@@ -83,10 +83,13 @@ func (s *sentMail) Send(_ context.Context, m mail.Message) error {
 
 var testSecret = []byte(strings.Repeat("t", 32))
 
-func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content) *env {
+func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, settings ...func(*config.Config)) *env {
 	t.Helper()
 	cfg := &config.Config{Env: "prod", SiteURL: "https://www.example.test", Timezone: time.UTC, TrustedProxies: []string{"127.0.0.1"},
 		Contact: config.ContactConfig{ToEmail: "office@example.test", FromEmail: "website@example.test"}}
+	for _, set := range settings {
+		set(cfg)
+	}
 	log := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(log, nil))
 	views, err := Templates(cfg, logger)
