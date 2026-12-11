@@ -71,8 +71,12 @@ func setup(t *testing.T) *env {
 	}
 	dir := t.TempDir()
 	files := storage.Dir{Root: dir, BaseURL: "http://localhost/uploads"}
+	site := t.TempDir() // the website's site/ folder, with one page
+	if err := os.Mkdir(filepath.Join(site, "house-clearance"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	e := &env{t: t, store: repository.NewPostgres(tx), purges: &purges{}, uploads: dir}
-	a := &Admin{Store: e.store, Files: files, Cache: e.purges,
+	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site,
 		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
 	admin := &auth.User{ID: "admin", Name: "Ada", Email: "ada@example.com", Role: auth.RoleOwner}
 	inner := a.Handler()
@@ -234,6 +238,10 @@ func TestBlogLifecycle(t *testing.T) {
 		t.Fatalf("created %+v %v", b, err)
 	}
 	expect(t, "same slug", e.do("POST", "/admin/blogs", url.Values{"title": {"Old Sofas & Beds"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}}), 422, "Already used")
+	// Addresses nginx or the CMS answer themselves: the post could never be opened.
+	expect(t, "site address", e.do("POST", "/admin/blogs", url.Values{"title": {"Blog"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}}), 422, "The site uses this address itself")
+	expect(t, "page address", e.do("POST", "/admin/blogs", url.Values{"title": {"House Clearance"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}}), 422, "A page of the website has this address")
+	expect(t, "page address on edit", e.do("POST", "/admin/blogs/"+id+"/details", url.Values{"title": {"Old sofas"}, "slug": {"house-clearance"}, "category_id": {cat}, "summary": {"New"}, "content": {"<p>New</p>"}}), 422, "A page of the website has this address")
 	expect(t, "details", e.do("POST", "/admin/blogs/"+id+"/details", url.Values{"title": {"Old sofas"}, "slug": {"old-sofas"}, "category_id": {cat}, "summary": {"New"}, "content": {"<p>New</p>"}}), 200, "Post saved")
 
 	expect(t, "bad seo", e.do("POST", "/admin/blogs/"+id+"/seo", url.Values{"structured_data": {"{nope"}, "canonical_url": {"http://x"}}), 422, "Not valid JSON", "full https://")

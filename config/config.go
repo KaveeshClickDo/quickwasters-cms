@@ -27,11 +27,14 @@ type Config struct {
 	// TemplateDir, when set, reads the public page templates from this folder
 	// on every request (development), instead of the copies built into the binary.
 	TemplateDir string
-	Contact     ContactConfig
-	Auth        AuthConfig
-	Storage     StorageConfig
-	Mail        MailConfig
-	Timezone    *time.Location
+	// SiteDir is the website's site/ folder, which nginx serves. A post can't
+	// take the address of one of its pages: nginx would send the page instead.
+	SiteDir  string
+	Contact  ContactConfig
+	Auth     AuthConfig
+	Storage  StorageConfig
+	Mail     MailConfig
+	Timezone *time.Location
 	// PageCache turns on the in-memory page cache (PAGE_CACHE=on|off). It
 	// defaults to on in production and off in dev.
 	PageCache bool
@@ -90,6 +93,7 @@ func load(get func(string) string) (*Config, error) {
 		DatabaseURL:    str("DATABASE_URL", ""),
 		TrustedProxies: list(str("TRUSTED_PROXIES", "127.0.0.1,::1")),
 		TemplateDir:    str("TEMPLATE_DIR", ""),
+		SiteDir:        str("SITE_DIR", ""),
 		Contact: ContactConfig{
 			ToEmail:   str("CONTACT_TO_EMAIL", ""),
 			FromEmail: str("CONTACT_FROM_EMAIL", ""),
@@ -145,6 +149,11 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("%s must be a plain email address, got %q", e.key, e.value))
 		}
 	}
+	if c.SiteDir != "" {
+		if st, err := os.Stat(c.SiteDir); err != nil || !st.IsDir() {
+			errs = append(errs, fmt.Errorf("SITE_DIR must be the website's site folder, got %q", c.SiteDir))
+		}
+	}
 	if (c.Storage.Bucket == "") != (c.Storage.CredentialsFile == "") {
 		errs = append(errs, errors.New("GOOGLE_CLOUD_BUCKET and GOOGLE_APPLICATION_CREDENTIALS go together"))
 	}
@@ -156,6 +165,7 @@ func (c *Config) validate() error {
 			{"RESEND_API_KEY", c.Mail.ResendAPIKey},
 			{"GOOGLE_CLOUD_BUCKET", c.Storage.Bucket},
 			{"GOOGLE_APPLICATION_CREDENTIALS", c.Storage.CredentialsFile},
+			{"SITE_DIR", c.SiteDir},
 		} {
 			if req.value == "" {
 				errs = append(errs, fmt.Errorf("%s is required in production", req.key))

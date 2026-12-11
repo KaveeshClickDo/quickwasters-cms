@@ -40,6 +40,9 @@ type Admin struct {
 	Cache    Purger
 	Log      *slog.Logger
 	Secure   bool
+	// SiteDir is the website's site/ folder; a post can't take the address
+	// of a page there. Empty: only the site's own addresses are checked.
+	SiteDir string
 
 	// Sign-in.
 	Sessions   *auth.Sessions

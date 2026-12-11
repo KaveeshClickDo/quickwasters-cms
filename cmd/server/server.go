@@ -118,7 +118,7 @@ func NewHandler(d Deps) http.Handler {
 	}
 
 	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Log: d.Log, Secure: secure,
-		Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
+		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)
 	mux.Handle("/admin/", adminHandler)
