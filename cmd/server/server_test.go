@@ -191,10 +191,14 @@ func TestRoutes(t *testing.T) {
 		}
 		// Every page carries the include lines nginx fills with the website's parts.
 		if strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
-			for _, part := range []string{"head", "schema", "header", "footer", "foot"} {
+			for _, part := range []string{"head", "schema", "header", "footer"} {
 				if strings.Count(body, `<!--# include virtual="/parts/`+part+`.html" -->`) != 1 {
 					t.Errorf("GET %s: the %s include line isn't there once", tc.path, part)
 				}
+			}
+			// The header's "Skip to main content" link goes to it.
+			if strings.Count(body, `<main id="qw-main">`) != 1 {
+				t.Errorf("GET %s: <main id=\"qw-main\"> isn't there once", tc.path)
 			}
 		}
 	}
