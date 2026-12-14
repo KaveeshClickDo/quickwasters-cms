@@ -122,11 +122,11 @@ func TestBlogListPages(t *testing.T) {
 	}
 	e := newEnv(t, nil, nil, data)
 	for path, want := range map[string][]string{
-		"/blog/": {"<title>Blog - Quickwasters</title>", `href="/post-11/"`, `<a href="/blog/page/2/" rel="next">`},
-		"/blog/page/2/": {"<title>Blog - Page 2 - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/blog/page/2/">`,
+		"/blog/": {"<title>Blog - Quick Wasters</title>", `href="/post-11/"`, `<a href="/blog/page/2/" rel="next">`},
+		"/blog/page/2/": {"<title>Blog - Page 2 - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/blog/page/2/">`,
 			`href="/post-12/"`, `<a href="/blog/" rel="prev">`, `<span aria-current="page">Page 2</span>`},
-		"/category/furniture/":        {"<title>Furniture tips - Quickwasters</title>", "<h1>Furniture</h1>"},
-		"/category/furniture/page/2/": {"<title>Furniture tips - Page 2 - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/page/2/">`},
+		"/category/furniture/":        {"<title>Furniture tips - Quick Wasters</title>", "<h1>Furniture</h1>"},
+		"/category/furniture/page/2/": {"<title>Furniture tips - Page 2 - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/page/2/">`},
 	} {
 		body := get(e.h, path).Body.String()
 		for _, w := range want {

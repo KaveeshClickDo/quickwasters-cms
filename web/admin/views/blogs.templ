@@ -9,7 +9,7 @@ type BlogsData struct {
 
 templ BlogsPage(d BlogsData) {
 	<div class="page">
-		@PageHeader("Content", "Blog posts", "Posts on /blogs, newest first.", newBlogButton())
+		@PageHeader("Content", "Blog posts", "Posts on /blog/, newest first.", newBlogButton())
 		@Toolbar(d.Count) {
 			@FilterForm("/admin/blogs") {
 				@SearchBox("q", d.Query, "Search posts")
