@@ -5,6 +5,7 @@ package sqlc
 // AllQueries maps every query name to its SQL. db.CheckQueries prepares each one at startup.
 var AllQueries = map[string]string{
 	"AddEnquiryFile":                 addEnquiryFile,
+	"AdminAddEnquiryNote":            adminAddEnquiryNote,
 	"AdminBlogCategorySlugTaken":     adminBlogCategorySlugTaken,
 	"AdminBlogCategoryUses":          adminBlogCategoryUses,
 	"AdminBlogSlugTaken":             adminBlogSlugTaken,
@@ -22,8 +23,11 @@ var AllQueries = map[string]string{
 	"AdminListBlogs":                 adminListBlogs,
 	"AdminListEnquiries":             adminListEnquiries,
 	"AdminListEnquiryFiles":          adminListEnquiryFiles,
+	"AdminListEnquiryNotes":          adminListEnquiryNotes,
+	"AdminLockEnquiry":               adminLockEnquiry,
 	"AdminPromoteUser":               adminPromoteUser,
 	"AdminSetBlogImage":              adminSetBlogImage,
+	"AdminSetEnquiryStatus":          adminSetEnquiryStatus,
 	"AdminUpdateBlog":                adminUpdateBlog,
 	"AdminUpdateBlogCategory":        adminUpdateBlogCategory,
 	"AdminUpdateBlogSEO":             adminUpdateBlogSEO,

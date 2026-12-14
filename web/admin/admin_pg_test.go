@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -23,6 +24,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -41,6 +43,7 @@ type env struct {
 	t       *testing.T
 	h       http.Handler
 	tx      pgx.Tx
+	admin   *auth.User // signed in, with a row in users
 	store   *repository.Postgres
 	purges  *purges
 	uploads string
@@ -81,7 +84,13 @@ func setup(t *testing.T) *env {
 	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, uploads: dir}
 	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site,
 		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
-	admin := &auth.User{ID: "admin", Name: "Ada", Email: "ada@example.com", Role: auth.RoleOwner}
+	// A staff row, so what the admin writes can name them. The address is
+	// new each time, as other packages' tests may add an Ada at once.
+	admin := &auth.User{Name: "Ada", Email: fmt.Sprintf("ada.%d@example.com", time.Now().UnixNano()), Role: auth.RoleOwner}
+	if err := tx.QueryRow(ctx, "insert into users (email, name, role) values ($1, $2, 'owner') returning id", admin.Email, admin.Name).Scan(&admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.admin = admin
 	inner := a.Handler()
 	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), admin)))

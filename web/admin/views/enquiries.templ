@@ -139,18 +139,66 @@ templ EnquiryPage(d EnquiryData) {
 						</dl>
 					</section>
 				}
+				@EnquiryNotes(d.Enquiry, Form{})
 			</div>
 			<div class="enquiry-side">
-				<section class="card" aria-labelledby="enquiry-status">
-					<header class="card-header"><h2 id="enquiry-status">Status</h2></header>
-					<div class="card-body">
-						@StatusBadge(StatusOf(d.Enquiry.Status))
-					</div>
-				</section>
+				@EnquiryStatus(d.Enquiry)
 				@enquiryDetails(d.Enquiry)
 			</div>
 		</div>
 	</div>
+}
+
+// EnquiryStatus shows an enquiry's status, with a button for each other
+// status: one press moves it there, and the change is noted.
+templ EnquiryStatus(e *repository.AdminEnquiry) {
+	<section class="card" id="enquiry-status-card" aria-labelledby="enquiry-status">
+		<header class="card-header">
+			<h2 id="enquiry-status">Status</h2>
+			@StatusBadge(StatusOf(e.Status))
+		</header>
+		<form class="card-body status-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/status") } hx-post={ EnquiryURL(e.Number) + "/status" } hx-target="#enquiry-status-card" hx-swap="outerHTML">
+			<p class="muted">Move it to:</p>
+			<div class="status-buttons">
+				for _, s := range EnquiryStatuses {
+					if s.Value != e.Status {
+						<button type="submit" name="status" value={ s.Value } class={ "btn", "btn-sm", templ.KV("btn-secondary", s.Value != repository.StatusSpam), templ.KV("btn-danger-outline", s.Value == repository.StatusSpam) }>{ s.Label }</button>
+					}
+				}
+			</div>
+		</form>
+	</section>
+}
+
+// EnquiryNotes are the office's notes on an enquiry, oldest first, and the
+// form that adds one.
+templ EnquiryNotes(e *repository.AdminEnquiry, f Form) {
+	<section class="card" id="enquiry-notes-card" aria-labelledby="enquiry-notes">
+		<header class="card-header">
+			<h2 id="enquiry-notes">Notes</h2>
+			<p>Only the office sees these.</p>
+		</header>
+		<div class="card-body">
+			@EnquiryNoteList(e, false)
+			<form class="note-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/notes") } hx-post={ EnquiryURL(e.Number) + "/notes" } hx-target="#enquiry-notes-card" hx-swap="outerHTML" novalidate>
+				@FormError(f.Error)
+				<label class={ "field", templ.KV("has-error", f.Err("body") != "") }>
+					<span class="field-label">Add a note</span>
+					<textarea name="body" rows="3" maxlength={ itoa(MaxNoteLength) } required>{ f.Value("body") }</textarea>
+					if f.Err("body") != "" {
+						<em>{ f.Err("body") }</em>
+					}
+				</label>
+				<div class="form-actions">
+					<button type="submit" class="btn btn-primary">
+						@Icon("sticky-note", 16)
+						<span class="when-idle">Add note</span>
+						<span class="when-busy">Adding…</span>
+					</button>
+				</div>
+			</form>
+		</div>
+	</section>
 }
 
 templ enquiryActions(e *repository.AdminEnquiry) {
@@ -237,5 +285,27 @@ templ detailValue(label, value string) {
 	<div>
 		<dt>{ label }</dt>
 		<dd>{ ternary(value == "", "Not given", value) }</dd>
+	</div>
+}
+
+// EnquiryNoteList is the notes alone. oob marks it for HTMX to swap in beside
+// another answer (a status change), leaving a note being written as it is.
+templ EnquiryNoteList(e *repository.AdminEnquiry, oob bool) {
+	<div id="enquiry-note-list" { swapOOB(oob)... }>
+		if len(e.Notes) == 0 {
+			<p class="muted notes-empty">No notes yet.</p>
+		} else {
+			<ol class="note-list">
+				for _, n := range e.Notes {
+					<li>
+						<div class="note-meta">
+							<strong>{ ternary(n.Author == "", "Former staff", n.Author) }</strong>
+							<span>{ DateTime(n.CreatedAt) }</span>
+						</div>
+						<p class="multiline">{ n.Body }</p>
+					</li>
+				}
+			</ol>
+		}
 	</div>
 }

@@ -67,3 +67,25 @@ select id, number, kind, status, name, email, phone, postcode, address, borough,
 select id, storage_key, content_type, bytes, created_at
   from enquiry_files where enquiry_id = $1
  order by created_at, id;
+
+-- name: AdminLockEnquiry :one
+-- An enquiry's status, its row locked until the transaction ends, so two
+-- changes to it can't cross.
+select id, status from enquiries where number = $1 for update;
+
+-- name: AdminSetEnquiryStatus :execrows
+update enquiries set status = sqlc.arg('status'), updated_at = now()
+ where id = sqlc.arg('id');
+
+-- name: AdminListEnquiryNotes :many
+-- The office's notes on an enquiry, oldest first, with who wrote each one:
+-- their name, or their email when they have no name; empty when the account
+-- has gone.
+select n.id, n.body, n.created_at, coalesce(nullif(u.name, ''), u.email, '')::text as author
+  from enquiry_notes n left join users u on u.id = n.user_id
+ where n.enquiry_id = $1
+ order by n.created_at, n.id;
+
+-- name: AdminAddEnquiryNote :exec
+insert into enquiry_notes (enquiry_id, user_id, body)
+values (sqlc.arg('enquiry_id'), sqlc.narg('user_id'), sqlc.arg('body'));

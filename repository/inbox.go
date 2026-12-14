@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,21 @@ const (
 	StatusDone      = "done"
 	StatusSpam      = "spam"
 )
+
+// Statuses are the statuses in the order an enquiry moves through them.
+var Statuses = []string{StatusNew, StatusPriceSent, StatusBooked, StatusDone, StatusSpam}
+
+var statusLabels = map[string]string{
+	StatusNew: "New", StatusPriceSent: "Price emailed", StatusBooked: "Booked", StatusDone: "Done", StatusSpam: "Spam",
+}
+
+// StatusLabel is what the office calls a status.
+func StatusLabel(status string) string {
+	if l, ok := statusLabels[status]; ok {
+		return l
+	}
+	return status
+}
 
 // EnquiryFilter is what the inbox shows.
 type EnquiryFilter struct {
@@ -66,7 +82,16 @@ type AdminEnquiry struct {
 	PricePence                                          *int32   // the price sent with "Email price"
 	PriceSentAt                                         *time.Time
 	Files                                               []AdminEnquiryFile
+	Notes                                               []AdminEnquiryNote // oldest first
 	CreatedAt, UpdatedAt                                time.Time
+}
+
+// AdminEnquiryNote is one of the office's notes on an enquiry.
+type AdminEnquiryNote struct {
+	ID        int64
+	Body      string
+	Author    string // the staff member's name or email; "" when the account has gone
+	CreatedAt time.Time
 }
 
 // enquirySearch turns the inbox's search into the queries' parameters: a LIKE
@@ -194,7 +219,73 @@ func (p *Postgres) AdminEnquiry(ctx context.Context, number int64) (*AdminEnquir
 	for _, f := range files {
 		e.Files = append(e.Files, AdminEnquiryFile{ID: f.ID, StorageKey: f.StorageKey, ContentType: f.ContentType, Bytes: f.Bytes, CreatedAt: f.CreatedAt})
 	}
+	if e.Notes, err = p.enquiryNotes(ctx, r.ID); err != nil {
+		return nil, err
+	}
 	return e, nil
+}
+
+func (p *Postgres) enquiryNotes(ctx context.Context, enquiryID string) ([]AdminEnquiryNote, error) {
+	rows, err := p.q.AdminListEnquiryNotes(ctx, enquiryID)
+	out := make([]AdminEnquiryNote, 0, len(rows))
+	for _, n := range rows {
+		out = append(out, AdminEnquiryNote{ID: n.ID, Body: n.Body, Author: n.Author, CreatedAt: n.CreatedAt})
+	}
+	return out, err
+}
+
+// AdminSetEnquiryStatus moves an enquiry to status and notes the change, by
+// the staff member userID, in one transaction. It reports false, and changes
+// nothing, when the enquiry has that status already.
+func (p *Postgres) AdminSetEnquiryStatus(ctx context.Context, number int64, status, userID string) (bool, error) {
+	if number <= 0 {
+		return false, ErrNotFound
+	}
+	if _, ok := statusLabels[status]; !ok {
+		return false, fmt.Errorf("repository: no enquiry status %q", status)
+	}
+	changed := false
+	err := p.inTx(ctx, func(q *sqlc.Queries) error {
+		cur, err := q.AdminLockEnquiry(ctx, &number)
+		if err != nil {
+			return dbErr(err)
+		}
+		if cur.Status == status {
+			return nil
+		}
+		if err := rows(q.AdminSetEnquiryStatus(ctx, sqlc.AdminSetEnquiryStatusParams{ID: cur.ID, Status: status})); err != nil {
+			return err
+		}
+		changed = true
+		return q.AdminAddEnquiryNote(ctx, sqlc.AdminAddEnquiryNoteParams{
+			EnquiryID: cur.ID, UserID: staffID(userID),
+			Body: "Status changed from " + StatusLabel(cur.Status) + " to " + StatusLabel(status) + ".",
+		})
+	})
+	return changed, err
+}
+
+// AdminAddEnquiryNote adds a note by the staff member userID to an enquiry.
+func (p *Postgres) AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error {
+	if number <= 0 {
+		return ErrNotFound
+	}
+	return p.inTx(ctx, func(q *sqlc.Queries) error {
+		cur, err := q.AdminLockEnquiry(ctx, &number)
+		if err != nil {
+			return dbErr(err)
+		}
+		return q.AdminAddEnquiryNote(ctx, sqlc.AdminAddEnquiryNoteParams{EnquiryID: cur.ID, UserID: staffID(userID), Body: body})
+	})
+}
+
+// staffID is a staff member's ID for a note, or nil when it isn't one (the
+// note is then kept as by former staff).
+func staffID(id string) *string {
+	if !validID(id) {
+		return nil
+	}
+	return &id
 }
 
 func decodeAnswers(raw json.RawMessage) ([]Answer, error) {

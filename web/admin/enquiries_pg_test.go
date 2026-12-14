@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -158,4 +159,60 @@ func TestEnquiryInboxPages(t *testing.T) {
 	}
 	expect(t, "past the end", e.get("/admin/enquiries?page=9"), 200, "No matches")
 	expect(t, "a search keeps its pages", e.get("/admin/enquiries?q=customer&page=2"), 200, "Page 2 of 2", `href="/admin/enquiries?q=customer"`)
+}
+
+func TestEnquiryStatusAndNotes(t *testing.T) {
+	e := setup(t)
+	quote, _, _ := e.threeEnquiries()
+	page := "/admin/enquiries/" + strconv.FormatInt(quote, 10)
+
+	// One press moves it, and the change is noted with who pressed.
+	w := e.do("POST", page+"/status", url.Values{"status": {"booked"}})
+	expect(t, "to booked", w, 200, "Moved to Booked.", `id="enquiry-status-card"`, ">Booked<",
+		`id="enquiry-note-list" hx-swap-oob="true"`, "Status changed from New to Booked.", ">Ada<")
+	body := e.get(page).Body.String()
+	if strings.Contains(body, `value="booked"`) || !strings.Contains(body, `value="done"`) || !strings.Contains(body, `value="new"`) {
+		t.Error("the page should offer every status but the one it has")
+	}
+	expect(t, "the inbox follows", e.get("/admin/enquiries?status=booked"), 200, "Jane Smith", "1 enquiry")
+
+	// Pressing the status it has changes nothing and notes nothing.
+	expect(t, "again", e.do("POST", page+"/status", url.Values{"status": {"booked"}}), 200, "It was Booked already.")
+	if n := strings.Count(e.get(page).Body.String(), "Status changed from"); n != 1 {
+		t.Errorf("%d status notes, want 1", n)
+	}
+
+	// Spam leaves the inbox, and can come back.
+	expect(t, "to spam", e.do("POST", page+"/status", url.Values{"status": {"spam"}}), 200, "Moved to Spam.", "Status changed from Booked to Spam.")
+	if strings.Contains(e.get("/admin/enquiries").Body.String(), "Jane Smith") {
+		t.Error("spam is still in the inbox")
+	}
+	expect(t, "back to new", e.do("POST", page+"/status", url.Values{"status": {"new"}}), 200, "Status changed from Spam to New.")
+	expect(t, "back in the inbox", e.get("/admin/enquiries"), 200, "Jane Smith")
+
+	// Requests that make no sense change nothing.
+	expect(t, "unknown status", e.do("POST", page+"/status", url.Values{"status": {"lost"}}), 400, "Choose a status.")
+	if w := e.do("POST", "/admin/enquiries/999999999/status", url.Values{"status": {"done"}}); w.Code != 404 {
+		t.Errorf("status of an unknown enquiry: %d", w.Code)
+	}
+
+	// Notes: checked, kept with who wrote them, oldest first, escaped.
+	expect(t, "empty note", e.do("POST", page+"/notes", url.Values{"body": {"   "}}), 422, "Write the note first.")
+	expect(t, "long note", e.do("POST", page+"/notes", url.Values{"body": {strings.Repeat("x", 2001)}}), 422, "Keep a note to 2000 characters.", strings.Repeat("x", 2001))
+	w = e.do("POST", page+"/notes", url.Values{"body": {"Called back, <b>gate</b> code 4\r\nwants Friday"}})
+	expect(t, "note", w, 200, "Note added.", `id="enquiry-notes-card"`, "Called back, &lt;b&gt;gate&lt;/b&gt; code 4\nwants Friday", ">Ada<")
+	body = e.get(page).Body.String()
+	if strings.Contains(body, "<b>gate</b>") {
+		t.Error("a note isn't escaped")
+	}
+	if strings.Index(body, "Status changed from New to Booked.") > strings.Index(body, "Called back") {
+		t.Error("notes aren't oldest first")
+	}
+	if w := e.do("POST", "/admin/enquiries/999999999/notes", url.Values{"body": {"x"}}); w.Code != 404 {
+		t.Errorf("a note on an unknown enquiry: %d", w.Code)
+	}
+
+	// Notes stay when their writer's account goes.
+	e.exec("delete from users where id = $1", e.admin.ID)
+	expect(t, "former staff", e.get(page), 200, "Former staff", "Called back")
 }

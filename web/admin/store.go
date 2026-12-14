@@ -24,6 +24,8 @@ type Store interface {
 
 	AdminEnquiries(ctx context.Context, f repository.EnquiryFilter) (repository.AdminEnquiryPage, error)
 	AdminEnquiry(ctx context.Context, number int64) (*repository.AdminEnquiry, error)
+	AdminSetEnquiryStatus(ctx context.Context, number int64, status, userID string) (bool, error)
+	AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error
 }
 
 var _ Store = (*repository.Postgres)(nil)

@@ -15,11 +15,23 @@ import (
 // their badges: new ones need the office, a price is waiting on the customer,
 // a booking is work won, done is closed.
 var EnquiryStatuses = []StatusOption{
-	{repository.StatusNew, "New", ToneWarning},
-	{repository.StatusPriceSent, "Price emailed", ToneInfo},
-	{repository.StatusBooked, "Booked", ToneSuccess},
-	{repository.StatusDone, "Done", ToneNeutral},
-	{repository.StatusSpam, "Spam", ToneDanger},
+	{repository.StatusNew, repository.StatusLabel(repository.StatusNew), ToneWarning},
+	{repository.StatusPriceSent, repository.StatusLabel(repository.StatusPriceSent), ToneInfo},
+	{repository.StatusBooked, repository.StatusLabel(repository.StatusBooked), ToneSuccess},
+	{repository.StatusDone, repository.StatusLabel(repository.StatusDone), ToneNeutral},
+	{repository.StatusSpam, repository.StatusLabel(repository.StatusSpam), ToneDanger},
+}
+
+// MaxNoteLength is the longest note, in characters.
+const MaxNoteLength = 2000
+
+// swapOOB marks an element for HTMX to swap in by its id, beside the main
+// answer.
+func swapOOB(oob bool) templ.Attributes {
+	if oob {
+		return templ.Attributes{"hx-swap-oob": "true"}
+	}
+	return templ.Attributes{}
 }
 
 // EnquiryKinds are the forms the inbox can filter by: the ones on the site.

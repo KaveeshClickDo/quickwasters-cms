@@ -34,6 +34,22 @@ func (q *Queries) AddEnquiryFile(ctx context.Context, arg AddEnquiryFileParams) 
 	return err
 }
 
+const adminAddEnquiryNote = `-- name: AdminAddEnquiryNote :exec
+insert into enquiry_notes (enquiry_id, user_id, body)
+values ($1, $2, $3)
+`
+
+type AdminAddEnquiryNoteParams struct {
+	EnquiryID string
+	UserID    *string
+	Body      string
+}
+
+func (q *Queries) AdminAddEnquiryNote(ctx context.Context, arg AdminAddEnquiryNoteParams) error {
+	_, err := q.db.Exec(ctx, adminAddEnquiryNote, arg.EnquiryID, arg.UserID, arg.Body)
+	return err
+}
+
 const adminCountEnquiries = `-- name: AdminCountEnquiries :one
 select count(*)::int
   from enquiries e
@@ -246,6 +262,84 @@ func (q *Queries) AdminListEnquiryFiles(ctx context.Context, enquiryID string) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const adminListEnquiryNotes = `-- name: AdminListEnquiryNotes :many
+select n.id, n.body, n.created_at, coalesce(nullif(u.name, ''), u.email, '')::text as author
+  from enquiry_notes n left join users u on u.id = n.user_id
+ where n.enquiry_id = $1
+ order by n.created_at, n.id
+`
+
+type AdminListEnquiryNotesRow struct {
+	ID        int64
+	Body      string
+	CreatedAt time.Time
+	Author    string
+}
+
+// The office's notes on an enquiry, oldest first, with who wrote each one:
+// their name, or their email when they have no name; empty when the account
+// has gone.
+func (q *Queries) AdminListEnquiryNotes(ctx context.Context, enquiryID string) ([]AdminListEnquiryNotesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiryNotes, enquiryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiryNotesRow{}
+	for rows.Next() {
+		var i AdminListEnquiryNotesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.CreatedAt,
+			&i.Author,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminLockEnquiry = `-- name: AdminLockEnquiry :one
+select id, status from enquiries where number = $1 for update
+`
+
+type AdminLockEnquiryRow struct {
+	ID     string
+	Status string
+}
+
+// An enquiry's status, its row locked until the transaction ends, so two
+// changes to it can't cross.
+func (q *Queries) AdminLockEnquiry(ctx context.Context, number *int64) (AdminLockEnquiryRow, error) {
+	row := q.db.QueryRow(ctx, adminLockEnquiry, number)
+	var i AdminLockEnquiryRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const adminSetEnquiryStatus = `-- name: AdminSetEnquiryStatus :execrows
+update enquiries set status = $1, updated_at = now()
+ where id = $2
+`
+
+type AdminSetEnquiryStatusParams struct {
+	Status string
+	ID     string
+}
+
+func (q *Queries) AdminSetEnquiryStatus(ctx context.Context, arg AdminSetEnquiryStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetEnquiryStatus, arg.Status, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const createEnquiry = `-- name: CreateEnquiry :one
