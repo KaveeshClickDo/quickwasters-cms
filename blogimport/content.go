@@ -35,6 +35,7 @@ type Changes struct {
 	Removed    int // links to an address that is gone, removed with their text kept
 	Relative   int // other links to the site made root-relative
 	Brand      int // the brand spelled "Quick Wasters" (SpellBrand), in the text, titles and SEO fields
+	Dashes     int // long dashes written as " - " (Dashes), in the text, titles and SEO fields
 	NotInMap   []string
 }
 
@@ -47,13 +48,15 @@ func (c *Changes) Add(o Changes) {
 	c.Removed += o.Removed
 	c.Relative += o.Relative
 	c.Brand += o.Brand
+	c.Dashes += o.Dashes
 	c.NotInMap = append(c.NotInMap, o.NotInMap...)
 }
 
 // Rewrite changes a post's text for the new site and cleans it as the
 // editor's save does (richtext). pageURL is the post's live address, which
 // relative links are read from. It returns an error if the visible text
-// changed beyond the quote box and the brand's spelling: everything else it
+// changed beyond the quote box, the brand's spelling and the long dashes:
+// everything else it
 // does keeps the words.
 func Rewrite(content, pageURL string, m Addresses) (string, Changes, error) {
 	var ch Changes
@@ -67,6 +70,7 @@ func Rewrite(content, pageURL string, m Addresses) (string, Changes, error) {
 	}
 	ch.QuoteBoxes = dropQuoteBoxes(root)
 	ch.Brand = spellBrandIn(root)
+	ch.Dashes = dashesIn(root)
 	want := text(root) // the text the post should still have (text skips scripts)
 
 	var walk func(n *html.Node)

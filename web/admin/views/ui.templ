@@ -217,7 +217,7 @@ templ DetailRow(label, value string, mono bool) {
 		<dt>{ label }</dt>
 		<dd class={ templ.KV("mono", mono) }>
 			if value == "" {
-				—
+				Not set
 			} else {
 				{ value }
 			}

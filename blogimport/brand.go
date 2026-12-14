@@ -66,7 +66,12 @@ func wordByte(c byte) bool {
 // spellBrandIn spells the brand in an HTML tree's text, outside scripts and
 // styles, and in the alt and title attributes people read, and returns how
 // many it changed.
-func spellBrandIn(n *html.Node) int {
+func spellBrandIn(n *html.Node) int { return fixText(n, SpellBrand) }
+
+// fixText runs fix over an HTML tree's text, outside scripts and styles, and
+// over the alt and title attributes people read, and returns how many changes
+// it made.
+func fixText(n *html.Node, fix func(string) (string, int)) int {
 	count := 0
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
@@ -74,7 +79,7 @@ func spellBrandIn(n *html.Node) int {
 			switch c.Type {
 			case html.TextNode:
 				var k int
-				c.Data, k = SpellBrand(c.Data)
+				c.Data, k = fix(c.Data)
 				count += k
 			case html.ElementNode:
 				if c.DataAtom == atom.Script || c.DataAtom == atom.Style {
@@ -83,7 +88,7 @@ func spellBrandIn(n *html.Node) int {
 				for i, a := range c.Attr {
 					if a.Namespace == "" && (a.Key == "alt" || a.Key == "title") {
 						var k int
-						c.Attr[i].Val, k = SpellBrand(a.Val)
+						c.Attr[i].Val, k = fix(a.Val)
 						count += k
 					}
 				}

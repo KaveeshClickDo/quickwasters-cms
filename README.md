@@ -198,6 +198,7 @@ What it does to each post (package `blogimport`):
   cleans it.
 - The brand is spelled "Quick Wasters" in its text, title, SEO fields and picture descriptions, as on the website's
   pages (and in the categories); addresses and handles keep the old spelling (`@Quickwasters_uk`).
+- A long dash "—" becomes a spaced hyphen, in the text, titles, SEO fields and categories, as on the website's pages.
 - If a post's words would change in any other way, it stops and writes nothing.
 
 Posts are published with their WordPress dates, and their last change is WordPress's modified date. A post or

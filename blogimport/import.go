@@ -44,15 +44,19 @@ func Prepare(e *Export, m Addresses) ([]Prepared, Summary, error) {
 			return nil, s, fmt.Errorf("post %s: %w", p.Slug, err)
 		}
 		for _, f := range []*string{&p.Title, &p.SEO.Title, &p.SEO.Description} {
-			var n int
+			var n, d int
 			*f, n = SpellBrand(*f)
+			*f, d = Dashes(*f)
 			ch.Brand += n
+			ch.Dashes += d
 		}
 		if p.CoverImage != nil {
 			cover := *p.CoverImage
-			var n int
+			var n, d int
 			cover.Alt, n = SpellBrand(cover.Alt)
+			cover.Alt, d = Dashes(cover.Alt)
 			ch.Brand += n
+			ch.Dashes += d
 			p.CoverImage = &cover
 		}
 		pr := Prepared{Post: p, Content: content, Changes: ch}
@@ -80,23 +84,27 @@ func Prepare(e *Export, m Addresses) ([]Prepared, Summary, error) {
 		out = append(out, pr)
 	}
 	for _, c := range e.Categories {
-		_, n := spellCategory(c)
+		_, n, d := spellCategory(c)
 		s.Changes.Brand += n
+		s.Changes.Dashes += d
 	}
 	s.Posts = len(out)
 	return out, s, nil
 }
 
-// spellCategory spells the brand in a category's name, description and SEO
-// fields, and returns how many it changed.
-func spellCategory(c Category) (Category, int) {
-	total := 0
+// spellCategory spells the brand and writes " - " for long dashes in a
+// category's name, description and SEO fields, and returns how many of each it
+// changed.
+func spellCategory(c Category) (Category, int, int) {
+	brand, dashes := 0, 0
 	for _, f := range []*string{&c.Name, &c.Description, &c.SEO.Title, &c.SEO.Description} {
-		var n int
+		var n, d int
 		*f, n = SpellBrand(*f)
-		total += n
+		*f, d = Dashes(*f)
+		brand += n
+		dashes += d
 	}
-	return c, total
+	return c, brand, dashes
 }
 
 // Beginner starts a transaction: a pool, or a transaction (which starts a
@@ -119,7 +127,7 @@ func Import(ctx context.Context, db Beginner, e *Export, m Addresses) (Summary, 
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		ids := map[string]string{} // category slug → id
 		for _, c := range e.Categories {
-			c, _ = spellCategory(c)
+			c, _, _ = spellCategory(c)
 			var id string
 			var added bool
 			err := tx.QueryRow(ctx, `insert into blog_categories (name, slug, description, seo_title, meta_description)
