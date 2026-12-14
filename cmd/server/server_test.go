@@ -3,16 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -62,21 +58,27 @@ func content() *fake.Content {
 
 // env is one test server with its fakes.
 type env struct {
-	h        http.Handler
-	logs     *bytes.Buffer
-	accounts *fake.Accounts
-	mail     *sentMail
-	now      time.Time
+	h         http.Handler
+	logs      *bytes.Buffer
+	accounts  *fake.Accounts
+	enquiries *fake.Enquiries
+	private   string // the folder customers' files are kept in
+	mail      *sentMail
+	now       time.Time
 }
 
 type sentMail struct {
 	mu   sync.Mutex
 	msgs []mail.Message
+	err  error // when set, every email fails
 }
 
 func (s *sentMail) Send(_ context.Context, m mail.Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
 	s.msgs = append(s.msgs, m)
 	return nil
 }
@@ -97,14 +99,15 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 		t.Fatal(err)
 	}
 	hash, _ := auth.HashPassword("correct horse")
-	e := &env{logs: log, mail: &sentMail{}, now: time.Now(),
+	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), enquiries: &fake.Enquiries{}, private: t.TempDir(),
 		accounts: &fake.Accounts{Users: []repository.Account{
 			{User: auth.User{ID: "u1", Name: "Ann Other", Email: "ann@example.com", Role: auth.RoleCrew}, PasswordHash: hash},
 			{User: auth.User{ID: "u2", Name: "Ada Admin", Email: "ada@example.com", Role: auth.RoleOwner}, PasswordHash: hash},
 		}}}
-	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Accounts: e.accounts, AdminStore: fakeAdmin{}, Cache: c, Log: logger,
-		Secret: testSecret, Mail: e.mail, Store: storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
-		Now: func() time.Time { return e.now }})
+	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Enquiries: e.enquiries, Accounts: e.accounts,
+		AdminStore: fakeAdmin{}, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
+		Store:   storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
+		Private: storage.Private{Root: e.private}, Now: func() time.Time { return e.now }})
 	return e
 }
 
@@ -380,57 +383,5 @@ func TestCrossSitePostsAreRejected(t *testing.T) {
 	e.h.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("cross-site admin delete = %d", w.Code)
-	}
-}
-
-// stamp signs a form's render time the way the contact handler checks it.
-func stamp(at time.Time) string {
-	ts := strconv.FormatInt(at.Unix(), 10)
-	m := hmac.New(sha256.New, testSecret)
-	m.Write([]byte("contact:" + ts))
-	return ts + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
-}
-
-func contactForm(stamp string) url.Values {
-	return url.Values{"t": {stamp}, "firstName": {"Eve"}, "lastName": {"Visitor"}, "email": {"eve@example.com"},
-		"subject": {"Sofa <question>"}, "message": {"Hello, can you collect a sofa next week?"}}
-}
-
-func TestContactForm(t *testing.T) {
-	e := newEnv(t, nil, nil, content())
-	s := stamp(e.now)
-	// Too fast: a bot.
-	if rec := post(e.h, "/api/forms/contact", contactForm(s)); rec.Code != 422 || len(e.mail.msgs) != 0 {
-		t.Fatalf("instant post: %d, %d mails", rec.Code, len(e.mail.msgs))
-	}
-	e.now = e.now.Add(10 * time.Second)
-	// Honeypot: looks sent, sends nothing.
-	trap := contactForm(s)
-	trap.Set("website", "http://spam.example")
-	if rec := post(e.h, "/api/forms/contact", trap); !strings.Contains(rec.Body.String(), "Your message has been sent") || len(e.mail.msgs) != 0 {
-		t.Fatal("honeypot post sent mail")
-	}
-	// Validation errors come back in the HTMX block.
-	bad := contactForm(s)
-	bad.Set("message", "short")
-	rec := post(e.h, "/api/forms/contact", bad, func(r *http.Request) { r.Header.Set("HX-Request", "true") })
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Message must be at least 10 characters") || strings.Contains(rec.Body.String(), "<html") {
-		t.Fatalf("validation block: %d %s", rec.Code, rec.Body.String())
-	}
-	// Success: notification to the office, receipt to the visitor, input escaped.
-	rec = post(e.h, "/api/forms/contact", contactForm(s))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your message has been sent") || len(e.mail.msgs) != 2 {
-		t.Fatalf("send: %d, %d mails", rec.Code, len(e.mail.msgs))
-	}
-	n := e.mail.msgs[0]
-	if n.To[0] != "office@example.test" || n.ReplyTo != "eve@example.com" || strings.Contains(n.HTML, "<question>") || e.mail.msgs[1].To[0] != "eve@example.com" {
-		t.Fatalf("notification %+v", n)
-	}
-	// Rate limit: 5 per 10 minutes per IP.
-	for i := 0; i < 5; i++ {
-		rec = post(e.h, "/api/forms/contact", contactForm(s))
-	}
-	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("6th message = %d", rec.Code)
 	}
 }

@@ -40,13 +40,15 @@ type Deps struct {
 	Views      *web.Views
 	DB         Pinger
 	Content    repository.Content
+	Enquiries  repository.Enquiries
 	Accounts   repository.Accounts
 	AdminStore admin.Store
 	Cache      *cache.Cache // nil: no page cache
 	Log        *slog.Logger
-	Secret     []byte        // signs sessions and form stamps (JWT_SECRET)
-	Mail       mail.Sender   // enquiry emails
-	Store      storage.Store // nil: image uploads unavailable
+	Secret     []byte          // signs sessions and form stamps (JWT_SECRET)
+	Mail       mail.Sender     // enquiry emails
+	Store      storage.Store   // nil: image uploads unavailable
+	Private    storage.Private // customers' photos and videos
 	Now        func() time.Time
 }
 
@@ -79,9 +81,10 @@ func NewHandler(d Deps) http.Handler {
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
 		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()},
 		Secret: d.Secret, ClientIP: clientIP,
-		Contact:      &services.Contact{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log},
-		ContactLimit: httpx.NewLimiter(5, 10*time.Minute),
-		Now:          d.Now,
+		Enquiries:    &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log},
+		EnquiryStore: d.Enquiries, Private: d.Private,
+		FormLimit: httpx.NewLimiter(5, 10*time.Minute),
+		Now:       d.Now,
 	}
 	var uploader *services.ImageUploader
 	if d.Store != nil {
@@ -117,8 +120,10 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /sitemap-blog.xml", h.BlogSitemap)
 	mux.HandleFunc("GET /robots.txt", h.Robots)
 
-	// Forms on the website's pages post here.
-	mux.HandleFunc("POST /api/forms/contact", h.ContactSubmit)
+	// Forms on the website's pages post here (contact, quote, data-request),
+	// with the time stamp nginx writes into them.
+	mux.HandleFunc("GET /api/forms/stamp", h.FormStamp)
+	mux.HandleFunc("POST /api/forms/{form}", h.FormSubmit)
 
 	if dir, ok := d.Store.(storage.Dir); ok && cfg.IsDev() {
 		// Development uploads (production writes to the storage bucket).
@@ -217,14 +222,18 @@ func Run(ctx context.Context) error {
 	case cfg.IsDev():
 		store = storage.Dir{Root: "workspace/uploads", BaseURL: strings.TrimRight(cfg.SiteURL, "/") + "/uploads"}
 	}
+	private := storage.Private{Root: cfg.PrivateDir}
+	if private.Root == "" { // dev only: config requires PRIVATE_DIR in production
+		private.Root = "workspace/private"
+	}
 	repo := repository.NewPostgres(pool)
 	log.Info("starting", "env", cfg.Env, "addr", cfg.ListenAddr, "templates", len(views.Names()),
 		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache)
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
-		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Accounts: repo, AdminStore: repo,
-			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store}),
+		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Enquiries: repo, Accounts: repo, AdminStore: repo,
+			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store, Private: private}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute, // image uploads from phones
 		WriteTimeout:      30 * time.Second,
