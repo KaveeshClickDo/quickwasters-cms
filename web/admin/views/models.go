@@ -76,7 +76,7 @@ var London = func() *time.Location {
 // DateTime formats "2 Oct 2026, 04:57" in London time.
 func DateTime(t time.Time) string {
 	if t.IsZero() {
-		return "—"
+		return "Not set"
 	}
 	return t.In(London).Format("2 Jan 2006, 15:04")
 }
@@ -84,7 +84,7 @@ func DateTime(t time.Time) string {
 // Day formats "2 Oct 2026" in London time.
 func Day(t time.Time) string {
 	if t.IsZero() {
-		return "—"
+		return "Not set"
 	}
 	return t.In(London).Format("2 Jan 2006")
 }

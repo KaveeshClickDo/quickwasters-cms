@@ -99,9 +99,9 @@ templ CategoriesPage(d CategoriesData) {
 							<tr>
 								<td><strong>{ c.Name }</strong></td>
 								if d.Kind.Slug {
-									<td class="mono">{ ternary(c.Slug == "", "—", c.Slug) }</td>
+									<td class="mono">{ ternary(c.Slug == "", "Not set", c.Slug) }</td>
 								}
-								<td>{ ternary(c.Description == "", "—", Truncate(c.Description, 80)) }</td>
+								<td>{ ternary(c.Description == "", "Not set", Truncate(c.Description, 80)) }</td>
 								<td class="num">{ itoa(c.Uses) }</td>
 								<td>{ Day(c.UpdatedAt) }</td>
 								<td class="row-actions">
