@@ -121,8 +121,8 @@ then `header.html`, the page in `<main id="qw-main">` (where the header's "Skip 
 sidebar. The parts are files of `quickwasters-website` and are edited there.
 
 Each page writes its own search tags:
-- titles such as `Blog - Quickwasters` and `Blog - Page 2 - Quickwasters`; a post or category uses its own SEO title
-  and description when it has one;
+- titles such as `Blog - Quick Wasters` and `Blog - Page 2 - Quick Wasters`; a post or category uses its own SEO title
+  and description when it has one (a title ending in the old spelling, "- Quickwasters", is spelled the site's way);
 - `max-image-preview:large` for pages search engines may show, and `noindex` for posts marked "hide from Google",
   categories with no posts, the 404 page and the form replies;
 - structured data (JSON-LD): BlogPosting on a post, CollectionPage on `/blog/` and the categories, and a
@@ -196,6 +196,8 @@ What it does to each post (package `blogimport`):
 - The quote box that 20 posts carried is removed (the blog pages show their own), and so is schema pasted into the
   text. Of the classes, only WordPress's image placement ones stay. The text is then cleaned as the editor's save
   cleans it.
+- The brand is spelled "Quick Wasters" in its text, title, SEO fields and picture descriptions, as on the website's
+  pages (and in the categories); addresses and handles keep the old spelling (`@Quickwasters_uk`).
 - If a post's words would change in any other way, it stops and writes nothing.
 
 Posts are published with their WordPress dates, and their last change is WordPress's modified date. A post or

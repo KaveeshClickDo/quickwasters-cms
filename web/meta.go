@@ -64,18 +64,40 @@ type Preload struct {
 	Media       string
 }
 
-// SiteName is the name the current site uses in its titles ("Blog - Quickwasters").
-const SiteName = "Quickwasters"
+// SiteName is the business's name as its titles end ("Blog - Quick Wasters"),
+// spelled as the website's pages spell it.
+const SiteName = "Quick Wasters"
 
-// PageTitle applies the current site's title pattern ("%s - Quickwasters").
-// A title that already ends with the suffix is left alone.
+// oldSiteName is how the WordPress site spelled the name in its titles. A
+// title typed before the spelling was settled may still end with it.
+const oldSiteName = "Quickwasters"
+
+// withoutSiteName returns a title without its "- Quick Wasters" ending, in
+// either spelling, and whether it had one.
+func withoutSiteName(t string) (string, bool) {
+	for _, name := range []string{SiteName, oldSiteName} {
+		if s, ok := strings.CutSuffix(t, "- "+name); ok {
+			return strings.TrimSpace(s), true
+		}
+	}
+	return t, false
+}
+
+// OwnTitle is a title typed in full (a post's SEO title): kept as it is, but
+// an ending in the old spelling ("- Quickwasters") is spelled the site's way.
+func OwnTitle(t string) string {
+	if s, ok := strings.CutSuffix(strings.TrimSpace(t), "- "+oldSiteName); ok {
+		return s + "- " + SiteName
+	}
+	return t
+}
+
+// PageTitle applies the site's title pattern ("%s - Quick Wasters"). A title
+// that ends with the name already keeps it, spelled the site's way.
 func PageTitle(t string) string {
-	t = strings.TrimSpace(t)
+	t, _ = withoutSiteName(strings.TrimSpace(t))
 	if t == "" {
 		return SiteName
-	}
-	if strings.HasSuffix(t, "- "+SiteName) {
-		return t
 	}
 	return t + " - " + SiteName
 }

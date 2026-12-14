@@ -43,6 +43,18 @@ func Prepare(e *Export, m Addresses) ([]Prepared, Summary, error) {
 		if err != nil {
 			return nil, s, fmt.Errorf("post %s: %w", p.Slug, err)
 		}
+		for _, f := range []*string{&p.Title, &p.SEO.Title, &p.SEO.Description} {
+			var n int
+			*f, n = SpellBrand(*f)
+			ch.Brand += n
+		}
+		if p.CoverImage != nil {
+			cover := *p.CoverImage
+			var n int
+			cover.Alt, n = SpellBrand(cover.Alt)
+			ch.Brand += n
+			p.CoverImage = &cover
+		}
 		pr := Prepared{Post: p, Content: content, Changes: ch}
 		base, err := url.Parse(p.URL)
 		if err != nil {
@@ -67,8 +79,24 @@ func Prepare(e *Export, m Addresses) ([]Prepared, Summary, error) {
 		s.Changes.Add(ch)
 		out = append(out, pr)
 	}
+	for _, c := range e.Categories {
+		_, n := spellCategory(c)
+		s.Changes.Brand += n
+	}
 	s.Posts = len(out)
 	return out, s, nil
+}
+
+// spellCategory spells the brand in a category's name, description and SEO
+// fields, and returns how many it changed.
+func spellCategory(c Category) (Category, int) {
+	total := 0
+	for _, f := range []*string{&c.Name, &c.Description, &c.SEO.Title, &c.SEO.Description} {
+		var n int
+		*f, n = SpellBrand(*f)
+		total += n
+	}
+	return c, total
 }
 
 // Beginner starts a transaction: a pool, or a transaction (which starts a
@@ -91,6 +119,7 @@ func Import(ctx context.Context, db Beginner, e *Export, m Addresses) (Summary, 
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		ids := map[string]string{} // category slug → id
 		for _, c := range e.Categories {
+			c, _ = spellCategory(c)
 			var id string
 			var added bool
 			err := tx.QueryRow(ctx, `insert into blog_categories (name, slug, description, seo_title, meta_description)

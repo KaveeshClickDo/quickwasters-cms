@@ -40,7 +40,7 @@ func BlogsPage(d BlogsData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = PageHeader("Content", "Blog posts", "Posts on /blogs, newest first.", newBlogButton()).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = PageHeader("Content", "Blog posts", "Posts on /blog/, newest first.", newBlogButton()).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
