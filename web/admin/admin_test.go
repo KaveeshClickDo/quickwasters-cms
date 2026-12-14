@@ -25,6 +25,8 @@ func TestOnlyAdminsGetIn(t *testing.T) {
 		{"signed out post", nil, false, "POST", "/admin/blogs", http.StatusSeeOther, "/admin/login"},
 		{"signed out inbox", nil, false, "GET", "/admin/enquiries?status=new", http.StatusSeeOther, "/admin/login?next=%2Fadmin%2Fenquiries%3Fstatus%3Dnew"},
 		{"signed out enquiry", nil, false, "GET", "/admin/enquiries/12", http.StatusSeeOther, "/admin/login?next=%2Fadmin%2Fenquiries%2F12"},
+		{"signed out photo", nil, false, "GET", "/admin/enquiries/12/files/a1/preview", http.StatusSeeOther, "/admin/login?next=%2Fadmin%2Fenquiries%2F12%2Ffiles%2Fa1%2Fpreview"},
+		{"staff without admin access, photo", &auth.User{ID: "u1", Role: auth.RoleCrew}, false, "GET", "/admin/enquiries/12/files/a1", http.StatusSeeOther, "/admin/login"},
 		{"staff without admin access, inbox", &auth.User{ID: "u1", Role: auth.RoleWriter}, false, "GET", "/admin/enquiries", http.StatusSeeOther, "/admin/login"},
 		{"staff without admin access", &auth.User{ID: "u1", Role: auth.RoleCrew}, false, "GET", "/admin", http.StatusSeeOther, "/admin/login"},
 		{"staff without admin access, htmx delete", &auth.User{ID: "u1", Role: auth.RoleCrew}, true, "DELETE", "/admin/blogs/x", http.StatusNoContent, ""},

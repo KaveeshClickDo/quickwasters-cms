@@ -133,7 +133,7 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(dir.Root))))
 	}
 
-	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Log: d.Log, Secure: secure,
+	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)

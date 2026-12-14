@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/a-h/templ"
 
@@ -38,7 +39,8 @@ type Admin struct {
 	Uploader *services.ImageUploader // nil: uploads unavailable
 	Files    storage.Store           // deletes replaced and removed images; may be nil
 	Cache    Purger
-	Prices   PriceSender // emails prices from the enquiry inbox; nil: not set up
+	Prices   PriceSender  // emails prices from the enquiry inbox; nil: not set up
+	Private  PrivateFiles // customers' photos and videos; nil: not shown
 	Log      *slog.Logger
 	Secure   bool
 	// SiteDir is the website's site/ folder; a post can't take the address
@@ -52,6 +54,7 @@ type Admin struct {
 	ClientIP   func(*http.Request) string // nil: the connection address
 
 	assetVersion string
+	previewMu    sync.Mutex // photo previews are made one at a time
 }
 
 // Handler returns the /admin routes, guarded for ADMIN users.

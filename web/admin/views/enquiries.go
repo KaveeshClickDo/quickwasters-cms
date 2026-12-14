@@ -188,3 +188,47 @@ func SitePath(p string) templ.SafeURL {
 	}
 	return templ.SafeURL(p)
 }
+
+// FileKind is how the inbox shows a file sent with an enquiry, by the type
+// its first bytes showed when it came: "photo" (a preview), "heic" (an
+// iPhone photo browsers can't show: downloaded), "video" (played), or ""
+// (downloaded as it is).
+func FileKind(contentType string) string {
+	switch contentType {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return "photo"
+	case "image/heic":
+		return "heic"
+	case "video/mp4", "video/quicktime", "video/webm", "video/3gpp":
+		return "video"
+	}
+	return ""
+}
+
+// FileLabel names the ith file (from 0) of an enquiry: "Photo 2", "Video 1".
+func FileLabel(contentType string, i int) string {
+	if FileKind(contentType) == "video" {
+		return "Video " + strconv.Itoa(i+1)
+	}
+	if strings.HasPrefix(contentType, "image/") {
+		return "Photo " + strconv.Itoa(i+1)
+	}
+	return "File " + strconv.Itoa(i+1)
+}
+
+// FileSize writes a size as people read it: "830 KB", "2.4 MB".
+func FileSize(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	case n >= 1<<10:
+		return strconv.FormatInt((n+512)>>10, 10) + " KB"
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
+}
+
+// FileURL is a file sent with an enquiry: the file itself (suffix ""), its
+// preview ("/preview") or a download ("?download=1").
+func FileURL(number int64, fileID, suffix string) templ.SafeURL {
+	return templ.SafeURL(EnquiryURL(number) + "/files/" + url.PathEscape(fileID) + suffix)
+}

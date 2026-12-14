@@ -12,8 +12,8 @@ import (
 )
 
 const addEnquiryFile = `-- name: AddEnquiryFile :exec
-insert into enquiry_files (enquiry_id, storage_key, content_type, bytes)
-values ($1, $2, $3, $4)
+insert into enquiry_files (enquiry_id, storage_key, content_type, bytes, position)
+values ($1, $2, $3, $4, $5)
 `
 
 type AddEnquiryFileParams struct {
@@ -21,15 +21,18 @@ type AddEnquiryFileParams struct {
 	StorageKey  string
 	ContentType string
 	Bytes       int64
+	Position    int16
 }
 
-// A photo or video sent with an enquiry, kept privately under storage_key.
+// A photo or video sent with an enquiry, kept privately under storage_key;
+// position is its place among the enquiry's files, from 0.
 func (q *Queries) AddEnquiryFile(ctx context.Context, arg AddEnquiryFileParams) error {
 	_, err := q.db.Exec(ctx, addEnquiryFile,
 		arg.EnquiryID,
 		arg.StorageKey,
 		arg.ContentType,
 		arg.Bytes,
+		arg.Position,
 	)
 	return err
 }
@@ -89,6 +92,20 @@ func (q *Queries) AdminCountEnquiries(ctx context.Context, arg AdminCountEnquiri
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const adminDeleteEnquiry = `-- name: AdminDeleteEnquiry :execrows
+delete from enquiries where id = $1
+`
+
+// Its files' rows, notes, emails and chats go with it. The files themselves
+// aren't in the database: the caller deletes them first.
+func (q *Queries) AdminDeleteEnquiry(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminDeleteEnquiry, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminGetEnquiry = `-- name: AdminGetEnquiry :one
@@ -226,7 +243,7 @@ func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiries
 const adminListEnquiryFiles = `-- name: AdminListEnquiryFiles :many
 select id, storage_key, content_type, bytes, created_at
   from enquiry_files where enquiry_id = $1
- order by created_at, id
+ order by position, created_at, id
 `
 
 type AdminListEnquiryFilesRow struct {

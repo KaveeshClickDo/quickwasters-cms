@@ -32,6 +32,7 @@ func (a *Admin) enquiryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/enquiries/{number}/notes", a.addEnquiryNote)
 	mux.HandleFunc("GET /admin/enquiries/{number}/price", a.priceForm)
 	mux.HandleFunc("POST /admin/enquiries/{number}/price", a.sendPrice)
+	a.enquiryFileRoutes(mux)
 }
 
 // knownOption keeps value only when it's one of the options, so an odd
@@ -88,7 +89,7 @@ func (a *Admin) enquiryPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.page(w, r, views.EnquiryTitle(e.Kind, e.Number), views.EnquiryPage(views.EnquiryData{Enquiry: e, Back: inboxBack(r)}))
+	a.page(w, r, views.EnquiryTitle(e.Kind, e.Number), views.EnquiryPage(views.EnquiryData{Enquiry: e, Back: inboxBack(r), FilesShown: a.Private != nil}))
 }
 
 // enquiry is the enquiry the address names by its number.

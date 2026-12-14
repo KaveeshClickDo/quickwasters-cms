@@ -7,9 +7,10 @@ values (sqlc.arg(kind), sqlc.arg(name), sqlc.arg(email), sqlc.arg(phone), sqlc.a
 returning id, number;
 
 -- name: AddEnquiryFile :exec
--- A photo or video sent with an enquiry, kept privately under storage_key.
-insert into enquiry_files (enquiry_id, storage_key, content_type, bytes)
-values (sqlc.arg(enquiry_id), sqlc.arg(storage_key), sqlc.arg(content_type), sqlc.arg(bytes));
+-- A photo or video sent with an enquiry, kept privately under storage_key;
+-- position is its place among the enquiry's files, from 0.
+insert into enquiry_files (enquiry_id, storage_key, content_type, bytes, position)
+values (sqlc.arg(enquiry_id), sqlc.arg(storage_key), sqlc.arg(content_type), sqlc.arg(bytes), sqlc.arg(position));
 
 -- ---- The admin's inbox --------------------------------------------------------
 -- AdminListEnquiries and AdminCountEnquiries take the same filter, written the
@@ -66,7 +67,7 @@ select id, number, kind, status, name, email, phone, postcode, address, borough,
 -- The photos and videos sent with an enquiry, in the order they came.
 select id, storage_key, content_type, bytes, created_at
   from enquiry_files where enquiry_id = $1
- order by created_at, id;
+ order by position, created_at, id;
 
 -- name: AdminLockEnquiry :one
 -- An enquiry's status, its row locked until the transaction ends, so two
@@ -96,3 +97,8 @@ values (sqlc.arg('enquiry_id'), sqlc.narg('user_id'), sqlc.arg('body'));
 update enquiries set price_pence = sqlc.arg('price_pence'), price_sent_at = now(),
        status = sqlc.arg('status'), updated_at = now()
  where id = sqlc.arg('id');
+
+-- name: AdminDeleteEnquiry :execrows
+-- Its files' rows, notes, emails and chats go with it. The files themselves
+-- aren't in the database: the caller deletes them first.
+delete from enquiries where id = $1;

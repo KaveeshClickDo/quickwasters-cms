@@ -33,3 +33,39 @@ func TestPrivate(t *testing.T) {
 		t.Fatalf("deleting twice: %v", err)
 	}
 }
+
+func TestPrivateOpenAndWrite(t *testing.T) {
+	p := Private{Root: t.TempDir()}
+	name := "enquiries/2026/12/a.jpg"
+	if _, err := p.Open(name); !os.IsNotExist(err) {
+		t.Fatalf("open before it's there: %v", err)
+	}
+	if err := p.Write(PreviewOf(name), []byte("small")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Write(PreviewOf(name), []byte("smaller")); err != nil {
+		t.Fatalf("replacing: %v", err)
+	}
+	f, err := p.Open("enquiries/2026/12/a.jpg.preview.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 16)
+	n, _ := f.Read(b)
+	_ = f.Close()
+	if string(b[:n]) != "smaller" {
+		t.Fatalf("read %q", b[:n])
+	}
+	left, _ := os.ReadDir(filepath.Join(p.Root, "enquiries", "2026", "12"))
+	if len(left) != 1 {
+		t.Errorf("files left beside it: %v", left)
+	}
+	for _, bad := range []string{"../a.jpg", "/a.jpg"} {
+		if _, err := p.Open(bad); err == nil {
+			t.Errorf("open %q: no error", bad)
+		}
+		if err := p.Write(bad, []byte("x")); err == nil {
+			t.Errorf("write %q: no error", bad)
+		}
+	}
+}

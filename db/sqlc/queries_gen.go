@@ -16,6 +16,7 @@ var AllQueries = map[string]string{
 	"AdminCreateOwner":               adminCreateOwner,
 	"AdminDeleteBlog":                adminDeleteBlog,
 	"AdminDeleteBlogCategory":        adminDeleteBlogCategory,
+	"AdminDeleteEnquiry":             adminDeleteEnquiry,
 	"AdminGetBlog":                   adminGetBlog,
 	"AdminGetBlogCategory":           adminGetBlogCategory,
 	"AdminGetEnquiry":                adminGetEnquiry,

@@ -165,3 +165,30 @@ func TestOriginalStripsMetadataAndChecksContent(t *testing.T) {
 		t.Error("accepted a fake image")
 	}
 }
+
+func TestPreview(t *testing.T) {
+	// Wide photos shrink to the width; their location data goes.
+	src := testJPEG(t, 2000, 1500, true)
+	data, err := Preview(bytes.NewReader(src), PreviewWidth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil || format != "webp" || img.Bounds().Dx() != PreviewWidth || img.Bounds().Dy() != 960 {
+		t.Fatalf("preview: %s %v %v", format, img.Bounds(), err)
+	}
+	if bytes.Contains(data, []byte("GPSLatitude")) {
+		t.Error("the preview kept the location data")
+	}
+	// Smaller ones keep their size; a phone's sideways photo comes out upright.
+	data, err = Preview(bytes.NewReader(jpegWithOrientation(t, 300, 200, 6)), PreviewWidth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil || img.Bounds().Dx() != 200 || img.Bounds().Dy() != 300 {
+		t.Fatalf("upright preview: %v %v", img.Bounds(), err)
+	}
+	if _, err := Preview(bytes.NewReader([]byte("not a picture")), PreviewWidth); err == nil {
+		t.Error("a file that isn't a picture must fail")
+	}
+}

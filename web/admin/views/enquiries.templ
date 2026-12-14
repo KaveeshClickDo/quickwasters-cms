@@ -107,8 +107,9 @@ templ inboxPager(d EnquiriesData) {
 
 // EnquiryData is an enquiry's page.
 type EnquiryData struct {
-	Enquiry *repository.AdminEnquiry
-	Back    string // the inbox, with the filter it was opened from
+	Enquiry    *repository.AdminEnquiry
+	Back       string // the inbox, with the filter it was opened from
+	FilesShown bool   // the customer's files can be opened on this server
 }
 
 templ EnquiryPage(d EnquiryData) {
@@ -140,6 +141,7 @@ templ EnquiryPage(d EnquiryData) {
 						</dl>
 					</section>
 				}
+				@enquiryFiles(d.Enquiry, d.FilesShown)
 				@EnquiryNotes(d.Enquiry, Form{})
 			</div>
 			<div class="enquiry-side">
@@ -287,6 +289,12 @@ templ enquiryDetails(e *repository.AdminEnquiry) {
 				@detailValue("Why it's spam", e.SpamReason)
 			}
 		</dl>
+		<div class="card-footer">
+			<button type="button" class="btn btn-danger-outline btn-sm" hx-get={ EnquiryURL(e.Number) + "/delete" } hx-target="#modal">
+				@Icon("trash-2", 15)
+				Delete enquiry
+			</button>
+		</div>
 	</section>
 }
 
@@ -349,4 +357,50 @@ templ EnquiryPriceForm(e *repository.AdminEnquiry, f Form) {
 			</button>
 		</div>
 	</form>
+}
+
+// enquiryFiles are the photos and videos sent with an enquiry: photos as
+// previews that open the original, videos to play, and a download link for
+// each. Browsers can't show iPhones' HEIC photos, so those are downloads.
+templ enquiryFiles(e *repository.AdminEnquiry, shown bool) {
+	if len(e.Files) > 0 {
+		<section class="card" aria-labelledby="enquiry-files">
+			<header class="card-header">
+				<h2 id="enquiry-files">Photos and videos</h2>
+				<p>Only signed-in staff can open these.</p>
+			</header>
+			<div class="card-body">
+				if !shown {
+					<p class="callout callout-warning">The customer's files can't be opened on this server.</p>
+				} else {
+					<ul class="file-grid">
+						for i, f := range e.Files {
+							<li class="file-tile">
+								switch FileKind(f.ContentType) {
+									case "photo":
+										<a class="file-view" href={ FileURL(e.Number, f.ID, "") } target="_blank" rel="noopener">
+											<img src={ FileURL(e.Number, f.ID, "/preview") } alt={ FileLabel(f.ContentType, i) + " sent with " + lowerFirst(EnquiryTitle(e.Kind, e.Number)) } loading="lazy" decoding="async"/>
+										</a>
+									case "video":
+										<video class="file-view" src={ FileURL(e.Number, f.ID, "") } controls preload="metadata" playsinline></video>
+									default:
+										<div class="file-view file-placeholder">
+											@Icon("image", 26)
+											<span>{ ternary(FileKind(f.ContentType) == "heic", "iPhone photo (HEIC): download it to open", "Download it to open") }</span>
+										</div>
+								}
+								<div class="file-meta">
+									<span>{ FileLabel(f.ContentType, i) } · { FileSize(f.Bytes) }</span>
+									<a href={ FileURL(e.Number, f.ID, "?download=1") } download>
+										@Icon("download", 14)
+										Download
+									</a>
+								</div>
+							</li>
+						}
+					</ul>
+				}
+			</div>
+		</section>
+	}
 }

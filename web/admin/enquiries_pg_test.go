@@ -3,13 +3,19 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -307,4 +313,129 @@ func TestEmailPrice(t *testing.T) {
 	if len(e.prices.sent) != 2 {
 		t.Errorf("%d prices sent, want 2", len(e.prices.sent))
 	}
+}
+
+// keep puts a file in the test's private folder, as the forms do, and
+// describes it for an enquiry.
+func (e *env) keep(key, contentType string, data []byte) repository.EnquiryFile {
+	e.t.Helper()
+	if _, err := e.private.Put(key, bytes.NewReader(data)); err != nil {
+		e.t.Fatal(err)
+	}
+	return repository.EnquiryFile{StorageKey: key, ContentType: contentType, Bytes: int64(len(data))}
+}
+
+func photo(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img.Set(1, 1, color.RGBA{200, 30, 30, 255})
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestEnquiryFilesAndDelete(t *testing.T) {
+	e := setup(t)
+	jpg := photo(t, 2000, 1500)
+	heic := append([]byte{0, 0, 0, 24}, []byte("ftypheic and the rest")...)
+	mp4 := append([]byte{0, 0, 0, 24}, []byte("ftypisom and the rest of the video")...)
+	number := e.enquiry(repository.EnquiryInput{
+		Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com", Phone: "07700 900123", SourcePage: "/quote-price/",
+		Files: []repository.EnquiryFile{
+			e.keep("enquiries/test/a1.jpg", "image/jpeg", jpg),
+			e.keep("enquiries/test/b2.heic", "image/heic", heic),
+			e.keep("enquiries/test/c3.mp4", "video/mp4", mp4),
+		},
+	})
+	other := e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "Bob", Email: "bob@example.com", SourcePage: "/contact-us/",
+		Files: []repository.EnquiryFile{e.keep("enquiries/test/d4.jpg", "image/jpeg", photo(t, 10, 10))}})
+	en, err := e.store.AdminEnquiry(context.Background(), number)
+	if err != nil || len(en.Files) != 3 {
+		t.Fatalf("enquiry: %v %+v", err, en)
+	}
+	page := "/admin/enquiries/" + strconv.FormatInt(number, 10)
+	file := func(i int) string { return page + "/files/" + en.Files[i].ID }
+
+	// The page shows each file its own way.
+	expect(t, "page", e.get(page), 200, "Photos and videos", `src="`+file(0)+`/preview"`, `href="`+file(0)+`"`,
+		"alt=\"Photo 1 sent with quote request "+strconv.FormatInt(number, 10)+"\"", "iPhone photo (HEIC)", `<video class="file-view" src="`+file(2)+`"`,
+		`href="`+file(1)+`?download=1" download`, "Photo 2 · 25 bytes", "Video 3")
+
+	// The file as sent: to look at, or as a download; never run as a page.
+	w := e.get(file(0))
+	expect(t, "photo", w, 200)
+	h := w.Header()
+	if h.Get("Content-Type") != "image/jpeg" || !bytes.Equal(w.Body.Bytes(), jpg) || h.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(h.Get("Content-Security-Policy"), "sandbox") || h.Get("Cache-Control") != "private, no-store" ||
+		h.Get("Content-Disposition") != `inline; filename=quote-request-`+strconv.FormatInt(number, 10)+`-1.jpg` {
+		t.Errorf("photo headers: %v", h)
+	}
+	if d := e.get(file(0) + "?download=1").Header().Get("Content-Disposition"); !strings.HasPrefix(d, "attachment;") {
+		t.Errorf("download: %q", d)
+	}
+	if w := e.get(file(1)); w.Code != 200 || w.Header().Get("Content-Type") != "image/heic" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") {
+		t.Errorf("HEIC: %d %v", w.Code, w.Header())
+	}
+	// Videos play from any point.
+	w = e.get(file(2), "Range", "bytes=4-11")
+	if w.Code != 206 || w.Body.String() != "ftypisom" || w.Header().Get("Content-Type") != "video/mp4" {
+		t.Errorf("video range: %d %q %v", w.Code, w.Body.String(), w.Header())
+	}
+
+	// A photo's preview: made the first time, upright WebP, smaller; kept beside it.
+	w = e.get(file(0) + "/preview")
+	expect(t, "preview", w, 200)
+	img, format, err := image.Decode(bytes.NewReader(w.Body.Bytes()))
+	if err != nil || format != "webp" || img.Bounds().Dx() != 1280 || w.Header().Get("Content-Type") != "image/webp" {
+		t.Fatalf("preview: %s %v %v", format, err, w.Header())
+	}
+	kept := filepath.Join(e.private.Root, "enquiries", "test", "a1.jpg.preview.webp")
+	if st, err := os.Stat(kept); err != nil || st.Size() != int64(w.Body.Len()) {
+		t.Fatalf("preview not kept: %v", err)
+	}
+	if again := e.get(file(0) + "/preview"); again.Code != 200 || !bytes.Equal(again.Body.Bytes(), w.Body.Bytes()) {
+		t.Error("the kept preview isn't the one sent")
+	}
+	for _, p := range []string{file(1) + "/preview", file(2) + "/preview", page + "/files/" + en.Files[0].ID + "x", page + "/files/nonsense",
+		"/admin/enquiries/" + strconv.FormatInt(other, 10) + "/files/" + en.Files[0].ID, "/admin/enquiries/999999999/files/" + en.Files[0].ID} {
+		if w := e.get(p); w.Code != 404 {
+			t.Errorf("GET %s = %d", p, w.Code)
+		}
+	}
+
+	// Deleting asks first; a file that can't be deleted keeps everything.
+	expect(t, "confirm", e.do("GET", page+"/delete", nil), 200, "Delete quote request "+strconv.FormatInt(number, 10)+"?", "photos and videos are deleted for good", `hx-delete="`+page+`"`)
+	expect(t, "add a note", e.do("POST", page+"/notes", url.Values{"body": {"Spam after all"}}), 200)
+	e.private.failDelete = true
+	expect(t, "failed delete", e.do("DELETE", page, nil), 500, "couldn't be deleted, so the enquiry is kept")
+	e.private.failDelete = false
+	expect(t, "still there", e.get(page), 200, "Spam after all")
+
+	// Deleted: its files and preview first, then its rows and notes.
+	w = e.do("DELETE", page, nil)
+	expect(t, "delete", w, 204)
+	if w.Header().Get("HX-Redirect") != "/admin/enquiries" || flashOf(t, w).Message != "Quote request "+strconv.FormatInt(number, 10)+" deleted." {
+		t.Errorf("after delete: %q %+v", w.Header().Get("HX-Redirect"), flashOf(t, w))
+	}
+	for _, name := range []string{"a1.jpg", "a1.jpg.preview.webp", "b2.heic", "c3.mp4"} {
+		if _, err := os.Stat(filepath.Join(e.private.Root, "enquiries", "test", name)); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(e.private.Root, "enquiries", "test", "d4.jpg")); err != nil {
+		t.Errorf("another enquiry's file went too: %v", err)
+	}
+	if w := e.get(page); w.Code != 404 {
+		t.Errorf("deleted enquiry: %d", w.Code)
+	}
+	var notes int
+	if err := e.tx.QueryRow(context.Background(), "select count(*) from enquiry_notes n join enquiries q on q.id = n.enquiry_id where q.number = $1", number).Scan(&notes); err != nil || notes != 0 {
+		t.Errorf("notes left: %d %v", notes, err)
+	}
+	if w := e.do("DELETE", page, nil); w.Code != 404 {
+		t.Errorf("deleting twice: %d", w.Code)
+	}
+	expect(t, "confirm gone", e.do("GET", page+"/delete", nil), 200, "This record no longer exists")
 }

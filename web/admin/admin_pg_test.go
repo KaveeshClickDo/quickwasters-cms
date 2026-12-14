@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -37,6 +38,19 @@ import (
 
 type purges struct{ n int }
 
+// testPrivate is a private folder whose deletes can be made to fail.
+type testPrivate struct {
+	storage.Private
+	failDelete bool
+}
+
+func (p *testPrivate) Delete(name string) error {
+	if p.failDelete {
+		return errors.New("the disk is read-only")
+	}
+	return p.Private.Delete(name)
+}
+
 // fakePrices keeps the prices the admin emails; err fails every send.
 type fakePrices struct {
 	sent []services.PriceEmail
@@ -59,6 +73,7 @@ type env struct {
 	tx      pgx.Tx
 	admin   *auth.User // signed in, with a row in users
 	prices  *fakePrices
+	private *testPrivate
 	store   *repository.Postgres
 	purges  *purges
 	uploads string
@@ -96,8 +111,9 @@ func setup(t *testing.T) *env {
 	if err := os.Mkdir(filepath.Join(site, "house-clearance"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, prices: &fakePrices{}, uploads: dir}
-	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site, Prices: e.prices,
+	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, prices: &fakePrices{}, uploads: dir,
+		private: &testPrivate{Private: storage.Private{Root: t.TempDir()}}}
+	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site, Prices: e.prices, Private: e.private,
 		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
 	// A staff row, so what the admin writes can name them. The address is
 	// new each time, as other packages' tests may add an Ada at once.

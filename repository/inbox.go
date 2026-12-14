@@ -312,6 +312,17 @@ func (p *Postgres) AdminAddEnquiryNote(ctx context.Context, number int64, userID
 	})
 }
 
+// AdminDeleteEnquiry deletes an enquiry by its ID, with its files' rows,
+// notes and emails. Delete its files first: a failure
+// then leaves rows that point at nothing, never customers' photos that no row
+// points at.
+func (p *Postgres) AdminDeleteEnquiry(ctx context.Context, id string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	return rows(p.q.AdminDeleteEnquiry(ctx, id))
+}
+
 // staffID is a staff member's ID for a note, or nil when it isn't one (the
 // note is then kept as by former staff).
 func staffID(id string) *string {
