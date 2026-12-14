@@ -3,7 +3,7 @@
 import { pathToFileURL } from "node:url";
 import fs from "node:fs";
 const [, , iconDir, out] = process.argv;
-const names = ["layout-dashboard","map","folder-tree","book-open","folder","message-circle-question","star","image","globe","list","users","log-out","moon","sun","chevrons-left","chevrons-right","menu","x","arrow-right","arrow-left","external-link","plus","search","eye","pen-line","trash-2","copy","circle-check","triangle-alert","image-plus","upload","clock-3","hash","link","file-text","sparkles","calendar","dollar-sign","list-checks","route","settings","house","check","grip-vertical","inbox","mail","lock-keyhole","rotate-ccw","save"];
+const names = ["layout-dashboard","map","folder-tree","book-open","folder","message-circle-question","star","image","globe","list","users","log-out","moon","sun","chevrons-left","chevrons-right","menu","x","arrow-right","arrow-left","external-link","plus","search","eye","pen-line","trash-2","copy","circle-check","triangle-alert","image-plus","upload","clock-3","hash","link","file-text","sparkles","calendar","dollar-sign","list-checks","route","settings","house","check","grip-vertical","inbox","mail","lock-keyhole","rotate-ccw","save","eye-off"];
 const esc = (v) => String(v).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
 let body = "";
 for (const name of names) {

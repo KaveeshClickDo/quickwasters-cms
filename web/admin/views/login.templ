@@ -37,9 +37,7 @@ templ LoginPage(d LoginData) {
 							@FieldSpan("full", "Email address", "", "") {
 								<input type="email" name="email" value={ d.Email } required autocomplete="username" autofocus/>
 							}
-							@FieldSpan("full", "Password", "", "") {
-								<input type="password" name="password" required autocomplete="current-password"/>
-							}
+							@PasswordField("full", "Password", "password", "current-password")
 							@SaveActions("Sign in")
 						</form>
 					}

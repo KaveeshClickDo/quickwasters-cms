@@ -8,33 +8,35 @@
   --font-display: system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --bg: #f3f6f8;
+  /* The website's palette (its qw-parts.css): greens #1f9637, #0b7b27, #0f5c21 and #e9f7ec, ink #1b2420, lines
+     #dfe2e0, and the footer's dark green #0b1911. Buttons and links use #0b7b27, which white text reads on. */
+  --bg: #f4f6f4;
   --surface: #ffffff;
-  --surface-2: #f8fafb;
-  --surface-3: #eef2f4;
-  --border: #e3e9ec;
-  --border-strong: #cdd8dd;
+  --surface-2: #f8faf8;
+  --surface-3: #eef2ef;
+  --border: #dfe2e0;
+  --border-strong: #cbd3ce;
 
-  --text: #0f2432;
-  --text-2: #435d6b;
-  --text-3: #6d818c;
+  --text: #1b2420;
+  --text-2: #46524b;
+  --text-3: #5f6a64;
 
-  --primary: #065f46;
-  --primary-hover: #047857;
+  --primary: #0b7b27;
+  --primary-hover: #0f5c21;
   --on-primary: #ffffff;
 
-  --accent: #047857;
-  --accent-hover: #065f46;
-  --accent-soft: #ecfdf5;
-  --accent-text: #047857;
+  --accent: #0b7b27;
+  --accent-hover: #0f5c21;
+  --accent-soft: #e9f7ec;
+  --accent-text: #0b7b27;
 
   --danger: #d14343;
   --danger-hover: #b93636;
   --danger-soft: #fdeeee;
   --danger-text: #b23a3a;
 
-  --success-bg: #e4f6ed;
-  --success-fg: #0b7a55;
+  --success-bg: #e9f7ec;
+  --success-fg: #0b7b27;
   --warning-bg: #fff3d9;
   --warning-fg: #8f5d0b;
   --danger-bg: #fdecec;
@@ -43,21 +45,21 @@
   --info-fg: #1c67a1;
   --violet-bg: #efeafb;
   --violet-fg: #6449ab;
-  --neutral-bg: #eef2f4;
-  --neutral-fg: #546a76;
+  --neutral-bg: #eef2ef;
+  --neutral-fg: #4f5b55;
 
-  --sidebar-bg: #0f2a22;
+  --sidebar-bg: #0b1911;
   --sidebar-border: #ffffff14;
-  --sidebar-text: #9ab0bc;
+  --sidebar-text: #a9bdb0;
   --sidebar-text-strong: #ffffff;
   --sidebar-hover: #ffffff0d;
   --sidebar-active: #ffffff17;
 
-  --ring: 0 0 0 3px #04785730;
-  --shadow-sm: 0 1px 2px #10243208;
-  --shadow-md: 0 1px 2px #10243208, 0 6px 20px #1024320a;
-  --shadow-lg: 0 24px 70px #04121d47;
-  --backdrop: #061520b3;
+  --ring: 0 0 0 3px #1f963740;
+  --shadow-sm: 0 1px 2px #0b191108;
+  --shadow-md: 0 1px 2px #0b191108, 0 6px 20px #0b19110d;
+  --shadow-lg: 0 24px 70px #07110b47;
+  --backdrop: #07110bb3;
 
   --radius-sm: 6px;
   --radius: 8px;
@@ -76,33 +78,33 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0a161e;
-  --surface: #0f212d;
-  --surface-2: #132936;
-  --surface-3: #193342;
-  --border: #203949;
-  --border-strong: #2c4b5d;
+  --bg: #07110b;
+  --surface: #0d1a12;
+  --surface-2: #11221a;
+  --surface-3: #162b20;
+  --border: #1f3628;
+  --border-strong: #2b4a37;
 
-  --text: #e4edf1;
-  --text-2: #adc1ca;
-  --text-3: #7f97a3;
+  --text: #e6efe9;
+  --text-2: #b0c4b6;
+  --text-3: #82998a;
 
-  --primary: #2bc0b7;
-  --primary-hover: #4dd0c8;
-  --on-primary: #03211f;
+  --primary: #3fb05a;
+  --primary-hover: #5cc475;
+  --on-primary: #04160a;
 
-  --accent: #2bc0b7;
-  --accent-hover: #4dd0c8;
-  --accent-soft: #2bc0b724;
-  --accent-text: #6ddcd4;
+  --accent: #3fb05a;
+  --accent-hover: #5cc475;
+  --accent-soft: #3fb05a24;
+  --accent-text: #7fd394;
 
   --danger: #e05a5a;
   --danger-hover: #ea7272;
   --danger-soft: #e05a5a24;
   --danger-text: #f39c9c;
 
-  --success-bg: #2fbf8a26;
-  --success-fg: #6fdbb2;
+  --success-bg: #3fb05a26;
+  --success-fg: #7fd394;
   --warning-bg: #f0b34a26;
   --warning-fg: #f2c776;
   --danger-bg: #e05a5a26;
@@ -112,15 +114,15 @@
   --violet-bg: #9a7ff026;
   --violet-fg: #c6b5f5;
   --neutral-bg: #ffffff12;
-  --neutral-fg: #a5b8c2;
+  --neutral-fg: #a7bbad;
 
-  --sidebar-bg: #071219;
+  --sidebar-bg: #050d08;
 
-  --ring: 0 0 0 3px #2bc0b740;
+  --ring: 0 0 0 3px #3fb05a40;
   --shadow-sm: 0 1px 2px #00000033;
   --shadow-md: 0 1px 2px #00000033, 0 8px 24px #00000033;
   --shadow-lg: 0 24px 70px #00000080;
-  --backdrop: #01080dcc;
+  --backdrop: #020704cc;
 
   color-scheme: dark;
 }
@@ -231,8 +233,8 @@ code {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  color: #062230;
-  background: linear-gradient(135deg, #2bc0b7, #8ee4dd);
+  color: #ffffff;
+  background: linear-gradient(135deg, #0b7b27, #1f9637);
 }
 .brand-copy {
   min-width: 0;
@@ -271,7 +273,7 @@ code {
 }
 .nav-label {
   padding: 4px 10px 6px;
-  color: #6f8894;
+  color: #7d9686;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.09em;
@@ -315,10 +317,10 @@ code {
   bottom: 9px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: #2bc0b7;
+  background: #3fb05a;
 }
 .sidebar-nav a.active svg {
-  color: #5fd6ce;
+  color: #7fd394;
 }
 .sidebar-footer {
   display: grid;
@@ -339,8 +341,8 @@ code {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  color: #3a2600;
-  background: #f2b553;
+  color: #0f5c21;
+  background: #e9f7ec;
   font: 700 12px var(--font-display);
 }
 .sidebar-user-details {
@@ -710,7 +712,7 @@ code {
 .field select {
   appearance: none;
   padding-right: 32px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237f97a3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2382998a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 11px center;
 }
@@ -1502,8 +1504,8 @@ form.htmx-request .when-idle {
    has no dark mode, and pasted text often carries inline colours (mostly
    black from Google Docs) that would vanish on a dark background. */
 .rich-editor { min-height: 320px; background: #ffffff; color-scheme: light; }
-.rich-editor .ql-editor { min-height: 300px; font-size: 15px; line-height: 1.6; color: #0f2432; }
-.rich-editor .ql-editor.ql-blank::before { color: #6d818c; }
+.rich-editor .ql-editor { min-height: 300px; font-size: 15px; line-height: 1.6; color: #1b2420; }
+.rich-editor .ql-editor.ql-blank::before { color: #5f6a64; }
 .rich-editor .ql-editor img { max-width: 100%; }
 :root .ql-toolbar.ql-snow { border-radius: var(--radius) var(--radius) 0 0; border-color: var(--border-strong); background: var(--surface-2); }
 :root .ql-container.ql-snow { border-radius: 0 0 var(--radius) var(--radius); border-color: var(--border-strong); }
@@ -1536,3 +1538,48 @@ form.htmx-request .when-idle {
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--surface); }
 .login-card { width: 100%; max-width: 400px; padding: 28px; display: grid; gap: 20px; }
 .login-card .brand { padding: 0; border: 0; }
+
+/* ==========================================================================
+   Password fields: an eye button shows and hides what was typed
+   ========================================================================== */
+
+.password-field {
+  position: relative;
+}
+.field .password-field input {
+  padding-right: 44px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 34px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  background: transparent;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.password-toggle:hover {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.password-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.password-toggle[hidden] {
+  display: none;
+}
+.password-toggle .when-shown,
+.password-toggle[aria-pressed="true"] .when-hidden {
+  display: none;
+}
+.password-toggle[aria-pressed="true"] .when-shown {
+  display: block;
+}
