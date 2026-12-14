@@ -47,6 +47,7 @@ type EnquiryFilter struct {
 	Kind   string // one kind; "" is every kind
 	Query  string // words to search for; "" is everything
 	Page   int    // from 1
+	All    bool   // every enquiry it matches, not one page (the CSV export)
 }
 
 // AdminEnquiryRow is an enquiry in the inbox.
@@ -56,7 +57,10 @@ type AdminEnquiryRow struct {
 	Kind, Status, Name, Email, Phone, Postcode, Borough, Message string
 	Answers                                                      []Answer
 	Files                                                        int // photos and videos sent with it
-	CreatedAt                                                    time.Time
+	Address, SourcePage                                          string
+	PricePence                                                   *int32 // the price sent with "Email price"
+	PriceSentAt                                                  *time.Time
+	CreatedAt, UpdatedAt                                         time.Time
 }
 
 // AdminEnquiryPage is one page of the inbox.
@@ -169,11 +173,15 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 	if err != nil {
 		return AdminEnquiryPage{}, err
 	}
-	page := max(f.Page, 1)
-	rows, err := p.q.AdminListEnquiries(ctx, sqlc.AdminListEnquiriesParams{
+	page, limit := max(f.Page, 1), int32(InboxPageSize)
+	params := sqlc.AdminListEnquiriesParams{
 		Status: status, Kind: kind, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
-		Lim: InboxPageSize, Off: int32((page - 1) * InboxPageSize),
-	})
+		Lim: &limit, Off: int32((page - 1) * InboxPageSize),
+	}
+	if f.All {
+		params.Lim, params.Off = nil, 0
+	}
+	rows, err := p.q.AdminListEnquiries(ctx, params)
 	if err != nil {
 		return AdminEnquiryPage{}, err
 	}
@@ -186,7 +194,8 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 		out.Rows = append(out.Rows, AdminEnquiryRow{
 			ID: r.ID, Number: deref(r.Number), Kind: r.Kind, Status: r.Status, Name: r.Name, Email: r.Email,
 			Phone: r.Phone, Postcode: r.Postcode, Borough: r.Borough, Message: r.Message, Answers: answers,
-			Files: int(r.Files), CreatedAt: r.CreatedAt,
+			Files: int(r.Files), Address: r.Address, SourcePage: r.SourcePage, PricePence: r.PricePence,
+			PriceSentAt: r.PriceSentAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		})
 	}
 	return out, nil

@@ -20,9 +20,10 @@ values (sqlc.arg(enquiry_id), sqlc.arg(storage_key), sqlc.arg(content_type), sql
 -- postcode; the last digits of a phone number; and a reference number.
 
 -- name: AdminListEnquiries :many
--- One page of the inbox, newest first.
+-- One page of the inbox, newest first; with no limit, every enquiry the
+-- filter matches (the CSV export).
 select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e.borough,
-       e.message, e.answers, e.created_at,
+       e.message, e.answers, e.created_at, e.address, e.source_page, e.price_pence, e.price_sent_at, e.updated_at,
        (select count(*) from enquiry_files f where f.enquiry_id = e.id)::int as files
   from enquiries e
  where ((sqlc.narg('status')::text is null and e.status <> 'spam') or e.status = sqlc.narg('status')::text)
@@ -38,7 +39,7 @@ select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e
         or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like sqlc.narg('digits')::text
         or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike sqlc.narg('pattern')::text))
  order by e.created_at desc, e.number desc
- limit sqlc.arg('lim')::int offset sqlc.arg('off')::int;
+ limit sqlc.narg('lim')::int offset sqlc.arg('off')::int;
 
 -- name: AdminCountEnquiries :one
 -- How many enquiries the inbox's filter matches, on every page.

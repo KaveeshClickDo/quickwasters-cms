@@ -27,6 +27,7 @@ type PriceSender interface {
 
 func (a *Admin) enquiryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/enquiries", a.enquiriesPage)
+	mux.HandleFunc("GET /admin/enquiries/export", a.exportEnquiries)
 	mux.HandleFunc("GET /admin/enquiries/{number}", a.enquiryPage)
 	mux.HandleFunc("POST /admin/enquiries/{number}/status", a.setEnquiryStatus)
 	mux.HandleFunc("POST /admin/enquiries/{number}/notes", a.addEnquiryNote)

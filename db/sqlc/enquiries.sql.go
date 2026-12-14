@@ -144,7 +144,7 @@ func (q *Queries) AdminGetEnquiry(ctx context.Context, number *int64) (Enquiry, 
 const adminListEnquiries = `-- name: AdminListEnquiries :many
 
 select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e.borough,
-       e.message, e.answers, e.created_at,
+       e.message, e.answers, e.created_at, e.address, e.source_page, e.price_pence, e.price_sent_at, e.updated_at,
        (select count(*) from enquiry_files f where f.enquiry_id = e.id)::int as files
   from enquiries e
  where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
@@ -171,23 +171,28 @@ type AdminListEnquiriesParams struct {
 	Compact *string
 	Digits  *string
 	Off     int32
-	Lim     int32
+	Lim     *int32
 }
 
 type AdminListEnquiriesRow struct {
-	ID        string
-	Number    *int64
-	Kind      string
-	Status    string
-	Name      string
-	Email     string
-	Phone     string
-	Postcode  string
-	Borough   string
-	Message   string
-	Answers   json.RawMessage
-	CreatedAt time.Time
-	Files     int32
+	ID          string
+	Number      *int64
+	Kind        string
+	Status      string
+	Name        string
+	Email       string
+	Phone       string
+	Postcode    string
+	Borough     string
+	Message     string
+	Answers     json.RawMessage
+	CreatedAt   time.Time
+	Address     string
+	SourcePage  string
+	PricePence  *int32
+	PriceSentAt *time.Time
+	UpdatedAt   time.Time
+	Files       int32
 }
 
 // ---- The admin's inbox --------------------------------------------------------
@@ -196,7 +201,8 @@ type AdminListEnquiriesRow struct {
 // search. The search is a LIKE pattern for the customer's details, the message
 // and the answers (not the questions); the same pattern with no spaces for the
 // postcode; the last digits of a phone number; and a reference number.
-// One page of the inbox, newest first.
+// One page of the inbox, newest first; with no limit, every enquiry the
+// filter matches (the CSV export).
 func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiriesParams) ([]AdminListEnquiriesRow, error) {
 	rows, err := q.db.Query(ctx, adminListEnquiries,
 		arg.Status,
@@ -228,6 +234,11 @@ func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiries
 			&i.Message,
 			&i.Answers,
 			&i.CreatedAt,
+			&i.Address,
+			&i.SourcePage,
+			&i.PricePence,
+			&i.PriceSentAt,
+			&i.UpdatedAt,
 			&i.Files,
 		); err != nil {
 			return nil, err

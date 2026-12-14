@@ -97,3 +97,14 @@ func TestParsePounds(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeCell(t *testing.T) {
+	for in, want := range map[string]string{
+		"=HYPERLINK(\"http://x\")": "'=HYPERLINK(\"http://x\")", "+44 7700 900123": "'+44 7700 900123", "-2+3": "'-2+3",
+		"@SUM(A1)": "'@SUM(A1)", "\tx": "'\tx", "\rx": "'\rx", "Jane": "Jane", "": "", "07700 900123": "07700 900123", "12.50": "12.50",
+	} {
+		if got := safeCell(in); got != want {
+			t.Errorf("safeCell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

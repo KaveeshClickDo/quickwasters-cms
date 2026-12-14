@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"quickwasters-cms/repository"
 	"quickwasters-cms/services"
@@ -438,4 +440,77 @@ func TestEnquiryFilesAndDelete(t *testing.T) {
 		t.Errorf("deleting twice: %d", w.Code)
 	}
 	expect(t, "confirm gone", e.do("GET", page+"/delete", nil), 200, "This record no longer exists")
+}
+
+func TestEnquiryExport(t *testing.T) {
+	e := setup(t)
+	quote, contact, spam := e.threeEnquiries()
+	formula := e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "=HYPERLINK(\"http://evil.example\",\"Click\")",
+		Email: "x@example.com", Phone: "+44 7700 900123", Message: "-1+1", SourcePage: "/contact-us/"})
+	expect(t, "price", e.do("POST", "/admin/enquiries/"+strconv.FormatInt(quote, 10)+"/price", url.Values{"price": {"1,200.5"}, "message": {"Hi"}}), 204)
+
+	// The inbox links to the export of what it shows.
+	expect(t, "link", e.get("/admin/enquiries?kind=contact&q=example"), 200, `href="/admin/enquiries/export?kind=contact&amp;q=example" download`, "Export CSV")
+	if strings.Contains(e.get("/admin/enquiries?q=nobody-at-all").Body.String(), "Export CSV") {
+		t.Error("an export link for nothing")
+	}
+
+	read := func(query string) [][]string {
+		t.Helper()
+		w := e.get("/admin/enquiries/export" + query)
+		if w.Code != 200 || w.Header().Get("Content-Type") != "text/csv; charset=utf-8" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment; filename=enquiries-") ||
+			w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("export%s: %d %v", query, w.Code, w.Header())
+		}
+		body := w.Body.String()
+		if !strings.HasPrefix(body, "\ufeffReference,Received,Form,Status,") || !strings.Contains(body, "\r\n") {
+			t.Fatalf("export%s: no byte-order mark, header or CRLF: %.200q", query, body)
+		}
+		rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\ufeff"))).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+
+	// Every enquiry but spam, newest first, on every page; the columns as named.
+	rows := read("")
+	if len(rows) != 4 || len(rows[0]) != 17 || rows[0][13] != "Price (£)" {
+		t.Fatalf("export: %d rows, header %v", len(rows), rows[0])
+	}
+	byRef := map[string][]string{}
+	for _, r := range rows[1:] {
+		byRef[r[0]] = r
+	}
+	q := byRef[strconv.FormatInt(quote, 10)]
+	if q == nil || q[2] != "Quote request" || q[3] != "Price emailed" || q[4] != "Jane Smith" || q[6] != "'+44 7554 002511" || q[7] != "N12 9PY" ||
+		q[9] != "1 High Road\nLondon N12 9PY" || q[10] != "Ring the bell twice" ||
+		q[11] != "Where is your waste located?: Front garden\nParking facility: Driveway" || q[12] != "1" || q[13] != "1200.50" ||
+		q[14] == "" || q[15] != "/quote-price/" {
+		t.Errorf("quote row: %q", q)
+	}
+	if _, err := time.ParseInLocation("2006-01-02 15:04", q[1], views.London); err != nil {
+		t.Errorf("received: %q", q[1])
+	}
+	// What a customer typed can't run as a formula.
+	if f := byRef[strconv.FormatInt(formula, 10)]; f == nil || f[4] != "'=HYPERLINK(\"http://evil.example\",\"Click\")" || f[6] != "'+44 7700 900123" || f[10] != "'-1+1" {
+		t.Errorf("formula row: %q", f)
+	}
+	if byRef[strconv.FormatInt(spam, 10)] != nil || byRef[strconv.FormatInt(contact, 10)] == nil {
+		t.Error("the export should leave spam out, as the inbox does")
+	}
+
+	// The filter and search, as in the inbox; never just one page.
+	if rows := read("?status=spam"); len(rows) != 2 || rows[1][0] != strconv.FormatInt(spam, 10) {
+		t.Errorf("spam export: %q", rows)
+	}
+	if rows := read("?kind=quote&q=jane"); len(rows) != 2 || rows[1][4] != "Jane Smith" {
+		t.Errorf("filtered export: %q", rows)
+	}
+	for i := range repository.InboxPageSize + 5 {
+		e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: fmt.Sprintf("Customer %d", i), Email: "c@example.com", SourcePage: "/contact-us/"})
+	}
+	if rows := read("?page=2"); len(rows) != 1+3+repository.InboxPageSize+5 {
+		t.Errorf("export of every page: %d rows", len(rows))
+	}
 }

@@ -649,6 +649,9 @@ code {
   font-size: 13px;
   white-space: nowrap;
 }
+.toolbar-count .btn {
+  margin-left: 10px;
+}
 .search-box {
   width: min(380px, 100%);
   height: var(--control-h);

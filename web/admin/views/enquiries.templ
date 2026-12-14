@@ -12,13 +12,24 @@ import (
 templ EnquiriesPage(d EnquiriesData) {
 	<div class="page">
 		@PageHeader("Office", "Enquiries", "What the website's forms send, newest first. Spam stays hidden unless you choose it.", nil)
-		@Toolbar(d.Count) {
+		<div class="toolbar">
 			@FilterForm("/admin/enquiries") {
 				@SearchBox("q", d.Query, "Search enquiries")
 				@StatusFilter("status", d.Status, "All but spam", EnquiryStatuses)
 				@StatusFilter("kind", d.Kind, "All forms", EnquiryKinds)
 			}
-		}
+			// Swapped in with the results after each search or filter, so the
+			// link always exports what the list shows.
+			<span class="toolbar-count" id="result-count">
+				{ d.Count }
+				if d.Total > 0 {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.ExportURL()) } download>
+						@Icon("download", 15)
+						Export CSV
+					</a>
+				}
+			</span>
+		</div>
 		@Results(d.Path, "data-card") {
 			if len(d.Rows) == 0 {
 				if d.Filtered() || d.Page > 1 {

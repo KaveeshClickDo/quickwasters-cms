@@ -97,6 +97,11 @@ type EnquiriesData struct {
 // Filtered reports whether a filter or a search is set.
 func (d EnquiriesData) Filtered() bool { return d.Status != "" || d.Kind != "" || d.Query != "" }
 
+// ExportURL is the CSV file of every enquiry this filter matches.
+func (d EnquiriesData) ExportURL() string {
+	return strings.Replace(InboxURL(d.Status, d.Kind, d.Query, 1), "/admin/enquiries", "/admin/enquiries/export", 1)
+}
+
 // PageURL is this filter's page n.
 func (d EnquiriesData) PageURL(n int) string { return InboxURL(d.Status, d.Kind, d.Query, n) }
 
