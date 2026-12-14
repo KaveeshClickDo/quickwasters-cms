@@ -265,6 +265,39 @@ func (p *Postgres) AdminSetEnquiryStatus(ctx context.Context, number int64, stat
 	return changed, err
 }
 
+// AdminRecordPrice keeps the price the office emailed for an enquiry and
+// when, and notes it, by the staff member userID, in one transaction: note,
+// then " Status changed from New to Price emailed." when it moves. A price
+// moves a new enquiry (or one marked as spam) to Price emailed; a booked or
+// done one keeps its status, as the price is a change to agreed work. It
+// returns the status the enquiry is left in.
+func (p *Postgres) AdminRecordPrice(ctx context.Context, number int64, pence int32, userID, note string) (string, error) {
+	if number <= 0 {
+		return "", ErrNotFound
+	}
+	if pence <= 0 {
+		return "", fmt.Errorf("repository: a price of %d pence", pence)
+	}
+	var status string
+	err := p.inTx(ctx, func(q *sqlc.Queries) error {
+		cur, err := q.AdminLockEnquiry(ctx, &number)
+		if err != nil {
+			return dbErr(err)
+		}
+		status = cur.Status
+		switch cur.Status {
+		case StatusNew, StatusSpam:
+			status = StatusPriceSent
+			note += " Status changed from " + StatusLabel(cur.Status) + " to " + StatusLabel(status) + "."
+		}
+		if err := rows(q.AdminRecordPrice(ctx, sqlc.AdminRecordPriceParams{ID: cur.ID, PricePence: &pence, Status: status})); err != nil {
+			return err
+		}
+		return q.AdminAddEnquiryNote(ctx, sqlc.AdminAddEnquiryNoteParams{EnquiryID: cur.ID, UserID: staffID(userID), Body: note})
+	})
+	return status, err
+}
+
 // AdminAddEnquiryNote adds a note by the staff member userID to an enquiry.
 func (p *Postgres) AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error {
 	if number <= 0 {

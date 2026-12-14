@@ -25,6 +25,15 @@ var EnquiryStatuses = []StatusOption{
 // MaxNoteLength is the longest note, in characters.
 const MaxNoteLength = 2000
 
+// MaxPriceMessageLength is the longest message sent with a price.
+const MaxPriceMessageLength = 5000
+
+// CanPrice reports whether the office can email a price for an enquiry: it
+// has an email address and isn't a data request.
+func CanPrice(e *repository.AdminEnquiry) bool {
+	return e.Kind != repository.KindDataRequest && e.Email != ""
+}
+
 // swapOOB marks an element for HTMX to swap in by its id, beside the main
 // answer.
 func swapOOB(oob bool) templ.Attributes {

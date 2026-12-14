@@ -89,3 +89,10 @@ select n.id, n.body, n.created_at, coalesce(nullif(u.name, ''), u.email, '')::te
 -- name: AdminAddEnquiryNote :exec
 insert into enquiry_notes (enquiry_id, user_id, body)
 values (sqlc.arg('enquiry_id'), sqlc.narg('user_id'), sqlc.arg('body'));
+
+-- name: AdminRecordPrice :execrows
+-- The price the office emailed ("Email price"), when, and the status it
+-- leaves the enquiry in.
+update enquiries set price_pence = sqlc.arg('price_pence'), price_sent_at = now(),
+       status = sqlc.arg('status'), updated_at = now()
+ where id = sqlc.arg('id');

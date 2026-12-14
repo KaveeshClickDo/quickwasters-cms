@@ -26,6 +26,7 @@ var AllQueries = map[string]string{
 	"AdminListEnquiryNotes":          adminListEnquiryNotes,
 	"AdminLockEnquiry":               adminLockEnquiry,
 	"AdminPromoteUser":               adminPromoteUser,
+	"AdminRecordPrice":               adminRecordPrice,
 	"AdminSetBlogImage":              adminSetBlogImage,
 	"AdminSetEnquiryStatus":          adminSetEnquiryStatus,
 	"AdminUpdateBlog":                adminUpdateBlog,

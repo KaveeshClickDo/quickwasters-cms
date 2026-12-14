@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
 )
 
 // ---- The inbox -----------------------------------------------------------------
@@ -202,6 +203,12 @@ templ EnquiryNotes(e *repository.AdminEnquiry, f Form) {
 }
 
 templ enquiryActions(e *repository.AdminEnquiry) {
+	if CanPrice(e) {
+		<button type="button" class="btn btn-primary" hx-get={ EnquiryURL(e.Number) + "/price" } hx-target="#modal">
+			@Icon("send", 16)
+			Email price
+		</button>
+	}
 	if e.Phone != "" && TelURL(e.Phone) != "" {
 		<a class="btn btn-secondary" href={ TelURL(e.Phone) }>
 			@Icon("phone", 16)
@@ -272,6 +279,9 @@ templ enquiryDetails(e *repository.AdminEnquiry) {
 					}
 				</dd>
 			</div>
+			if e.PricePence != nil && e.PriceSentAt != nil {
+				@detailValue("Price emailed", services.Pounds(int64(*e.PricePence))+" on "+DateTime(*e.PriceSentAt))
+			}
 			@detailValue("Photos and videos", ternary(len(e.Files) == 0, "None", itoa(len(e.Files))))
 			if e.SpamReason != "" {
 				@detailValue("Why it's spam", e.SpamReason)
@@ -308,4 +318,35 @@ templ EnquiryNoteList(e *repository.AdminEnquiry, oob bool) {
 			</ol>
 		}
 	</div>
+}
+
+// EnquiryPriceModal is the "Email price" pop-up: a ready reply that the office
+// finishes with the price.
+templ EnquiryPriceModal(e *repository.AdminEnquiry, f Form) {
+	@Modal("Email a price", "To "+ternary(e.Name == "", e.Email, e.Name+" at "+e.Email)+". Replies come to the office.", true) {
+		@EnquiryPriceForm(e, f)
+	}
+}
+
+templ EnquiryPriceForm(e *repository.AdminEnquiry, f Form) {
+	<form class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
+		@FormError(f.Error)
+		@Field("Price", "In pounds, such as 120 or 120.50. The email shows it under the message.", f.Err("price")) {
+			<span class="money-field">
+				<span aria-hidden="true">£</span>
+				<input name="price" value={ f.Value("price") } inputmode="decimal" autocomplete="off" required/>
+			</span>
+		}
+		@FieldSpan("full", "Message", "The email starts \"Dear "+ternary(e.Name == "", "customer", e.Name)+",\" and ends with the price and the reference. Leave a blank line between paragraphs.", f.Err("message")) {
+			<textarea name="message" rows="7" maxlength={ itoa(MaxPriceMessageLength) } required>{ f.Value("message") }</textarea>
+		}
+		<div class="form-actions full">
+			<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+			<button type="submit" class="btn btn-primary">
+				@Icon("send", 16)
+				<span class="when-idle">Send price</span>
+				<span class="when-busy">Sending…</span>
+			</button>
+		</div>
+	</form>
 }

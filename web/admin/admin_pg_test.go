@@ -37,6 +37,20 @@ import (
 
 type purges struct{ n int }
 
+// fakePrices keeps the prices the admin emails; err fails every send.
+type fakePrices struct {
+	sent []services.PriceEmail
+	err  error
+}
+
+func (f *fakePrices) SendPrice(_ context.Context, p services.PriceEmail) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.sent = append(f.sent, p)
+	return nil
+}
+
 func (p *purges) Purge() { p.n++ }
 
 type env struct {
@@ -44,6 +58,7 @@ type env struct {
 	h       http.Handler
 	tx      pgx.Tx
 	admin   *auth.User // signed in, with a row in users
+	prices  *fakePrices
 	store   *repository.Postgres
 	purges  *purges
 	uploads string
@@ -81,8 +96,8 @@ func setup(t *testing.T) *env {
 	if err := os.Mkdir(filepath.Join(site, "house-clearance"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, uploads: dir}
-	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site,
+	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, prices: &fakePrices{}, uploads: dir}
+	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site, Prices: e.prices,
 		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
 	// A staff row, so what the admin writes can name them. The address is
 	// new each time, as other packages' tests may add an Ada at once.

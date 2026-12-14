@@ -324,6 +324,28 @@ func (q *Queries) AdminLockEnquiry(ctx context.Context, number *int64) (AdminLoc
 	return i, err
 }
 
+const adminRecordPrice = `-- name: AdminRecordPrice :execrows
+update enquiries set price_pence = $1, price_sent_at = now(),
+       status = $2, updated_at = now()
+ where id = $3
+`
+
+type AdminRecordPriceParams struct {
+	PricePence *int32
+	Status     string
+	ID         string
+}
+
+// The price the office emailed ("Email price"), when, and the status it
+// leaves the enquiry in.
+func (q *Queries) AdminRecordPrice(ctx context.Context, arg AdminRecordPriceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRecordPrice, arg.PricePence, arg.Status, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminSetEnquiryStatus = `-- name: AdminSetEnquiryStatus :execrows
 update enquiries set status = $1, updated_at = now()
  where id = $2

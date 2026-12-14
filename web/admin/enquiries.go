@@ -1,9 +1,11 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -12,8 +14,14 @@ import (
 
 	"quickwasters-cms/auth"
 	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
 	"quickwasters-cms/web/admin/views"
 )
+
+// PriceSender emails a customer a price (services.Enquiries).
+type PriceSender interface {
+	SendPrice(ctx context.Context, p services.PriceEmail) error
+}
 
 // The enquiry inbox: what the website's forms send, for the office.
 
@@ -22,6 +30,8 @@ func (a *Admin) enquiryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/enquiries/{number}", a.enquiryPage)
 	mux.HandleFunc("POST /admin/enquiries/{number}/status", a.setEnquiryStatus)
 	mux.HandleFunc("POST /admin/enquiries/{number}/notes", a.addEnquiryNote)
+	mux.HandleFunc("GET /admin/enquiries/{number}/price", a.priceForm)
+	mux.HandleFunc("POST /admin/enquiries/{number}/price", a.sendPrice)
 }
 
 // knownOption keeps value only when it's one of the options, so an odd
@@ -183,4 +193,119 @@ func (a *Admin) addEnquiryNote(w http.ResponseWriter, r *http.Request) {
 	}
 	toast(w, "success", "Note added.")
 	a.render(w, r, http.StatusOK, views.EnquiryNotes(e, views.Form{}))
+}
+
+// maxPricePence is the largest price the office can send: £100,000.
+const maxPricePence = 100_000_00
+
+// poundsRE is a price in pounds: 120, 120.5, 120.50, 1200 or 1,200.
+var poundsRE = regexp.MustCompile(`^(\d{1,7}|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$`)
+
+// parsePounds reads a price in pounds ("£120", "1,200", "120.50") as pence.
+func parsePounds(s string) (int64, bool) {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "£"))
+	m := poundsRE.FindStringSubmatch(s)
+	if m == nil {
+		return 0, false
+	}
+	pounds, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	pence := int64(0)
+	if m[2] != "" {
+		pence, _ = strconv.ParseInt((m[2] + "0")[:2], 10, 64)
+	}
+	total := pounds*100 + pence
+	return total, total > 0
+}
+
+func priceFormFor(e *repository.AdminEnquiry) views.Form {
+	return views.Form{Action: views.EnquiryURL(e.Number) + "/price", Method: "post"}
+}
+
+// priceEnquiry is the enquiry an "Email price" request is for, when a price
+// can be emailed for it. Otherwise it has already answered and returns nil.
+func (a *Admin) priceEnquiry(w http.ResponseWriter, r *http.Request) *repository.AdminEnquiry {
+	e, err := a.enquiry(r)
+	if err != nil {
+		a.serviceError(w, "open this enquiry", err)
+		return nil
+	}
+	if !views.CanPrice(e) {
+		toast(w, "error", "A price can't be emailed for this enquiry: it's a data request, or it has no email address.")
+		w.WriteHeader(http.StatusConflict)
+		return nil
+	}
+	return e
+}
+
+// priceForm opens the "Email price" pop-up, with the reply the office starts from.
+func (a *Admin) priceForm(w http.ResponseWriter, r *http.Request) {
+	e := a.priceEnquiry(w, r)
+	if e == nil {
+		return
+	}
+	f := priceFormFor(e)
+	f.Values = url.Values{"message": {services.DefaultPriceMessage}}
+	a.render(w, r, http.StatusOK, views.EnquiryPriceModal(e, f))
+}
+
+// sendPrice emails the price, then keeps it and notes it. When the email
+// can't be sent, nothing changes and the pop-up says so.
+func (a *Admin) sendPrice(w http.ResponseWriter, r *http.Request) {
+	if !readSmallForm(w, r) {
+		return
+	}
+	e := a.priceEnquiry(w, r)
+	if e == nil {
+		return
+	}
+	trimAll(r.PostForm)
+	f := priceFormFor(e)
+	f.Values, f.Errors = r.PostForm, views.FieldErrors{}
+	pence, ok := parsePounds(f.Value("price"))
+	switch {
+	case !ok:
+		f.Errors["price"] = "Write the price in pounds, such as 120 or 120.50."
+	case pence > maxPricePence:
+		f.Errors["price"] = "That's more than £100,000. Check the price."
+	}
+	message := strings.ReplaceAll(f.Value("message"), "\r\n", "\n")
+	switch {
+	case message == "":
+		f.Errors["message"] = "Write the message."
+	case utf8.RuneCountInString(message) > views.MaxPriceMessageLength:
+		f.Errors["message"] = "Keep the message to " + strconv.Itoa(views.MaxPriceMessageLength) + " characters."
+	}
+	if f.Errors.Any() {
+		f.Error = "Please fix the highlighted fields."
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryPriceForm(e, f))
+		return
+	}
+	if a.Prices == nil {
+		f.Error = "Emails aren't set up on this server, so the price wasn't sent."
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryPriceForm(e, f))
+		return
+	}
+	if err := a.Prices.SendPrice(r.Context(), services.PriceEmail{Number: e.Number, Name: e.Name, Email: e.Email, Pence: pence, Message: message}); err != nil {
+		if a.Log != nil {
+			a.Log.Error("admin: price email", "enquiry", e.Number, "err", err)
+		}
+		f.Error = "The email couldn't be sent, so nothing has changed. Please try again."
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryPriceForm(e, f))
+		return
+	}
+	price := services.Pounds(pence)
+	if _, err := a.Store.AdminRecordPrice(r.Context(), e.Number, int32(pence), staffID(r), "Emailed a price of "+price+" to "+e.Email+"."); err != nil {
+		// The customer has the email: close the pop-up, so it isn't sent twice.
+		if a.Log != nil {
+			a.Log.Error("admin: price emailed but not kept", "enquiry", e.Number, "err", err)
+		}
+		a.flash(w, "error", "The price of "+price+" was emailed, but it couldn't be kept here. Add a note with the price.")
+		a.redirect(w, r, views.EnquiryURL(e.Number))
+		return
+	}
+	a.flash(w, "success", "Price of "+price+" emailed to "+e.Email+".")
+	a.redirect(w, r, views.EnquiryURL(e.Number))
 }

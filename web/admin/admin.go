@@ -38,6 +38,7 @@ type Admin struct {
 	Uploader *services.ImageUploader // nil: uploads unavailable
 	Files    storage.Store           // deletes replaced and removed images; may be nil
 	Cache    Purger
+	Prices   PriceSender // emails prices from the enquiry inbox; nil: not set up
 	Log      *slog.Logger
 	Secure   bool
 	// SiteDir is the website's site/ folder; a post can't take the address

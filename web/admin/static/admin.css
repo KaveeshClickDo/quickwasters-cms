@@ -1743,3 +1743,19 @@ form.htmx-request .when-idle {
   .enquiry-status { grid-area: status; }
   .enquiry-summary { min-width: 0; max-width: none; }
 }
+.money-field {
+  position: relative;
+  display: block;
+}
+.money-field > span {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--text-3);
+  font-weight: 600;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.field .money-field input {
+  padding-left: 26px;
+}

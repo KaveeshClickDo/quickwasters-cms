@@ -79,3 +79,19 @@ func TestRichTextEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePounds(t *testing.T) {
+	for in, want := range map[string]int64{
+		"120": 12000, "£120": 12000, " £ 120.5 ": 12050, "120.50": 12050, "120.05": 12005, "1,200": 120000,
+		"1,200.99": 120099, "0.01": 1, "9999999": 999999900,
+	} {
+		if got, ok := parsePounds(in); !ok || got != want {
+			t.Errorf("parsePounds(%q) = %d, %v; want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "0", "0.00", "-5", "abc", "12.345", "1,20", "12,0000", "£", "1e3", "120.", ".5", "10000000"} {
+		if got, ok := parsePounds(in); ok {
+			t.Errorf("parsePounds(%q) = %d, want refused", in, got)
+		}
+	}
+}

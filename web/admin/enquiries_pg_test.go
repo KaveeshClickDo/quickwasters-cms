@@ -4,6 +4,9 @@ package admin
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +15,8 @@ import (
 	"testing"
 
 	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
+	"quickwasters-cms/web/admin/views"
 )
 
 // enquiry keeps an enquiry as a website form does and returns its number.
@@ -215,4 +220,91 @@ func TestEnquiryStatusAndNotes(t *testing.T) {
 	// Notes stay when their writer's account goes.
 	e.exec("delete from users where id = $1", e.admin.ID)
 	expect(t, "former staff", e.get(page), 200, "Former staff", "Called back")
+}
+
+// flashOf is the toast a response leaves for the next page.
+func flashOf(t *testing.T, w *httptest.ResponseRecorder) views.Flash {
+	t.Helper()
+	for _, c := range w.Result().Cookies() {
+		if c.Name == flashCookie && c.Value != "" {
+			data, err := base64.RawURLEncoding.DecodeString(c.Value)
+			var f views.Flash
+			if err != nil || json.Unmarshal(data, &f) != nil {
+				t.Fatalf("flash cookie %q", c.Value)
+			}
+			return f
+		}
+	}
+	return views.Flash{}
+}
+
+func TestEmailPrice(t *testing.T) {
+	e := setup(t)
+	quote, _, _ := e.threeEnquiries()
+	page := "/admin/enquiries/" + strconv.FormatInt(quote, 10)
+	expect(t, "button", e.get(page), 200, `hx-get="`+page+`/price"`, "Email price")
+
+	// The pop-up starts from the ready reply.
+	expect(t, "pop-up", e.do("GET", page+"/price", nil), 200, "Email a price", "To Jane Smith at jane@example.com. Replies come to the office.",
+		"Thank you for asking us for a quote.", `name="price"`, `hx-post="`+page+`/price"`)
+
+	// Checked before anything is sent.
+	for price, msg := range map[string]string{"": "Write the price in pounds", "abc": "Write the price in pounds", "0": "Write the price in pounds", "100000.01": "more than £100,000"} {
+		expect(t, "price "+price, e.do("POST", page+"/price", url.Values{"price": {price}, "message": {"Hi"}}), 422, msg, "Please fix the highlighted fields.")
+	}
+	expect(t, "no message", e.do("POST", page+"/price", url.Values{"price": {"120"}, "message": {"  "}}), 422, "Write the message.")
+	if len(e.prices.sent) != 0 {
+		t.Fatal("a price was sent before its checks passed")
+	}
+
+	// A failed send changes nothing, and the pop-up keeps what was typed.
+	e.prices.err = errors.New("the email service is down")
+	expect(t, "failed send", e.do("POST", page+"/price", url.Values{"price": {"120.50"}, "message": {"Hello"}}), 422,
+		"The email couldn&#39;t be sent, so nothing has changed.", `value="120.50"`, ">Hello</textarea>")
+	e.prices.err = nil
+	body := e.get(page).Body.String()
+	if strings.Contains(body, "<dt>Price emailed</dt>") || strings.Contains(body, "Emailed a price") || !strings.Contains(body, `class="badge badge-warning">New<`) {
+		t.Error("a failed send left a trace")
+	}
+
+	// Sent: then kept, noted and moved to Price emailed, and the page opens again with a toast.
+	w := e.do("POST", page+"/price", url.Values{"price": {"£1,200.5"}, "message": {"Thanks.\r\n\r\nSee below."}})
+	expect(t, "sent", w, 204)
+	if w.Header().Get("HX-Redirect") != page {
+		t.Errorf("after sending: HX-Redirect %q", w.Header().Get("HX-Redirect"))
+	}
+	if f := flashOf(t, w); f.Kind != "success" || f.Message != "Price of £1,200.50 emailed to jane@example.com." {
+		t.Errorf("toast %+v", f)
+	}
+	want := services.PriceEmail{Number: quote, Name: "Jane Smith", Email: "jane@example.com", Pence: 120050, Message: "Thanks.\n\nSee below."}
+	if len(e.prices.sent) != 1 || e.prices.sent[0] != want {
+		t.Fatalf("sent %+v, want %+v", e.prices.sent, want)
+	}
+	expect(t, "kept", e.get(page), 200, "<dt>Price emailed</dt>", "£1,200.50 on ", `class="badge badge-info">Price emailed<`,
+		"Emailed a price of £1,200.50 to jane@example.com. Status changed from New to Price emailed.")
+	expect(t, "the inbox follows", e.get("/admin/enquiries?status=price_sent"), 200, "Jane Smith")
+
+	// A booked job keeps its status when a revised price goes.
+	expect(t, "booked", e.do("POST", page+"/status", url.Values{"status": {"booked"}}), 200)
+	expect(t, "revised", e.do("POST", page+"/price", url.Values{"price": {"99"}, "message": {"Revised."}}), 204)
+	body = e.get(page).Body.String()
+	if !strings.Contains(body, "Emailed a price of £99 to jane@example.com.<") || strings.Contains(body, "Status changed from Booked") ||
+		!strings.Contains(body, `class="badge badge-success">Booked<`) || !strings.Contains(body, "£99 on ") {
+		t.Error("a revised price on a booked job")
+	}
+
+	// Data requests take no price, and unknown enquiries none either.
+	dr := e.enquiry(repository.EnquiryInput{Kind: repository.KindDataRequest, Name: "Sam", Email: "sam@example.com", Message: "Delete my data", SourcePage: "/privacy-policy/"})
+	drPage := "/admin/enquiries/" + strconv.FormatInt(dr, 10)
+	if strings.Contains(e.get(drPage).Body.String(), "Email price") {
+		t.Error("a data request offers Email price")
+	}
+	expect(t, "data request pop-up", e.do("GET", drPage+"/price", nil), 409, "A price can't be emailed")
+	expect(t, "data request send", e.do("POST", drPage+"/price", url.Values{"price": {"10"}, "message": {"x"}}), 409)
+	if w := e.do("GET", "/admin/enquiries/999999999/price", nil); w.Code != 404 {
+		t.Errorf("price for an unknown enquiry: %d", w.Code)
+	}
+	if len(e.prices.sent) != 2 {
+		t.Errorf("%d prices sent, want 2", len(e.prices.sent))
+	}
 }
