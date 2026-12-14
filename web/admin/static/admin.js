@@ -121,6 +121,37 @@
     row.remove();
   });
 
+  // ---- Password fields ------------------------------------------------------
+  // The eye button shows and hides what was typed. It stays hidden until this
+  // script runs, and a form always sends its passwords as password fields, so
+  // password managers still save them.
+  function showPasswordToggles() {
+    document.querySelectorAll("[data-password-toggle][hidden]").forEach(function (button) {
+      button.hidden = false;
+    });
+  }
+  showPasswordToggles();
+  document.addEventListener("htmx:afterSwap", showPasswordToggles);
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-password-toggle]");
+    if (!button) return;
+    var input = document.getElementById(button.getAttribute("aria-controls"));
+    if (!input) return;
+    var show = input.type === "password";
+    input.type = show ? "text" : "password";
+    button.setAttribute("aria-pressed", String(show));
+    button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    input.focus();
+  });
+  document.addEventListener("submit", function (event) {
+    event.target.querySelectorAll("[data-password-toggle]").forEach(function (button) {
+      var input = document.getElementById(button.getAttribute("aria-controls"));
+      if (input) input.type = "password";
+      button.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-label", "Show password");
+    });
+  }, true);
+
   // ---- Colour scheme ------------------------------------------------------
   document.addEventListener("click", function (event) {
     if (!event.target.closest("[data-theme-toggle]")) return;

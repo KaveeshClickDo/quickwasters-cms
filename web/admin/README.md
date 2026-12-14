@@ -36,4 +36,6 @@ database at every start (see the main README).
 - **Repeatable rows** are named `name[i][field]`. The browser copies the form's `<template data-row-template>` (`static/admin-editor.js`), and the server draws rows with errors again.
 - **Templates**: edit `views/*.templ`, then run `go tool templ generate -path web/admin/views` and commit the generated `*_templ.go` files.
 - **Icons**: Lucide paths in `views/icons_gen.go`. To add one, add its name to `gen-icons.mjs` and run it against `lucide-react/dist/esm/icons`.
+- **Colours**: the variables at the top of `static/admin.css`, in light and dark sets, take the website's palette (its greens, dark text and lines, and its footer's dark green for the sidebar). Change a colour there, not in a rule.
+- **Password fields** use `PasswordField` (`views/ui.templ`): an eye button, shown by `static/admin.js`, shows and hides what was typed, and a form always sends its passwords as password fields.
 - **Tests**: `admin_test.go` (the guard, slugs) runs everywhere. `admin_pg_test.go` runs every admin action against a real PostgreSQL in a transaction that is rolled back (`-tags=pg`, see the main README).
