@@ -28,11 +28,18 @@ type fakeDB struct{ err error }
 
 func (f fakeDB) Ping(context.Context) error { return f.err }
 
-// fakeAdmin serves the dashboard counts; the admin package tests the rest.
+// fakeAdmin serves the dashboard and the sidebar's count; the admin package
+// tests the rest.
 type fakeAdmin struct{ admin.Store }
 
 func (fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
-	return repository.AdminCounts{Blogs: 2, BlogCategories: 1, Users: 2}, nil
+	return repository.AdminCounts{Blogs: 2, BlogCategories: 1, Users: 2, NewEnquiries: 1}, nil
+}
+
+func (fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
+
+func (fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
+	return repository.AdminEnquiryPage{}, nil
 }
 
 var day = time.Date(2026, 5, 6, 14, 3, 42, 0, time.UTC)

@@ -64,20 +64,27 @@ const adminCounts = `-- name: AdminCounts :one
 
 select (select count(*) from blog_posts)::bigint as blogs,
        (select count(*) from blog_categories)::bigint as blog_categories,
-       (select count(*) from users)::bigint as users
+       (select count(*) from users)::bigint as users,
+       (select count(*) from enquiries where status = 'new')::bigint as new_enquiries
 `
 
 type AdminCountsRow struct {
 	Blogs          int64
 	BlogCategories int64
 	Users          int64
+	NewEnquiries   int64
 }
 
 // Admin. Every update sets updated_at; inserts get it from the column default.
 func (q *Queries) AdminCounts(ctx context.Context) (AdminCountsRow, error) {
 	row := q.db.QueryRow(ctx, adminCounts)
 	var i AdminCountsRow
-	err := row.Scan(&i.Blogs, &i.BlogCategories, &i.Users)
+	err := row.Scan(
+		&i.Blogs,
+		&i.BlogCategories,
+		&i.Users,
+		&i.NewEnquiries,
+	)
 	return i, err
 }
 

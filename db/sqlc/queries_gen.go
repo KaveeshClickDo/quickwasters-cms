@@ -10,6 +10,7 @@ var AllQueries = map[string]string{
 	"AdminBlogCategoryUses":          adminBlogCategoryUses,
 	"AdminBlogSlugTaken":             adminBlogSlugTaken,
 	"AdminCountEnquiries":            adminCountEnquiries,
+	"AdminCountNewEnquiries":         adminCountNewEnquiries,
 	"AdminCounts":                    adminCounts,
 	"AdminCreateBlog":                adminCreateBlog,
 	"AdminCreateBlogCategory":        adminCreateBlogCategory,

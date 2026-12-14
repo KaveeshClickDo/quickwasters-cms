@@ -94,6 +94,18 @@ func (q *Queries) AdminCountEnquiries(ctx context.Context, arg AdminCountEnquiri
 	return column_1, err
 }
 
+const adminCountNewEnquiries = `-- name: AdminCountNewEnquiries :one
+select count(*)::int from enquiries where status = 'new'
+`
+
+// The enquiries waiting for the office, for the sidebar on every admin page.
+func (q *Queries) AdminCountNewEnquiries(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, adminCountNewEnquiries)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const adminDeleteEnquiry = `-- name: AdminDeleteEnquiry :execrows
 delete from enquiries where id = $1
 `

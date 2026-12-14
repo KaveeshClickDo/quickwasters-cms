@@ -9,6 +9,7 @@ import (
 // Store is the admin's database (repository.Postgres).
 type Store interface {
 	AdminCounts(ctx context.Context) (repository.AdminCounts, error)
+	AdminCountNewEnquiries(ctx context.Context) (int, error)
 
 	AdminBlogCategories(ctx context.Context) ([]repository.AdminCategory, error)
 	AdminBlogCategory(ctx context.Context, id string) (repository.AdminCategory, error)

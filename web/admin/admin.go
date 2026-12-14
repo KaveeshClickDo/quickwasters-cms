@@ -136,13 +136,27 @@ func (a *Admin) render(w http.ResponseWriter, r *http.Request, status int, c tem
 
 // page renders content inside the admin shell.
 func (a *Admin) page(w http.ResponseWriter, r *http.Request, title string, content templ.Component) {
-	shell := views.Shell{Title: title, Path: r.URL.Path, AssetVersion: a.assetVersion, User: auth.FromContext(r.Context()), Flash: a.takeFlash(w, r)}
+	shell := views.Shell{Title: title, Path: r.URL.Path, AssetVersion: a.assetVersion, User: auth.FromContext(r.Context()), Flash: a.takeFlash(w, r), Counts: a.navCounts(r)}
 	collapsed := false
 	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
 		collapsed = true
 	}
 	ctx := templ.WithChildren(r.Context(), content)
 	a.render(w, r.WithContext(ctx), http.StatusOK, views.Page(shell, collapsed))
+}
+
+// navCounts are the numbers the sidebar shows beside its links: the new
+// enquiries. A failed count leaves the number out; the page still opens.
+func (a *Admin) navCounts(r *http.Request) map[string]int {
+	if a.Store == nil {
+		return nil
+	}
+	n, err := a.Store.AdminCountNewEnquiries(r.Context())
+	if err != nil {
+		a.log(slog.LevelWarn, "admin: new enquiries count", "err", err)
+		return nil
+	}
+	return map[string]int{views.CountNewEnquiries: n}
 }
 
 const (

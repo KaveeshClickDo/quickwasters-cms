@@ -42,7 +42,12 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.page(w, r, "Dashboard", views.Dashboard(views.DashboardData{Counts: counts}))
+	latest, err := a.Store.AdminEnquiries(r.Context(), repository.EnquiryFilter{Limit: 5})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.page(w, r, "Dashboard", views.Dashboard(views.DashboardData{Counts: counts, Latest: latest.Rows}))
 }
 
 // fail shows a full-page error for a failed read.

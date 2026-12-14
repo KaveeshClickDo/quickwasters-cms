@@ -103,3 +103,7 @@ update enquiries set price_pence = sqlc.arg('price_pence'), price_sent_at = now(
 -- Its files' rows, notes, emails and chats go with it. The files themselves
 -- aren't in the database: the caller deletes them first.
 delete from enquiries where id = $1;
+
+-- name: AdminCountNewEnquiries :one
+-- The enquiries waiting for the office, for the sidebar on every admin page.
+select count(*)::int from enquiries where status = 'new';

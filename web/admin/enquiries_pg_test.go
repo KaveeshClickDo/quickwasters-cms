@@ -514,3 +514,26 @@ func TestEnquiryExport(t *testing.T) {
 		t.Errorf("export of every page: %d rows", len(rows))
 	}
 }
+
+func TestNewEnquiriesShown(t *testing.T) {
+	e := setup(t)
+	if strings.Contains(e.get("/admin/blogs").Body.String(), "nav-count") {
+		t.Error("a number beside Enquiries with none waiting")
+	}
+	expect(t, "empty dashboard", e.get("/admin"), 200, "New enquiries", "Nothing waiting", "No enquiries yet")
+	quote, _, _ := e.threeEnquiries()
+
+	// Two are new (spam isn't): on the dashboard, newest first, and beside the link on every page.
+	w := e.get("/admin")
+	expect(t, "dashboard", w, 200, `<strong class="stat-value">2</strong>`, "Waiting for the office", `href="/admin/enquiries?status=new"`,
+		"Latest enquiries", "Quote request "+strconv.FormatInt(quote, 10)+" · ", `href="/admin/enquiries/`+strconv.FormatInt(quote, 10)+`"`)
+	body := w.Body.String()
+	if strings.Contains(body, "Spammer") || strings.Index(body, "Bob &lt;b&gt;") > strings.Index(body, "Jane Smith") {
+		t.Error("the dashboard's latest enquiries: spam shown, or not newest first")
+	}
+	for _, p := range []string{"/admin", "/admin/blogs", "/admin/enquiries", "/admin/enquiries/" + strconv.FormatInt(quote, 10)} {
+		expect(t, "sidebar on "+p, e.get(p), 200, `<span class="nav-count">2<span class="visually-hidden"> new</span></span>`)
+	}
+	expect(t, "booked", e.do("POST", "/admin/enquiries/"+strconv.FormatInt(quote, 10)+"/status", url.Values{"status": {"booked"}}), 200)
+	expect(t, "one left", e.get("/admin/blog-categories"), 200, `<span class="nav-count">1<span`)
+}

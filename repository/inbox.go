@@ -48,6 +48,7 @@ type EnquiryFilter struct {
 	Query  string // words to search for; "" is everything
 	Page   int    // from 1
 	All    bool   // every enquiry it matches, not one page (the CSV export)
+	Limit  int    // enquiries on a page; 0 is InboxPageSize
 }
 
 // AdminEnquiryRow is an enquiry in the inbox.
@@ -174,9 +175,12 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 		return AdminEnquiryPage{}, err
 	}
 	page, limit := max(f.Page, 1), int32(InboxPageSize)
+	if f.Limit > 0 {
+		limit = int32(f.Limit)
+	}
 	params := sqlc.AdminListEnquiriesParams{
 		Status: status, Kind: kind, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
-		Lim: &limit, Off: int32((page - 1) * InboxPageSize),
+		Lim: &limit, Off: int32(page-1) * limit,
 	}
 	if f.All {
 		params.Lim, params.Off = nil, 0
@@ -199,6 +203,12 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 		})
 	}
 	return out, nil
+}
+
+// AdminCountNewEnquiries is how many enquiries are waiting for the office.
+func (p *Postgres) AdminCountNewEnquiries(ctx context.Context) (int, error) {
+	n, err := p.q.AdminCountNewEnquiries(ctx)
+	return int(n), err
 }
 
 // AdminEnquiry is the enquiry with this number, with its files.
