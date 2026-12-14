@@ -29,12 +29,15 @@ type Config struct {
 	TemplateDir string
 	// SiteDir is the website's site/ folder, which nginx serves. A post can't
 	// take the address of one of its pages: nginx would send the page instead.
-	SiteDir  string
-	Contact  ContactConfig
-	Auth     AuthConfig
-	Storage  StorageConfig
-	Mail     MailConfig
-	Timezone *time.Location
+	SiteDir string
+	// PrivateDir keeps the photos and videos customers send with an enquiry:
+	// a folder outside the website's, which only the CMS reads.
+	PrivateDir string
+	Contact    ContactConfig
+	Auth       AuthConfig
+	Storage    StorageConfig
+	Mail       MailConfig
+	Timezone   *time.Location
 	// PageCache turns on the in-memory page cache (PAGE_CACHE=on|off). It
 	// defaults to on in production and off in dev.
 	PageCache bool
@@ -94,6 +97,7 @@ func load(get func(string) string) (*Config, error) {
 		TrustedProxies: list(str("TRUSTED_PROXIES", "127.0.0.1,::1")),
 		TemplateDir:    str("TEMPLATE_DIR", ""),
 		SiteDir:        str("SITE_DIR", ""),
+		PrivateDir:     str("PRIVATE_DIR", ""),
 		Contact: ContactConfig{
 			ToEmail:   str("CONTACT_TO_EMAIL", ""),
 			FromEmail: str("CONTACT_FROM_EMAIL", ""),
@@ -166,6 +170,7 @@ func (c *Config) validate() error {
 			{"GOOGLE_CLOUD_BUCKET", c.Storage.Bucket},
 			{"GOOGLE_APPLICATION_CREDENTIALS", c.Storage.CredentialsFile},
 			{"SITE_DIR", c.SiteDir},
+			{"PRIVATE_DIR", c.PrivateDir},
 		} {
 			if req.value == "" {
 				errs = append(errs, fmt.Errorf("%s is required in production", req.key))

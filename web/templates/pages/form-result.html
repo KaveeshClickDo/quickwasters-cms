@@ -1,15 +1,17 @@
-{{/* The answer to a form post: a ContactForm. HTMX gets only "result". */}}
+{{/* The answer to a form post: a FormResult. HTMX gets only "result". */}}
 {{define "content"}}<div class="entry-content simple-page">
-{{template "page-header" (dict "Heading" (ternary .Page.Sent "Message sent" "Message not sent"))}}<div class="container">
+{{template "page-header" (dict "Heading" (print .Page.Title (ternary .Page.Sent " sent" " not sent")))}}<div class="container">
 {{template "result" .}}
 </div>
 </div>
 {{end}}
 {{define "result"}}<div class="form-result" role="status">
-{{if .Page.Sent}}<p>Thank you. Your message has been sent.</p>
+{{if .Page.Sent}}<p>{{.Page.Thanks}}</p>
+{{with .Page.Number}}<p>Your reference is <strong>{{.}}</strong>.</p>
+{{end}}<p><a href="/">Back to the home page</a></p>
 {{else}}<p>{{.Page.Error}}</p>
 {{with .Page.Errors}}<ul>
 {{range .}}<li>{{.}}</li>
 {{end}}</ul>{{end}}
-<p><a href="/contact-us/">Back to the contact page</a></p>
+<p><a href="{{.Page.Back}}">Back to the form</a></p>
 {{end}}</div>{{end}}

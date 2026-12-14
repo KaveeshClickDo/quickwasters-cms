@@ -15,6 +15,7 @@ func prodEnv() map[string]string {
 		"DATABASE_URL": "postgres://x", "SITE_URL": "https://www.example.test/", "JWT_SECRET": strings.Repeat("s", 32),
 		"CONTACT_TO_EMAIL": "office@example.test", "CONTACT_FROM_EMAIL": "website@example.test", "RESEND_API_KEY": "re_x",
 		"GOOGLE_CLOUD_BUCKET": "bucket", "GOOGLE_APPLICATION_CREDENTIALS": "/etc/x.json", "SITE_DIR": ".",
+		"PRIVATE_DIR": "/var/lib/quickwasters/private",
 	}
 }
 
@@ -47,7 +48,7 @@ func TestNoDefaultsThatPointAnywhere(t *testing.T) {
 }
 
 func TestProductionNeedsEverySecret(t *testing.T) {
-	for _, key := range []string{"JWT_SECRET", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS", "SITE_URL", "SITE_DIR"} {
+	for _, key := range []string{"JWT_SECRET", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS", "SITE_URL", "SITE_DIR", "PRIVATE_DIR"} {
 		e := prodEnv()
 		delete(e, key)
 		if _, err := load(env(e)); err == nil || !strings.Contains(err.Error(), key) {

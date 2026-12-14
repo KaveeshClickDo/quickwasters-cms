@@ -49,7 +49,7 @@ In development:
 
 - Emails are written to the log instead of being sent. The forms' emails go to made-up addresses
   (`office@example.test`, from `website@example.test`), so a form can be sent all the way through.
-- Uploaded images go to `workspace/uploads/`.
+- Uploaded images go to `workspace/uploads/`, and the photos and videos sent with a quote to `workspace/private/`.
 - The blog templates are read from `web/templates/` on every request, so a change shows when you reload the page.
 - If `quickwasters-website` is next to this folder, its `site/` folder is `SITE_DIR`, so the admin refuses a post
   address that one of its pages has, as on the server.
@@ -68,7 +68,8 @@ The sample blog is in `db/devdata/`. Everything in it is made up. Customer data 
 ## Settings
 Every setting is an environment variable, listed with what it does in `.env.example` and checked in
 `config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
-to start without its session key, email settings, image storage and the website's `site/` folder (`SITE_DIR`).
+to start without its session key, email settings, image storage, the website's `site/` folder (`SITE_DIR`) and the
+folder for customers' photos (`PRIVATE_DIR`, outside the website's folder).
 nginx sends a page from that folder before it asks the CMS, so the admin refuses a post address a page has, or one
 the site uses itself (`/blog/`, `/admin/`). In production, the first owner account is made with
 `quickwasters-cms create-admin`, which asks for an email, a name and a password.
@@ -78,7 +79,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the contact form endpoint, the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
+| `web/` | The public side: blog list, category and post pages, the website's forms (`forms.go`), the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
 | `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
@@ -95,6 +96,21 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `.github/` | CI (`workflows/ci.yml`) and Dependabot |
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
 | `tools/querylist/`, `internal/querylist/` | Generates the list of queries the start-up check prepares |
+
+## The website's forms
+The contact (`/contact-us/`), quote (`/quote-price/`) and data request (`/privacy-policy/`) forms post to
+`POST /api/forms/contact`, `/api/forms/quote` and `/api/forms/data-request`, with the pages' own field names
+(`web/forms.go` lists each form's fields). Each post is checked again: required answers, lengths, email addresses,
+UK phone numbers and postcodes, and the answers a list offers. A post that passes is kept as an enquiry (the
+`enquiries` table, with every other answer in the form's order) before any email is sent, so nothing is lost if
+sending fails. Then the office gets every answer by email, with replies going to the customer, and the customer gets a
+copy with the enquiry's reference. The quote form's photos and videos are checked by their first bytes (phones' HEIC
+photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, which nothing serves.
+
+Against spam: a hidden field that people leave empty (`website`), a limit of 5 forms per 10 minutes from one
+address, and a time stamp the CMS signs: a form sent back sooner than 3 seconds after its page was drawn, or later than
+a day, is refused. The pages are static files, so nginx writes the stamp into each form as it sends the page: the
+website's forms include `GET /api/forms/stamp` (server-side includes).
 
 ## The public pages
 The blog, its 404 page and the form replies use the old site's theme markup, so they look like the website's pages.
