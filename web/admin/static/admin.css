@@ -1682,6 +1682,10 @@ form.htmx-request .when-idle {
   gap: 16px;
   align-items: start;
 }
+.enquiry-layout .card-header {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .enquiry-main,
 .enquiry-side {
   display: grid;
