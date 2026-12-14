@@ -99,10 +99,10 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 ## The public pages
 The blog, its 404 page and the form replies use the old site's theme markup, so they look like the website's pages.
 The layout (`web/templates/layout/layout.html`) prints include lines for the website's parts, which nginx fills in:
-`head.html` (the theme's stylesheets and the blog's own) and `schema.html` in the head, then `header.html`, the page,
-`footer.html` and `foot.html` (what the website's pages load after their footer). A post adds `blog-quote.html`, the
-quote box under it, and `blog-sidebar.html`, the picture in its sidebar. The parts are files of `quickwasters-website`
-and are edited there.
+`head.html` (the theme's stylesheets, the blog's own, and the header and footer's) and `schema.html` in the head,
+then `header.html`, the page in `<main id="qw-main">` (where the header's "Skip to main content" link goes), and
+`footer.html`. A post adds `blog-quote.html`, the quote box under it, and `blog-sidebar.html`, the picture in its
+sidebar. The parts are files of `quickwasters-website` and are edited there.
 
 Each page writes its own search tags:
 - titles such as `Blog - Quickwasters` and `Blog - Page 2 - Quickwasters`; a post or category uses its own SEO title
