@@ -21,6 +21,9 @@ type Store interface {
 	AdminSetBlogImage(ctx context.Context, id, url string) (string, error)
 	AdminSaveBlogSEO(ctx context.Context, id string, in repository.SEOInput) error
 	AdminDeleteBlog(ctx context.Context, id string) (string, error)
+
+	AdminEnquiries(ctx context.Context, f repository.EnquiryFilter) (repository.AdminEnquiryPage, error)
+	AdminEnquiry(ctx context.Context, number int64) (*repository.AdminEnquiry, error)
 }
 
 var _ Store = (*repository.Postgres)(nil)

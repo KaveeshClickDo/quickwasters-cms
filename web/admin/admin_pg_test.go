@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"quickwasters-cms/auth"
 	"quickwasters-cms/db"
 	"quickwasters-cms/repository"
@@ -38,13 +40,14 @@ func (p *purges) Purge() { p.n++ }
 type env struct {
 	t       *testing.T
 	h       http.Handler
+	tx      pgx.Tx
 	store   *repository.Postgres
 	purges  *purges
 	uploads string
 }
 
 // setup serves the admin, signed in, on a transaction that is rolled back
-// when the test ends, with the blog tables emptied inside it.
+// when the test ends, with the blog and enquiry tables emptied inside it.
 func setup(t *testing.T) *env {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
@@ -64,7 +67,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
-	for _, table := range []string{"blog_post_categories", "blog_posts", "blog_categories"} {
+	for _, table := range []string{"enquiries", "blog_post_categories", "blog_posts", "blog_categories"} {
 		if _, err := tx.Exec(ctx, "delete from "+table); err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +78,7 @@ func setup(t *testing.T) *env {
 	if err := os.Mkdir(filepath.Join(site, "house-clearance"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, store: repository.NewPostgres(tx), purges: &purges{}, uploads: dir}
+	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, uploads: dir}
 	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site,
 		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
 	admin := &auth.User{ID: "admin", Name: "Ada", Email: "ada@example.com", Role: auth.RoleOwner}
@@ -170,7 +173,8 @@ func TestEveryPageRenders(t *testing.T) {
 	id := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
 
 	pages := []string{"/admin", "/admin/", "/admin/blogs", "/admin/blogs/new", "/admin/blog-categories", "/admin/blog-categories/new",
-		"/admin/blogs?q=sofa", "/admin/blog-categories/" + e.category("Furniture").ID + "/edit", "/admin/blogs/" + id + "/delete"}
+		"/admin/blogs?q=sofa", "/admin/blog-categories/" + e.category("Furniture").ID + "/edit", "/admin/blogs/" + id + "/delete",
+		"/admin/enquiries", "/admin/enquiries?status=spam&kind=quote&q=x&page=2"}
 	for _, tab := range []string{"", "image", "seo"} {
 		pages = append(pages, "/admin/blogs/"+id+"?tab="+tab)
 	}

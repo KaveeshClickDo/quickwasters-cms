@@ -27,6 +27,8 @@ database at every start (see the main README).
 | `/admin` | Dashboard: how many posts, categories and staff accounts there are |
 | `/admin/blogs`, `/admin/blogs/new`, `/admin/blogs/{id}?tab=…` | Post list and editor. Tabs `details` (Quill), `image` and `seo`, each saved on its own |
 | `/admin/blog-categories` | Blog categories (modal CRUD). Each has a public page at `/category/{slug}/`. A category with posts (as their main category or another one) cannot be deleted |
+| `/admin/enquiries` | The enquiry inbox: what the website's forms send, newest first, 50 to a page. Filters by status (spam only when it's chosen) and by form, and a search by reference, name, email, phone (however it was written), postcode or any answer. On phones each enquiry is a card |
+| `/admin/enquiries/{number}` | An enquiry, by the reference people use for it: the customer's details with call and email links, every answer in the form's order, and the page it was sent from |
 
 ## Conventions
 

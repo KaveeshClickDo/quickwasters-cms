@@ -10,3 +10,60 @@ returning id, number;
 -- A photo or video sent with an enquiry, kept privately under storage_key.
 insert into enquiry_files (enquiry_id, storage_key, content_type, bytes)
 values (sqlc.arg(enquiry_id), sqlc.arg(storage_key), sqlc.arg(content_type), sqlc.arg(bytes));
+
+-- ---- The admin's inbox --------------------------------------------------------
+-- AdminListEnquiries and AdminCountEnquiries take the same filter, written the
+-- same way in both: a status (none: every enquiry but spam), a kind, and a
+-- search. The search is a LIKE pattern for the customer's details, the message
+-- and the answers (not the questions); the same pattern with no spaces for the
+-- postcode; the last digits of a phone number; and a reference number.
+
+-- name: AdminListEnquiries :many
+-- One page of the inbox, newest first.
+select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e.borough,
+       e.message, e.answers, e.created_at,
+       (select count(*) from enquiry_files f where f.enquiry_id = e.id)::int as files
+  from enquiries e
+ where ((sqlc.narg('status')::text is null and e.status <> 'spam') or e.status = sqlc.narg('status')::text)
+   and (sqlc.narg('kind')::text is null or e.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('pattern')::text is null
+        or e.number = sqlc.narg('number')::bigint
+        or e.name ilike sqlc.narg('pattern')::text
+        or e.email ilike sqlc.narg('pattern')::text
+        or e.address ilike sqlc.narg('pattern')::text
+        or e.borough ilike sqlc.narg('pattern')::text
+        or e.message ilike sqlc.narg('pattern')::text
+        or replace(e.postcode, ' ', '') ilike sqlc.narg('compact')::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like sqlc.narg('digits')::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike sqlc.narg('pattern')::text))
+ order by e.created_at desc, e.number desc
+ limit sqlc.arg('lim')::int offset sqlc.arg('off')::int;
+
+-- name: AdminCountEnquiries :one
+-- How many enquiries the inbox's filter matches, on every page.
+select count(*)::int
+  from enquiries e
+ where ((sqlc.narg('status')::text is null and e.status <> 'spam') or e.status = sqlc.narg('status')::text)
+   and (sqlc.narg('kind')::text is null or e.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('pattern')::text is null
+        or e.number = sqlc.narg('number')::bigint
+        or e.name ilike sqlc.narg('pattern')::text
+        or e.email ilike sqlc.narg('pattern')::text
+        or e.address ilike sqlc.narg('pattern')::text
+        or e.borough ilike sqlc.narg('pattern')::text
+        or e.message ilike sqlc.narg('pattern')::text
+        or replace(e.postcode, ' ', '') ilike sqlc.narg('compact')::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like sqlc.narg('digits')::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike sqlc.narg('pattern')::text));
+
+-- name: AdminGetEnquiry :one
+-- An enquiry by the number people use for it.
+select id, number, kind, status, name, email, phone, postcode, address, borough, message, answers,
+       source_page, spam_reason, price_pence, price_sent_at, created_at, updated_at
+  from enquiries where number = $1;
+
+-- name: AdminListEnquiryFiles :many
+-- The photos and videos sent with an enquiry, in the order they came.
+select id, storage_key, content_type, bytes, created_at
+  from enquiry_files where enquiry_id = $1
+ order by created_at, id;

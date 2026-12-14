@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 const addEnquiryFile = `-- name: AddEnquiryFile :exec
@@ -31,6 +32,220 @@ func (q *Queries) AddEnquiryFile(ctx context.Context, arg AddEnquiryFileParams) 
 		arg.Bytes,
 	)
 	return err
+}
+
+const adminCountEnquiries = `-- name: AdminCountEnquiries :one
+select count(*)::int
+  from enquiries e
+ where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
+   and ($2::text is null or e.kind = $2::text)
+   and ($3::text is null
+        or e.number = $4::bigint
+        or e.name ilike $3::text
+        or e.email ilike $3::text
+        or e.address ilike $3::text
+        or e.borough ilike $3::text
+        or e.message ilike $3::text
+        or replace(e.postcode, ' ', '') ilike $5::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+`
+
+type AdminCountEnquiriesParams struct {
+	Status  *string
+	Kind    *string
+	Pattern *string
+	Number  *int64
+	Compact *string
+	Digits  *string
+}
+
+// How many enquiries the inbox's filter matches, on every page.
+func (q *Queries) AdminCountEnquiries(ctx context.Context, arg AdminCountEnquiriesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, adminCountEnquiries,
+		arg.Status,
+		arg.Kind,
+		arg.Pattern,
+		arg.Number,
+		arg.Compact,
+		arg.Digits,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminGetEnquiry = `-- name: AdminGetEnquiry :one
+select id, number, kind, status, name, email, phone, postcode, address, borough, message, answers,
+       source_page, spam_reason, price_pence, price_sent_at, created_at, updated_at
+  from enquiries where number = $1
+`
+
+// An enquiry by the number people use for it.
+func (q *Queries) AdminGetEnquiry(ctx context.Context, number *int64) (Enquiry, error) {
+	row := q.db.QueryRow(ctx, adminGetEnquiry, number)
+	var i Enquiry
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Kind,
+		&i.Status,
+		&i.Name,
+		&i.Email,
+		&i.Phone,
+		&i.Postcode,
+		&i.Address,
+		&i.Borough,
+		&i.Message,
+		&i.Answers,
+		&i.SourcePage,
+		&i.SpamReason,
+		&i.PricePence,
+		&i.PriceSentAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const adminListEnquiries = `-- name: AdminListEnquiries :many
+
+select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e.borough,
+       e.message, e.answers, e.created_at,
+       (select count(*) from enquiry_files f where f.enquiry_id = e.id)::int as files
+  from enquiries e
+ where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
+   and ($2::text is null or e.kind = $2::text)
+   and ($3::text is null
+        or e.number = $4::bigint
+        or e.name ilike $3::text
+        or e.email ilike $3::text
+        or e.address ilike $3::text
+        or e.borough ilike $3::text
+        or e.message ilike $3::text
+        or replace(e.postcode, ' ', '') ilike $5::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+ order by e.created_at desc, e.number desc
+ limit $8::int offset $7::int
+`
+
+type AdminListEnquiriesParams struct {
+	Status  *string
+	Kind    *string
+	Pattern *string
+	Number  *int64
+	Compact *string
+	Digits  *string
+	Off     int32
+	Lim     int32
+}
+
+type AdminListEnquiriesRow struct {
+	ID        string
+	Number    *int64
+	Kind      string
+	Status    string
+	Name      string
+	Email     string
+	Phone     string
+	Postcode  string
+	Borough   string
+	Message   string
+	Answers   json.RawMessage
+	CreatedAt time.Time
+	Files     int32
+}
+
+// ---- The admin's inbox --------------------------------------------------------
+// AdminListEnquiries and AdminCountEnquiries take the same filter, written the
+// same way in both: a status (none: every enquiry but spam), a kind, and a
+// search. The search is a LIKE pattern for the customer's details, the message
+// and the answers (not the questions); the same pattern with no spaces for the
+// postcode; the last digits of a phone number; and a reference number.
+// One page of the inbox, newest first.
+func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiriesParams) ([]AdminListEnquiriesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiries,
+		arg.Status,
+		arg.Kind,
+		arg.Pattern,
+		arg.Number,
+		arg.Compact,
+		arg.Digits,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiriesRow{}
+	for rows.Next() {
+		var i AdminListEnquiriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Kind,
+			&i.Status,
+			&i.Name,
+			&i.Email,
+			&i.Phone,
+			&i.Postcode,
+			&i.Borough,
+			&i.Message,
+			&i.Answers,
+			&i.CreatedAt,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListEnquiryFiles = `-- name: AdminListEnquiryFiles :many
+select id, storage_key, content_type, bytes, created_at
+  from enquiry_files where enquiry_id = $1
+ order by created_at, id
+`
+
+type AdminListEnquiryFilesRow struct {
+	ID          string
+	StorageKey  string
+	ContentType string
+	Bytes       int64
+	CreatedAt   time.Time
+}
+
+// The photos and videos sent with an enquiry, in the order they came.
+func (q *Queries) AdminListEnquiryFiles(ctx context.Context, enquiryID string) ([]AdminListEnquiryFilesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiryFiles, enquiryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiryFilesRow{}
+	for rows.Next() {
+		var i AdminListEnquiryFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.ContentType,
+			&i.Bytes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createEnquiry = `-- name: CreateEnquiry :one

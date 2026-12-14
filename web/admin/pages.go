@@ -22,6 +22,7 @@ func (a *Admin) routes(mux *http.ServeMux) {
 	c.res.register(a, mux)
 
 	a.blogRoutes(mux)
+	a.enquiryRoutes(mux)
 	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
 		a.page(w, r, "Not found", views.EmptyStateNotFound())
 	})

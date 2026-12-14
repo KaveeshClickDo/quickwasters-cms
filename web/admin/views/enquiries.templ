@@ -1,0 +1,241 @@
+package views
+
+import (
+	"strconv"
+
+	"quickwasters-cms/repository"
+)
+
+// ---- The inbox -----------------------------------------------------------------
+
+templ EnquiriesPage(d EnquiriesData) {
+	<div class="page">
+		@PageHeader("Office", "Enquiries", "What the website's forms send, newest first. Spam stays hidden unless you choose it.", nil)
+		@Toolbar(d.Count) {
+			@FilterForm("/admin/enquiries") {
+				@SearchBox("q", d.Query, "Search enquiries")
+				@StatusFilter("status", d.Status, "All but spam", EnquiryStatuses)
+				@StatusFilter("kind", d.Kind, "All forms", EnquiryKinds)
+			}
+		}
+		@Results(d.Path, "data-card") {
+			if len(d.Rows) == 0 {
+				if d.Filtered() || d.Page > 1 {
+					@EmptyState("inbox", "No matches", "Try another search or filter.")
+				} else {
+					@EmptyState("inbox", "No enquiries yet", "What the website's forms send appears here.")
+				}
+			} else {
+				// On phones each row is a card (admin.css). The roles keep it a
+				// table for screen readers when its display changes.
+				<table class="enquiry-table" role="table">
+					<thead role="rowgroup">
+						<tr role="row"><th role="columnheader">Ref</th><th role="columnheader">Received</th><th role="columnheader">Form</th><th role="columnheader">Customer</th><th role="columnheader">Postcode</th><th role="columnheader">Details</th><th role="columnheader" class="num">Photos</th><th role="columnheader">Status</th></tr>
+					</thead>
+					<tbody role="rowgroup">
+						for _, r := range d.Rows {
+							<tr role="row">
+								<td role="cell" class="mono enquiry-ref">{ strconv.FormatInt(r.Number, 10) }</td>
+								<td role="cell" class="nowrap enquiry-received">
+									{ Day(r.CreatedAt) }
+									<small>{ Clock(r.CreatedAt) }</small>
+								</td>
+								<td role="cell" class="nowrap enquiry-form">{ KindLabel(r.Kind) }</td>
+								<td role="cell" class="enquiry-customer">
+									<a href={ templ.SafeURL(EnquiryURL(r.Number)) }><strong>{ ternary(r.Name == "", "No name given", r.Name) }</strong></a>
+									if r.Email != "" {
+										<small>{ r.Email }</small>
+									}
+									if r.Phone != "" {
+										<small>{ r.Phone }</small>
+									}
+								</td>
+								<td role="cell" class="nowrap enquiry-postcode">
+									{ r.Postcode }
+									if r.Borough != "" {
+										<small>{ r.Borough }</small>
+									}
+								</td>
+								<td role="cell" class="enquiry-details"><span class="enquiry-summary">{ EnquirySummary(r) }</span></td>
+								<td role="cell" class="num enquiry-photos">
+									if r.Files > 0 {
+										<span class="enquiry-files">
+											@Icon("image", 14)
+											{ itoa(r.Files) }
+										</span>
+									}
+								</td>
+								<td role="cell" class="enquiry-status">
+									@StatusBadge(StatusOf(r.Status))
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+				if d.Pages > 1 {
+					@inboxPager(d)
+				}
+			}
+		}
+	</div>
+}
+
+templ inboxPager(d EnquiriesData) {
+	<nav class="pager" aria-label="Pages of enquiries">
+		if d.Page > 1 {
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.PageURL(d.Page - 1)) }>
+				@Icon("arrow-left", 15)
+				Newer
+			</a>
+		} else {
+			<span></span>
+		}
+		<span>Page { itoa(d.Page) } of { itoa(d.Pages) }</span>
+		if d.Page < d.Pages {
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.PageURL(d.Page + 1)) }>
+				Older
+				@Icon("arrow-right", 15)
+			</a>
+		} else {
+			<span></span>
+		}
+	</nav>
+}
+
+// ---- One enquiry ---------------------------------------------------------------
+
+// EnquiryData is an enquiry's page.
+type EnquiryData struct {
+	Enquiry *repository.AdminEnquiry
+	Back    string // the inbox, with the filter it was opened from
+}
+
+templ EnquiryPage(d EnquiryData) {
+	<div class="page">
+		<a class="back-link" href={ templ.SafeURL(d.Back) }>
+			@Icon("arrow-left", 15)
+			All enquiries
+		</a>
+		@PageHeader("Enquiries", EnquiryTitle(d.Enquiry.Kind, d.Enquiry.Number), "From "+ternary(d.Enquiry.Name == "", "someone who gave no name", d.Enquiry.Name)+", received "+DateTime(d.Enquiry.CreatedAt)+".", enquiryActions(d.Enquiry))
+		<div class="enquiry-layout">
+			<div class="enquiry-main">
+				@enquiryCustomer(d.Enquiry)
+				if len(d.Enquiry.Answers) > 0 || d.Enquiry.Message != "" {
+					<section class="card" aria-labelledby="enquiry-answers">
+						<header class="card-header"><h2 id="enquiry-answers">Answers</h2></header>
+						<dl class="detail-list is-stacked card-body">
+							for _, a := range d.Enquiry.Answers {
+								<div>
+									<dt>{ a.Q }</dt>
+									<dd class="multiline">{ a.A }</dd>
+								</div>
+							}
+							if d.Enquiry.Message != "" {
+								<div>
+									<dt>{ MessageLabel(d.Enquiry.Kind) }</dt>
+									<dd class="multiline">{ d.Enquiry.Message }</dd>
+								</div>
+							}
+						</dl>
+					</section>
+				}
+			</div>
+			<div class="enquiry-side">
+				<section class="card" aria-labelledby="enquiry-status">
+					<header class="card-header"><h2 id="enquiry-status">Status</h2></header>
+					<div class="card-body">
+						@StatusBadge(StatusOf(d.Enquiry.Status))
+					</div>
+				</section>
+				@enquiryDetails(d.Enquiry)
+			</div>
+		</div>
+	</div>
+}
+
+templ enquiryActions(e *repository.AdminEnquiry) {
+	if e.Phone != "" && TelURL(e.Phone) != "" {
+		<a class="btn btn-secondary" href={ TelURL(e.Phone) }>
+			@Icon("phone", 16)
+			Call
+		</a>
+	}
+	if e.Email != "" {
+		<a class="btn btn-secondary" href={ MailtoURL(e.Email, "Re: "+EnquiryTitle(e.Kind, e.Number)) }>
+			@Icon("mail", 16)
+			Email
+		</a>
+	}
+}
+
+templ enquiryCustomer(e *repository.AdminEnquiry) {
+	<section class="card" aria-labelledby="enquiry-customer">
+		<header class="card-header"><h2 id="enquiry-customer">Customer</h2></header>
+		<dl class="detail-list card-body">
+			@detailValue("Name", e.Name)
+			<div>
+				<dt>Email</dt>
+				<dd>
+					if e.Email != "" {
+						<a href={ MailtoURL(e.Email, "Re: "+EnquiryTitle(e.Kind, e.Number)) }>{ e.Email }</a>
+					} else {
+						Not given
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Phone</dt>
+				<dd>
+					if e.Phone != "" && TelURL(e.Phone) != "" {
+						<a href={ TelURL(e.Phone) }>{ e.Phone }</a>
+					} else {
+						{ ternary(e.Phone == "", "Not given", e.Phone) }
+					}
+				</dd>
+			</div>
+			@detailValue("Postcode", e.Postcode)
+			if e.Borough != "" {
+				@detailValue("Borough", e.Borough)
+			}
+			if e.Address != "" {
+				<div>
+					<dt>Address</dt>
+					<dd class="multiline">{ e.Address }</dd>
+				</div>
+			}
+		</dl>
+	</section>
+}
+
+templ enquiryDetails(e *repository.AdminEnquiry) {
+	<section class="card" aria-labelledby="enquiry-details">
+		<header class="card-header"><h2 id="enquiry-details">Details</h2></header>
+		<dl class="detail-list card-body">
+			@detailValue("Reference", strconv.FormatInt(e.Number, 10))
+			@detailValue("Form", KindLabel(e.Kind))
+			@detailValue("Received", DateTime(e.CreatedAt))
+			<div>
+				<dt>Sent from</dt>
+				<dd>
+					if SitePath(e.SourcePage) != "" {
+						<a href={ SitePath(e.SourcePage) } target="_blank" rel="noopener">{ e.SourcePage }</a>
+					} else {
+						{ ternary(e.SourcePage == "", "Not known", e.SourcePage) }
+					}
+				</dd>
+			</div>
+			@detailValue("Photos and videos", ternary(len(e.Files) == 0, "None", itoa(len(e.Files))))
+			if e.SpamReason != "" {
+				@detailValue("Why it's spam", e.SpamReason)
+			}
+		</dl>
+	</section>
+}
+
+// detailValue is a row of a detail list; an empty value says so.
+templ detailValue(label, value string) {
+	<div>
+		<dt>{ label }</dt>
+		<dd>{ ternary(value == "", "Not given", value) }</dd>
+	</div>
+}

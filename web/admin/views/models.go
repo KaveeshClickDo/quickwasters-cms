@@ -38,6 +38,9 @@ var Nav = []NavGroup{
 	{"Overview", []NavItem{
 		{"/admin", "Dashboard", "layout-dashboard"},
 	}},
+	{"Office", []NavItem{
+		{"/admin/enquiries", "Enquiries", "inbox"},
+	}},
 	{"Content", []NavItem{
 		{"/admin/blogs", "Blog posts", "book-open"},
 		{"/admin/blog-categories", "Blog categories", "folder"},

@@ -1,0 +1,161 @@
+//go:build pg
+
+package admin
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"quickwasters-cms/repository"
+)
+
+// enquiry keeps an enquiry as a website form does and returns its number.
+func (e *env) enquiry(in repository.EnquiryInput) int64 {
+	e.t.Helper()
+	n, err := e.store.CreateEnquiry(context.Background(), in)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+// exec runs SQL in the test's transaction.
+func (e *env) exec(sql string, args ...any) {
+	e.t.Helper()
+	if _, err := e.tx.Exec(context.Background(), sql, args...); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// get opens an admin page as a browser does, without HTMX.
+func (e *env) get(path string, header ...string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	r := httptest.NewRequest("GET", path, nil)
+	for i := 0; i+1 < len(header); i += 2 {
+		r.Header.Set(header[i], header[i+1])
+	}
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+// threeEnquiries keeps a quote (the oldest), a contact message and a spam
+// message, and returns their numbers.
+func (e *env) threeEnquiries() (quote, contact, spam int64) {
+	quote = e.enquiry(repository.EnquiryInput{
+		Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com", Phone: "+44 7554 002511",
+		Postcode: "N12 9PY", Address: "1 High Road\nLondon N12 9PY", Message: "Ring the bell twice",
+		Answers: []repository.Answer{
+			{Q: "Where is your waste located?", A: "Front garden"},
+			{Q: "Parking facility", A: "Driveway"},
+		},
+		SourcePage: "/quote-price/",
+		Files:      []repository.EnquiryFile{{StorageKey: "enquiries/test/a1b2.jpg", ContentType: "image/jpeg", Bytes: 1000}},
+	})
+	contact = e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "Bob <b>Bold</b>", Email: "bob@example.com", Message: "Do you take paint?", SourcePage: "/contact-us/"})
+	spam = e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "Spammer", Email: "spam@example.com", Message: "Buy now", SourcePage: "/contact-us/"})
+	e.exec("update enquiries set status = 'spam' where number = $1", spam)
+	e.exec("update enquiries set created_at = now() - interval '1 day' where number = $1", quote)
+	return quote, contact, spam
+}
+
+func TestEnquiryInbox(t *testing.T) {
+	e := setup(t)
+	expect(t, "empty inbox", e.get("/admin/enquiries"), 200, "No enquiries yet", "0 enquiries")
+	quote, contact, spam := e.threeEnquiries()
+
+	// Newest first, spam hidden, customers' words escaped.
+	w := e.get("/admin/enquiries")
+	expect(t, "inbox", w, 200, "2 enquiries", "Jane Smith", "Bob &lt;b&gt;Bold&lt;/b&gt;", "Front garden · Driveway · Ring the bell twice",
+		"Quote request", "Contact message", ">New<", `href="/admin/enquiries/`+strconv.FormatInt(quote, 10)+`"`)
+	body := w.Body.String()
+	if strings.Contains(body, "Spammer") {
+		t.Error("spam is shown without its filter")
+	}
+	if strings.Index(body, "Bob &lt;b&gt;") > strings.Index(body, "Jane Smith") {
+		t.Error("the inbox isn't newest first")
+	}
+	if w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Errorf("cache-control %q", w.Header().Get("Cache-Control"))
+	}
+
+	// Filters, and searches by each detail.
+	for _, tc := range []struct {
+		query    string
+		shows    []string
+		notShown []string
+	}{
+		{"status=spam", []string{"Spammer", "1 enquiry", ">Spam<"}, []string{"Jane Smith", "Bob &lt;b&gt;"}},
+		{"kind=contact", []string{"Bob &lt;b&gt;"}, []string{"Jane Smith", "Spammer"}},
+		{"kind=quote&status=new", []string{"Jane Smith", "1 enquiry"}, []string{"Bob &lt;b&gt;"}},
+		{"status=booked", []string{"No matches"}, []string{"Jane Smith"}},
+		{"status=nonsense&kind=nonsense", []string{"Jane Smith", "Bob &lt;b&gt;"}, []string{"Spammer"}},
+		{"q=jane", []string{"Jane Smith"}, []string{"Bob &lt;b&gt;"}},
+		{"q=JANE%40EXAMPLE", []string{"Jane Smith"}, []string{"Bob &lt;b&gt;"}},
+		{"q=07554+002511", []string{"Jane Smith"}, []string{"Bob &lt;b&gt;"}},
+		{"q=n129py", []string{"Jane Smith"}, []string{"Bob &lt;b&gt;"}},
+		{"q=high+road", []string{"Jane Smith"}, []string{"Bob &lt;b&gt;"}},
+		{"q=front+garden", []string{"Jane Smith"}, []string{"Bob &lt;b&gt;"}},
+		{"q=paint", []string{"Bob &lt;b&gt;"}, []string{"Jane Smith"}},
+		{"q=" + strconv.FormatInt(contact, 10), []string{"Bob &lt;b&gt;"}, nil},
+		{"q=parking", []string{"No matches"}, []string{"Jane Smith"}}, // questions aren't searched
+		{"q=%25", []string{"No matches"}, []string{"Jane Smith"}},     // a % is a %, not "anything"
+		{"q=buy+now", []string{"No matches"}, []string{"Spammer"}},    // spam stays hidden in a search
+		{"q=buy+now&status=spam", []string{"Spammer"}, nil},
+	} {
+		w := e.get("/admin/enquiries?" + tc.query)
+		expect(t, tc.query, w, 200, tc.shows...)
+		for _, s := range tc.notShown {
+			if strings.Contains(w.Body.String(), s) {
+				t.Errorf("%s: shows %q", tc.query, s)
+			}
+		}
+	}
+
+	// An enquiry's page: every answer, links to call and email, the page it came from.
+	w = e.get("/admin/enquiries/" + strconv.FormatInt(quote, 10))
+	expect(t, "quote page", w, 200, "Quote request "+strconv.FormatInt(quote, 10), "Jane Smith",
+		`href="mailto:jane@example.com?subject=Re%3A%20Quote%20request%20`+strconv.FormatInt(quote, 10)+`"`,
+		`href="tel:07554002511"`, "Where is your waste located?", "Front garden", "Parking facility", "Driveway",
+		"Additional notes", "Ring the bell twice", "1 High Road\nLondon N12 9PY", `href="/quote-price/"`, ">New<")
+	if w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Errorf("enquiry page cache-control %q", w.Header().Get("Cache-Control"))
+	}
+	expect(t, "contact page", e.get("/admin/enquiries/"+strconv.FormatInt(contact, 10)), 200, "Contact message "+strconv.FormatInt(contact, 10), "Bob &lt;b&gt;Bold&lt;/b&gt;", "Do you take paint?")
+	expect(t, "spam page", e.get("/admin/enquiries/"+strconv.FormatInt(spam, 10)), 200, ">Spam<")
+
+	// Back to the inbox it was opened from, never to another site.
+	from := "http://example.com/admin/enquiries?status=spam&q=buy"
+	expect(t, "back", e.get("/admin/enquiries/"+strconv.FormatInt(spam, 10), "Referer", from), 200, `href="/admin/enquiries?status=spam&amp;q=buy"`)
+	w = e.get("/admin/enquiries/"+strconv.FormatInt(spam, 10), "Referer", "http://elsewhere.example/admin/enquiries?x=1")
+	expect(t, "back from elsewhere", w, 200, `class="back-link" href="/admin/enquiries"`)
+
+	for _, p := range []string{"/admin/enquiries/999999999", "/admin/enquiries/0", "/admin/enquiries/abc", "/admin/enquiries/-1"} {
+		if w := e.get(p); w.Code != 404 {
+			t.Errorf("GET %s = %d", p, w.Code)
+		}
+	}
+}
+
+func TestEnquiryInboxPages(t *testing.T) {
+	e := setup(t)
+	for i := range repository.InboxPageSize + 2 {
+		e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: fmt.Sprintf("Customer %03d", i), Email: "c@example.com", SourcePage: "/contact-us/"})
+	}
+	w := e.get("/admin/enquiries")
+	expect(t, "page 1", w, 200, "52 enquiries", "Page 1 of 2", "Customer 051", `href="/admin/enquiries?page=2"`)
+	if strings.Contains(w.Body.String(), "Customer 001") || strings.Count(w.Body.String(), `<tr role="row">`) != repository.InboxPageSize+1 {
+		t.Errorf("page 1 holds %d rows", strings.Count(w.Body.String(), `<tr role="row">`)-1)
+	}
+	w = e.get("/admin/enquiries?page=2")
+	expect(t, "page 2", w, 200, "52 enquiries", "Page 2 of 2", "Customer 000", "Customer 001", `href="/admin/enquiries"`)
+	if strings.Contains(w.Body.String(), "Customer 002") {
+		t.Error("page 2 repeats page 1")
+	}
+	expect(t, "past the end", e.get("/admin/enquiries?page=9"), 200, "No matches")
+	expect(t, "a search keeps its pages", e.get("/admin/enquiries?q=customer&page=2"), 200, "Page 2 of 2", `href="/admin/enquiries?q=customer"`)
+}
