@@ -1,7 +1,8 @@
 {{/* The page skeleton. nginx replaces the include lines with the website's
-     shared parts: the stylesheets and scripts the theme's pages load (head
-     and foot), the business as structured data (schema), and the header and
-     footer. A page defines "content", and may define "head". */}}
+     shared parts: the stylesheets the pages load (head), the business as
+     structured data (schema), and the header and footer. The header's "Skip
+     to main content" link goes to <main id="qw-main">. A page defines
+     "content", and may define "head". */}}
 {{define "layout"}}<!DOCTYPE html>
 <html lang="en-GB">
 <head>
@@ -14,11 +15,10 @@
 </head>
 <body{{with .BodyClass}} class="{{.}}"{{end}}>
 {{include "/parts/header.html"}}
-<main id="main">
+<main id="qw-main">
 {{template "content" .}}
 </main>
 {{include "/parts/footer.html"}}
-{{include "/parts/foot.html"}}
 </body>
 </html>
 {{end}}

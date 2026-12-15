@@ -110,7 +110,7 @@ func TestImport(t *testing.T) {
 		{"main category", category, "waste-facts"},
 		{"cover", cover, "/wp-content/uploads/2016/09/a.jpg"},
 		{"cover alt", coverAlt, "Recycling bins"},
-		{"SEO title", seoTitle, "Recycling What You Don't Know… - Quickwasters"},
+		{"SEO title (the brand spelled the site's way)", seoTitle, "Recycling What You Don't Know… - Quick Wasters"},
 		{"meta description", metaDesc, "Surprising facts about recycling."},
 		{"canonical (its own address, which the CMS writes)", canonical, ""},
 		{"share image (the cover, which the CMS uses)", share, ""},

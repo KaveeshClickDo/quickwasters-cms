@@ -206,6 +206,8 @@ const websiteSite = "../quickwasters-website/site"
 
 // localOnly are the settings that reach real services. They are removed, so
 // nothing done in development emails anyone or writes to the image bucket.
+// POSTCODES_IO_URL only reads (a quote's borough), so it stays when it's set:
+// POSTCODES_IO_URL=https://api.postcodes.io go run ./tools/dev
 var localOnly = []string{"RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS"}
 
 // setEnv sets the development settings for the CMS. ENV and DATABASE_URL are

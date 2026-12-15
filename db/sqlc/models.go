@@ -138,6 +138,7 @@ type EnquiryFile struct {
 	Width       int32
 	Height      int32
 	CreatedAt   time.Time
+	Position    int16
 }
 
 type EnquiryNote struct {

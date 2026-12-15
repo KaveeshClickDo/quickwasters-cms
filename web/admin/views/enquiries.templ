@@ -1,0 +1,421 @@
+package views
+
+import (
+	"strconv"
+
+	"quickwasters-cms/repository"
+	"quickwasters-cms/services"
+)
+
+// ---- The inbox -----------------------------------------------------------------
+
+templ EnquiriesPage(d EnquiriesData) {
+	<div class="page">
+		@PageHeader("Office", "Enquiries", "What the website's forms send, newest first. Spam stays hidden unless you choose it.", nil)
+		<div class="toolbar">
+			@FilterForm("/admin/enquiries") {
+				@SearchBox("q", d.Query, "Search enquiries")
+				@StatusFilter("status", d.Status, "All but spam", EnquiryStatuses)
+				@StatusFilter("kind", d.Kind, "All forms", EnquiryKinds)
+				// Once an enquiry has a borough (from its postcode).
+				if len(d.Boroughs) > 0 {
+					@StatusFilter("borough", d.Borough, "All boroughs", BoroughOptions(d.Boroughs))
+				}
+			}
+			// Swapped in with the results after each search or filter, so the
+			// link always exports what the list shows.
+			<span class="toolbar-count" id="result-count">
+				{ d.Count }
+				if d.Total > 0 {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.ExportURL()) } download>
+						@Icon("download", 15)
+						Export CSV
+					</a>
+				}
+			</span>
+		</div>
+		@Results(d.Path, "data-card") {
+			if len(d.Rows) == 0 {
+				if d.Filtered() || d.Page > 1 {
+					@EmptyState("inbox", "No matches", "Try another search or filter.")
+				} else {
+					@EmptyState("inbox", "No enquiries yet", "What the website's forms send appears here.")
+				}
+			} else {
+				// On phones each row is a card (admin.css). The roles keep it a
+				// table for screen readers when its display changes.
+				<table class="enquiry-table" role="table">
+					<thead role="rowgroup">
+						<tr role="row"><th role="columnheader">Ref</th><th role="columnheader">Received</th><th role="columnheader">Form</th><th role="columnheader">Customer</th><th role="columnheader">Postcode</th><th role="columnheader">Details</th><th role="columnheader" class="num">Photos</th><th role="columnheader">Status</th></tr>
+					</thead>
+					<tbody role="rowgroup">
+						for _, r := range d.Rows {
+							<tr role="row">
+								<td role="cell" class="mono enquiry-ref">{ strconv.FormatInt(r.Number, 10) }</td>
+								<td role="cell" class="nowrap enquiry-received">
+									{ Day(r.CreatedAt) }
+									<small>{ Clock(r.CreatedAt) }</small>
+								</td>
+								<td role="cell" class="nowrap enquiry-form">{ KindLabel(r.Kind) }</td>
+								<td role="cell" class="enquiry-customer">
+									<a href={ templ.SafeURL(EnquiryURL(r.Number)) }><strong>{ ternary(r.Name == "", "No name given", r.Name) }</strong></a>
+									if r.Email != "" {
+										<small>{ r.Email }</small>
+									}
+									if r.Phone != "" {
+										<small>{ r.Phone }</small>
+									}
+								</td>
+								<td role="cell" class="nowrap enquiry-postcode">
+									{ r.Postcode }
+									if r.Borough != "" {
+										<small>{ r.Borough }</small>
+									}
+								</td>
+								<td role="cell" class="enquiry-details"><span class="enquiry-summary">{ EnquirySummary(r) }</span></td>
+								<td role="cell" class="num enquiry-photos">
+									if r.Files > 0 {
+										<span class="enquiry-files">
+											@Icon("image", 14)
+											{ itoa(r.Files) }
+										</span>
+									}
+								</td>
+								<td role="cell" class="enquiry-status">
+									@StatusBadge(StatusOf(r.Status))
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+				if d.Pages > 1 {
+					@inboxPager(d)
+				}
+			}
+		}
+	</div>
+}
+
+templ inboxPager(d EnquiriesData) {
+	<nav class="pager" aria-label="Pages of enquiries">
+		if d.Page > 1 {
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.PageURL(d.Page - 1)) }>
+				@Icon("arrow-left", 15)
+				Newer
+			</a>
+		} else {
+			<span></span>
+		}
+		<span>Page { itoa(d.Page) } of { itoa(d.Pages) }</span>
+		if d.Page < d.Pages {
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.PageURL(d.Page + 1)) }>
+				Older
+				@Icon("arrow-right", 15)
+			</a>
+		} else {
+			<span></span>
+		}
+	</nav>
+}
+
+// ---- One enquiry ---------------------------------------------------------------
+
+// EnquiryData is an enquiry's page.
+type EnquiryData struct {
+	Enquiry    *repository.AdminEnquiry
+	Back       string // the inbox, with the filter it was opened from
+	FilesShown bool   // the customer's files can be opened on this server
+}
+
+templ EnquiryPage(d EnquiryData) {
+	<div class="page">
+		<a class="back-link" href={ templ.SafeURL(d.Back) }>
+			@Icon("arrow-left", 15)
+			All enquiries
+		</a>
+		@PageHeader("Enquiries", EnquiryTitle(d.Enquiry.Kind, d.Enquiry.Number), "From "+ternary(d.Enquiry.Name == "", "someone who gave no name", d.Enquiry.Name)+", received "+DateTime(d.Enquiry.CreatedAt)+".", enquiryActions(d.Enquiry))
+		<div class="enquiry-layout">
+			<div class="enquiry-main">
+				@enquiryCustomer(d.Enquiry)
+				if len(d.Enquiry.Answers) > 0 || d.Enquiry.Message != "" {
+					<section class="card" aria-labelledby="enquiry-answers">
+						<header class="card-header"><h2 id="enquiry-answers">Answers</h2></header>
+						<dl class="detail-list is-stacked card-body">
+							for _, a := range d.Enquiry.Answers {
+								<div>
+									<dt>{ a.Q }</dt>
+									<dd class="multiline">{ a.A }</dd>
+								</div>
+							}
+							if d.Enquiry.Message != "" {
+								<div>
+									<dt>{ MessageLabel(d.Enquiry.Kind) }</dt>
+									<dd class="multiline">{ d.Enquiry.Message }</dd>
+								</div>
+							}
+						</dl>
+					</section>
+				}
+				@enquiryFiles(d.Enquiry, d.FilesShown)
+				@EnquiryNotes(d.Enquiry, Form{})
+			</div>
+			<div class="enquiry-side">
+				@EnquiryStatus(d.Enquiry)
+				@enquiryDetails(d.Enquiry)
+			</div>
+		</div>
+	</div>
+}
+
+// EnquiryStatus shows an enquiry's status, with a button for each other
+// status: one press moves it there, and the change is noted.
+templ EnquiryStatus(e *repository.AdminEnquiry) {
+	<section class="card" id="enquiry-status-card" aria-labelledby="enquiry-status">
+		<header class="card-header">
+			<h2 id="enquiry-status">Status</h2>
+			@StatusBadge(StatusOf(e.Status))
+		</header>
+		<form class="card-body status-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/status") } hx-post={ EnquiryURL(e.Number) + "/status" } hx-target="#enquiry-status-card" hx-swap="outerHTML">
+			<p class="muted">Move it to:</p>
+			<div class="status-buttons">
+				for _, s := range EnquiryStatuses {
+					if s.Value != e.Status {
+						<button type="submit" name="status" value={ s.Value } class={ "btn", "btn-sm", templ.KV("btn-secondary", s.Value != repository.StatusSpam), templ.KV("btn-danger-outline", s.Value == repository.StatusSpam) }>{ s.Label }</button>
+					}
+				}
+			</div>
+		</form>
+	</section>
+}
+
+// EnquiryNotes are the office's notes on an enquiry, oldest first, and the
+// form that adds one.
+templ EnquiryNotes(e *repository.AdminEnquiry, f Form) {
+	<section class="card" id="enquiry-notes-card" aria-labelledby="enquiry-notes">
+		<header class="card-header">
+			<h2 id="enquiry-notes">Notes</h2>
+			<p>Only the office sees these.</p>
+		</header>
+		<div class="card-body">
+			@EnquiryNoteList(e, false)
+			<form class="note-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/notes") } hx-post={ EnquiryURL(e.Number) + "/notes" } hx-target="#enquiry-notes-card" hx-swap="outerHTML" novalidate>
+				@FormError(f.Error)
+				<label class={ "field", templ.KV("has-error", f.Err("body") != "") }>
+					<span class="field-label">Add a note</span>
+					<textarea name="body" rows="3" maxlength={ itoa(MaxNoteLength) } required>{ f.Value("body") }</textarea>
+					if f.Err("body") != "" {
+						<em>{ f.Err("body") }</em>
+					}
+				</label>
+				<div class="form-actions">
+					<button type="submit" class="btn btn-primary">
+						@Icon("sticky-note", 16)
+						<span class="when-idle">Add note</span>
+						<span class="when-busy">Adding…</span>
+					</button>
+				</div>
+			</form>
+		</div>
+	</section>
+}
+
+templ enquiryActions(e *repository.AdminEnquiry) {
+	if CanPrice(e) {
+		<button type="button" class="btn btn-primary" hx-get={ EnquiryURL(e.Number) + "/price" } hx-target="#modal">
+			@Icon("send", 16)
+			Email price
+		</button>
+	}
+	if e.Phone != "" && TelURL(e.Phone) != "" {
+		<a class="btn btn-secondary" href={ TelURL(e.Phone) }>
+			@Icon("phone", 16)
+			Call
+		</a>
+	}
+	if e.Email != "" {
+		<a class="btn btn-secondary" href={ MailtoURL(e.Email, "Re: "+EnquiryTitle(e.Kind, e.Number)) }>
+			@Icon("mail", 16)
+			Email
+		</a>
+	}
+}
+
+templ enquiryCustomer(e *repository.AdminEnquiry) {
+	<section class="card" aria-labelledby="enquiry-customer">
+		<header class="card-header"><h2 id="enquiry-customer">Customer</h2></header>
+		<dl class="detail-list card-body">
+			@detailValue("Name", e.Name)
+			<div>
+				<dt>Email</dt>
+				<dd>
+					if e.Email != "" {
+						<a href={ MailtoURL(e.Email, "Re: "+EnquiryTitle(e.Kind, e.Number)) }>{ e.Email }</a>
+					} else {
+						Not given
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Phone</dt>
+				<dd>
+					if e.Phone != "" && TelURL(e.Phone) != "" {
+						<a href={ TelURL(e.Phone) }>{ e.Phone }</a>
+					} else {
+						{ ternary(e.Phone == "", "Not given", e.Phone) }
+					}
+				</dd>
+			</div>
+			@detailValue("Postcode", e.Postcode)
+			if e.Borough != "" {
+				@detailValue("Borough", e.Borough)
+			}
+			if e.Address != "" {
+				<div>
+					<dt>Address</dt>
+					<dd class="multiline">{ e.Address }</dd>
+				</div>
+			}
+		</dl>
+	</section>
+}
+
+templ enquiryDetails(e *repository.AdminEnquiry) {
+	<section class="card" aria-labelledby="enquiry-details">
+		<header class="card-header"><h2 id="enquiry-details">Details</h2></header>
+		<dl class="detail-list card-body">
+			@detailValue("Reference", strconv.FormatInt(e.Number, 10))
+			@detailValue("Form", KindLabel(e.Kind))
+			@detailValue("Received", DateTime(e.CreatedAt))
+			<div>
+				<dt>Sent from</dt>
+				<dd>
+					if SitePath(e.SourcePage) != "" {
+						<a href={ SitePath(e.SourcePage) } target="_blank" rel="noopener">{ e.SourcePage }</a>
+					} else {
+						{ ternary(e.SourcePage == "", "Not known", e.SourcePage) }
+					}
+				</dd>
+			</div>
+			if e.PricePence != nil && e.PriceSentAt != nil {
+				@detailValue("Price emailed", services.Pounds(int64(*e.PricePence))+" on "+DateTime(*e.PriceSentAt))
+			}
+			@detailValue("Photos and videos", ternary(len(e.Files) == 0, "None", itoa(len(e.Files))))
+			if e.SpamReason != "" {
+				@detailValue("Why it's spam", e.SpamReason)
+			}
+		</dl>
+		<div class="card-footer">
+			<button type="button" class="btn btn-danger-outline btn-sm" hx-get={ EnquiryURL(e.Number) + "/delete" } hx-target="#modal">
+				@Icon("trash-2", 15)
+				Delete enquiry
+			</button>
+		</div>
+	</section>
+}
+
+// detailValue is a row of a detail list; an empty value says so.
+templ detailValue(label, value string) {
+	<div>
+		<dt>{ label }</dt>
+		<dd>{ ternary(value == "", "Not given", value) }</dd>
+	</div>
+}
+
+// EnquiryNoteList is the notes alone. oob marks it for HTMX to swap in beside
+// another answer (a status change), leaving a note being written as it is.
+templ EnquiryNoteList(e *repository.AdminEnquiry, oob bool) {
+	<div id="enquiry-note-list" { swapOOB(oob)... }>
+		if len(e.Notes) == 0 {
+			<p class="muted notes-empty">No notes yet.</p>
+		} else {
+			<ol class="note-list">
+				for _, n := range e.Notes {
+					<li>
+						<div class="note-meta">
+							<strong>{ ternary(n.Author == "", "Former staff", n.Author) }</strong>
+							<span>{ DateTime(n.CreatedAt) }</span>
+						</div>
+						<p class="multiline">{ n.Body }</p>
+					</li>
+				}
+			</ol>
+		}
+	</div>
+}
+
+// EnquiryPriceModal is the "Email price" pop-up: a ready reply that the office
+// finishes with the price.
+templ EnquiryPriceModal(e *repository.AdminEnquiry, f Form) {
+	@Modal("Email a price", "To "+ternary(e.Name == "", e.Email, e.Name+" at "+e.Email)+". Replies come to the office.", true) {
+		@EnquiryPriceForm(e, f)
+	}
+}
+
+templ EnquiryPriceForm(e *repository.AdminEnquiry, f Form) {
+	<form class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
+		@FormError(f.Error)
+		@Field("Price", "In pounds, such as 120 or 120.50. The email shows it under the message.", f.Err("price")) {
+			<span class="money-field">
+				<span aria-hidden="true">£</span>
+				<input name="price" value={ f.Value("price") } inputmode="decimal" autocomplete="off" required/>
+			</span>
+		}
+		@FieldSpan("full", "Message", "The email starts \"Dear "+ternary(e.Name == "", "customer", e.Name)+",\" and ends with the price and the reference. Leave a blank line between paragraphs.", f.Err("message")) {
+			<textarea name="message" rows="7" maxlength={ itoa(MaxPriceMessageLength) } required>{ f.Value("message") }</textarea>
+		}
+		<div class="form-actions full">
+			<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+			<button type="submit" class="btn btn-primary">
+				@Icon("send", 16)
+				<span class="when-idle">Send price</span>
+				<span class="when-busy">Sending…</span>
+			</button>
+		</div>
+	</form>
+}
+
+// enquiryFiles are the photos and videos sent with an enquiry: photos as
+// previews that open the original, videos to play, and a download link for
+// each. Browsers can't show iPhones' HEIC photos, so those are downloads.
+templ enquiryFiles(e *repository.AdminEnquiry, shown bool) {
+	if len(e.Files) > 0 {
+		<section class="card" aria-labelledby="enquiry-files">
+			<header class="card-header">
+				<h2 id="enquiry-files">Photos and videos</h2>
+				<p>Only signed-in staff can open these.</p>
+			</header>
+			<div class="card-body">
+				if !shown {
+					<p class="callout callout-warning">The customer's files can't be opened on this server.</p>
+				} else {
+					<ul class="file-grid">
+						for i, f := range e.Files {
+							<li class="file-tile">
+								switch FileKind(f.ContentType) {
+									case "photo":
+										<a class="file-view" href={ FileURL(e.Number, f.ID, "") } target="_blank" rel="noopener">
+											<img src={ FileURL(e.Number, f.ID, "/preview") } alt={ FileLabel(f.ContentType, i) + " sent with " + lowerFirst(EnquiryTitle(e.Kind, e.Number)) } loading="lazy" decoding="async"/>
+										</a>
+									case "video":
+										<video class="file-view" src={ FileURL(e.Number, f.ID, "") } controls preload="metadata" playsinline></video>
+									default:
+										<div class="file-view file-placeholder">
+											@Icon("image", 26)
+											<span>{ ternary(FileKind(f.ContentType) == "heic", "iPhone photo (HEIC): download it to open", "Download it to open") }</span>
+										</div>
+								}
+								<div class="file-meta">
+									<span>{ FileLabel(f.ContentType, i) } · { FileSize(f.Bytes) }</span>
+									<a href={ FileURL(e.Number, f.ID, "?download=1") } download>
+										@Icon("download", 14)
+										Download
+									</a>
+								</div>
+							</li>
+						}
+					</ul>
+				}
+			</div>
+		</section>
+	}
+}

@@ -376,3 +376,49 @@ func TestRedirects(t *testing.T) {
 		t.Errorf("a switched-off rule counted %d hits (%v)", hits, err)
 	}
 }
+
+// An enquiry is kept with its answers in the form's order and its files; a
+// file that can't be kept takes the enquiry with it.
+func TestCreateEnquiry(t *testing.T) {
+	r, tx := testRepo(t)
+	ctx := context.Background()
+	in := EnquiryInput{
+		Kind: KindQuote, Name: "Sam Smith", Email: "sam@example.com", Phone: "07554 002511", Postcode: "N12 9PY", Borough: "Barnet",
+		Address: "1 High Road", Message: "A sofa.", SourcePage: "/quote-price/",
+		Answers: []Answer{{Q: "Where is your waste located?", A: "Front garden"}, {Q: "Parking facility", A: "Driveway"}},
+		Files:   []EnquiryFile{{StorageKey: "enquiries/2026/12/a.jpg", ContentType: "image/jpeg", Bytes: 1234}},
+	}
+	first, err := r.CreateEnquiry(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kind, name, postcode, borough, page, answers string
+	if err := tx.QueryRow(ctx, `select kind, name, postcode, borough, source_page, answers::text from enquiries where number = $1`, first).
+		Scan(&kind, &name, &postcode, &borough, &page, &answers); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "quote" || name != "Sam Smith" || postcode != "N12 9PY" || borough != "Barnet" || page != "/quote-price/" ||
+		answers != `[{"a": "Front garden", "q": "Where is your waste located?"}, {"a": "Driveway", "q": "Parking facility"}]` {
+		t.Fatalf("kept %s %s %s %s %s %s", kind, name, postcode, borough, page, answers)
+	}
+	var files int
+	if err := tx.QueryRow(ctx, `select count(*) from enquiry_files f join enquiries e on e.id = f.enquiry_id where e.number = $1`, first).Scan(&files); err != nil || files != 1 {
+		t.Fatalf("files %d %v", files, err)
+	}
+	// No answers: an empty list, and the next number.
+	second, err := r.CreateEnquiry(ctx, EnquiryInput{Kind: KindContact, Name: "Eve", Email: "eve@example.com"})
+	if err != nil || second <= first {
+		t.Fatalf("second = %d, %v", second, err)
+	}
+	// The same storage key again: the file can't be kept, so neither is the enquiry.
+	var before int
+	_ = tx.QueryRow(ctx, `select count(*) from enquiries`).Scan(&before)
+	if _, err := r.CreateEnquiry(ctx, in); err == nil {
+		t.Fatal("a repeated storage key was kept")
+	}
+	var after int
+	_ = tx.QueryRow(ctx, `select count(*) from enquiries`).Scan(&after)
+	if after != before {
+		t.Fatalf("enquiries %d → %d: the failed one was kept", before, after)
+	}
+}

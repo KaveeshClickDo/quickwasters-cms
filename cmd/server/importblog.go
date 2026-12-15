@@ -77,6 +77,8 @@ func report(w io.Writer, s blogimport.Summary, dry bool) {
 	c := s.Changes
 	fmt.Fprintf(w, "in the text: %d quote boxes and %d scripts removed, %d image addresses made root-relative\n", c.QuoteBoxes, c.Scripts, c.Images)
 	fmt.Fprintf(w, "links: %d sent to their new address, %d removed (gone; text kept), %d made root-relative\n", c.Redirected, c.Removed, c.Relative)
+	fmt.Fprintf(w, "the brand spelled %q: %d times in the text, titles and SEO fields\n", blogimport.Brand, c.Brand)
+	fmt.Fprintf(w, "long dashes written as \" - \": %d in the text, titles and SEO fields\n", c.Dashes)
 	if len(s.NotInMap) > 0 {
 		fmt.Fprintf(w, "links to addresses the map doesn't list (kept): %d\n", len(s.NotInMap))
 		for _, a := range s.NotInMapSorted() {

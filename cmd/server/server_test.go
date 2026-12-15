@@ -3,16 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,11 +28,18 @@ type fakeDB struct{ err error }
 
 func (f fakeDB) Ping(context.Context) error { return f.err }
 
-// fakeAdmin serves the dashboard counts; the admin package tests the rest.
+// fakeAdmin serves the dashboard and the sidebar's count; the admin package
+// tests the rest.
 type fakeAdmin struct{ admin.Store }
 
 func (fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
-	return repository.AdminCounts{Blogs: 2, BlogCategories: 1, Users: 2}, nil
+	return repository.AdminCounts{Blogs: 2, BlogCategories: 1, Users: 2, NewEnquiries: 1}, nil
+}
+
+func (fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
+
+func (fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
+	return repository.AdminEnquiryPage{}, nil
 }
 
 var day = time.Date(2026, 5, 6, 14, 3, 42, 0, time.UTC)
@@ -62,21 +65,28 @@ func content() *fake.Content {
 
 // env is one test server with its fakes.
 type env struct {
-	h        http.Handler
-	logs     *bytes.Buffer
-	accounts *fake.Accounts
-	mail     *sentMail
-	now      time.Time
+	h         http.Handler
+	logs      *bytes.Buffer
+	accounts  *fake.Accounts
+	enquiries *fake.Enquiries
+	boroughs  *fakeBoroughs
+	private   string // the folder customers' files are kept in
+	mail      *sentMail
+	now       time.Time
 }
 
 type sentMail struct {
 	mu   sync.Mutex
 	msgs []mail.Message
+	err  error // when set, every email fails
 }
 
 func (s *sentMail) Send(_ context.Context, m mail.Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
 	s.msgs = append(s.msgs, m)
 	return nil
 }
@@ -97,14 +107,16 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 		t.Fatal(err)
 	}
 	hash, _ := auth.HashPassword("correct horse")
-	e := &env{logs: log, mail: &sentMail{}, now: time.Now(),
+	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), enquiries: &fake.Enquiries{}, private: t.TempDir(),
+		boroughs: &fakeBoroughs{known: map[string]string{"N12 9PY": "Barnet"}},
 		accounts: &fake.Accounts{Users: []repository.Account{
 			{User: auth.User{ID: "u1", Name: "Ann Other", Email: "ann@example.com", Role: auth.RoleCrew}, PasswordHash: hash},
 			{User: auth.User{ID: "u2", Name: "Ada Admin", Email: "ada@example.com", Role: auth.RoleOwner}, PasswordHash: hash},
 		}}}
-	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Accounts: e.accounts, AdminStore: fakeAdmin{}, Cache: c, Log: logger,
-		Secret: testSecret, Mail: e.mail, Store: storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
-		Now: func() time.Time { return e.now }})
+	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Enquiries: e.enquiries, Accounts: e.accounts,
+		AdminStore: fakeAdmin{}, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
+		Store:   storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
+		Private: storage.Private{Root: e.private}, Boroughs: e.boroughs, Now: func() time.Time { return e.now }})
 	return e
 }
 
@@ -158,18 +170,18 @@ func TestRoutes(t *testing.T) {
 		code int
 		want []string
 	}{
-		{"/blog/", 200, []string{"<title>Blog - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/blog/">`, `href="/sofa-disposal-tips/"`, "Sofa &lt;disposal&gt; tips", `href="/category/furniture/"`,
+		{"/blog/", 200, []string{"<title>Blog - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/blog/">`, `href="/sofa-disposal-tips/"`, "Sofa &lt;disposal&gt; tips", `href="/category/furniture/"`,
 			`<meta name="description" content="Tips and guides on rubbish removal, recycling and clearing homes and businesses in London, from Quick Wasters.">`,
 			`<meta name="robots" content="max-image-preview:large">`, `<body class="archive blog">`, `"@type":"CollectionPage"`, `"@type":"BreadcrumbList"`, "<h1>Blog</h1>"}},
-		{"/category/furniture/", 200, []string{"<title>Furniture - Quickwasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/">`,
+		{"/category/furniture/", 200, []string{"<title>Furniture - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/">`,
 			`<meta name="description" content="Furniture removal.">`, `<body class="archive category">`, "<h1>Furniture</h1>", `<span aria-current="page">Furniture</span>`}},
-		{"/category/empty/", 200, []string{"<title>Empty - Quickwasters</title>", `<meta name="robots" content="noindex">`,
+		{"/category/empty/", 200, []string{"<title>Empty - Quick Wasters</title>", `<meta name="robots" content="noindex">`,
 			`<meta name="description" content="Empty: articles and tips from the Quick Wasters blog.">`, "No posts yet."}},
-		{"/sofa-disposal-tips/", 200, []string{"<title>Sofa Disposal Tips - Quickwasters</title>", `<meta property="og:type" content="article">`, `content="2026-05-06T14:03:42Z"`, "1 min read", `<link rel="canonical" href="https://www.example.test/sofa-disposal-tips/">`,
+		{"/sofa-disposal-tips/", 200, []string{"<title>Sofa Disposal Tips - Quick Wasters</title>", `<meta property="og:type" content="article">`, `content="2026-05-06T14:03:42Z"`, "1 min read", `<link rel="canonical" href="https://www.example.test/sofa-disposal-tips/">`,
 			`"@type":"BlogPosting"`, `<meta name="robots" content="max-image-preview:large">`, `<body class="single single-post">`, "6 May 2026",
 			"Recent Posts", `<a class="wp-block-latest-posts__post-title" href="/no-seo/">`, `<!--# include virtual="/parts/blog-quote.html" -->`, `<!--# include virtual="/parts/blog-sidebar.html" -->`}},
 		{"/hidden-post/", 200, []string{`<meta name="robots" content="noindex">`}},
-		{"/no-seo/", 200, []string{"<title>A post without SEO fields - Quickwasters</title>", `<meta name="description" content="Its summary.">`,
+		{"/no-seo/", 200, []string{"<title>A post without SEO fields - Quick Wasters</title>", `<meta name="description" content="Its summary.">`,
 			`<meta property="og:image" content="https://www.example.test/wp-content/uploads/2016/09/a.jpg">`}},
 		{"/healthz", 200, []string{`"status":"ok"`}},
 		{"/no-such-page/", 404, []string{"Page not found", `<meta name="robots" content="noindex">`, `<body class="page">`}},
@@ -191,10 +203,14 @@ func TestRoutes(t *testing.T) {
 		}
 		// Every page carries the include lines nginx fills with the website's parts.
 		if strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
-			for _, part := range []string{"head", "schema", "header", "footer", "foot"} {
+			for _, part := range []string{"head", "schema", "header", "footer"} {
 				if strings.Count(body, `<!--# include virtual="/parts/`+part+`.html" -->`) != 1 {
 					t.Errorf("GET %s: the %s include line isn't there once", tc.path, part)
 				}
+			}
+			// The header's "Skip to main content" link goes to it.
+			if strings.Count(body, `<main id="qw-main">`) != 1 {
+				t.Errorf("GET %s: <main id=\"qw-main\"> isn't there once", tc.path)
 			}
 		}
 	}
@@ -376,57 +392,5 @@ func TestCrossSitePostsAreRejected(t *testing.T) {
 	e.h.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("cross-site admin delete = %d", w.Code)
-	}
-}
-
-// stamp signs a form's render time the way the contact handler checks it.
-func stamp(at time.Time) string {
-	ts := strconv.FormatInt(at.Unix(), 10)
-	m := hmac.New(sha256.New, testSecret)
-	m.Write([]byte("contact:" + ts))
-	return ts + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
-}
-
-func contactForm(stamp string) url.Values {
-	return url.Values{"t": {stamp}, "firstName": {"Eve"}, "lastName": {"Visitor"}, "email": {"eve@example.com"},
-		"subject": {"Sofa <question>"}, "message": {"Hello, can you collect a sofa next week?"}}
-}
-
-func TestContactForm(t *testing.T) {
-	e := newEnv(t, nil, nil, content())
-	s := stamp(e.now)
-	// Too fast: a bot.
-	if rec := post(e.h, "/api/forms/contact", contactForm(s)); rec.Code != 422 || len(e.mail.msgs) != 0 {
-		t.Fatalf("instant post: %d, %d mails", rec.Code, len(e.mail.msgs))
-	}
-	e.now = e.now.Add(10 * time.Second)
-	// Honeypot: looks sent, sends nothing.
-	trap := contactForm(s)
-	trap.Set("website", "http://spam.example")
-	if rec := post(e.h, "/api/forms/contact", trap); !strings.Contains(rec.Body.String(), "Your message has been sent") || len(e.mail.msgs) != 0 {
-		t.Fatal("honeypot post sent mail")
-	}
-	// Validation errors come back in the HTMX block.
-	bad := contactForm(s)
-	bad.Set("message", "short")
-	rec := post(e.h, "/api/forms/contact", bad, func(r *http.Request) { r.Header.Set("HX-Request", "true") })
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Message must be at least 10 characters") || strings.Contains(rec.Body.String(), "<html") {
-		t.Fatalf("validation block: %d %s", rec.Code, rec.Body.String())
-	}
-	// Success: notification to the office, receipt to the visitor, input escaped.
-	rec = post(e.h, "/api/forms/contact", contactForm(s))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your message has been sent") || len(e.mail.msgs) != 2 {
-		t.Fatalf("send: %d, %d mails", rec.Code, len(e.mail.msgs))
-	}
-	n := e.mail.msgs[0]
-	if n.To[0] != "office@example.test" || n.ReplyTo != "eve@example.com" || strings.Contains(n.HTML, "<question>") || e.mail.msgs[1].To[0] != "eve@example.com" {
-		t.Fatalf("notification %+v", n)
-	}
-	// Rate limit: 5 per 10 minutes per IP.
-	for i := 0; i < 5; i++ {
-		rec = post(e.h, "/api/forms/contact", contactForm(s))
-	}
-	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("6th message = %d", rec.Code)
 	}
 }

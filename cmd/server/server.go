@@ -22,6 +22,7 @@ import (
 	"quickwasters-cms/db/sqlc"
 	"quickwasters-cms/httpx"
 	"quickwasters-cms/mail"
+	"quickwasters-cms/postcodes"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/services"
 	"quickwasters-cms/storage"
@@ -40,13 +41,16 @@ type Deps struct {
 	Views      *web.Views
 	DB         Pinger
 	Content    repository.Content
+	Enquiries  repository.Enquiries
 	Accounts   repository.Accounts
 	AdminStore admin.Store
 	Cache      *cache.Cache // nil: no page cache
 	Log        *slog.Logger
-	Secret     []byte        // signs sessions and form stamps (JWT_SECRET)
-	Mail       mail.Sender   // enquiry emails
-	Store      storage.Store // nil: image uploads unavailable
+	Secret     []byte            // signs sessions and form stamps (JWT_SECRET)
+	Mail       mail.Sender       // enquiry emails
+	Store      storage.Store     // nil: image uploads unavailable
+	Private    storage.Private   // customers' photos and videos
+	Boroughs   web.BoroughFinder // a quote's borough from its postcode; nil: no lookup
 	Now        func() time.Time
 }
 
@@ -75,13 +79,17 @@ func NewHandler(d Deps) http.Handler {
 	clientIP := httpx.ClientIP(cfg.TrustedProxies)
 	secure := !cfg.IsDev()
 	sessions := &auth.Sessions{Secret: d.Secret, Secure: secure, Users: d.Accounts, Now: d.Now}
+	// Enquiries' emails: the forms' to the office and the customer, and the
+	// prices the office sends from the inbox.
+	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
 		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()},
 		Secret: d.Secret, ClientIP: clientIP,
-		Contact:      &services.Contact{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log},
-		ContactLimit: httpx.NewLimiter(5, 10*time.Minute),
-		Now:          d.Now,
+		Enquiries:    enquiryMail,
+		EnquiryStore: d.Enquiries, Private: d.Private, Boroughs: d.Boroughs,
+		FormLimit: httpx.NewLimiter(5, 10*time.Minute),
+		Now:       d.Now,
 	}
 	var uploader *services.ImageUploader
 	if d.Store != nil {
@@ -117,15 +125,17 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /sitemap-blog.xml", h.BlogSitemap)
 	mux.HandleFunc("GET /robots.txt", h.Robots)
 
-	// Forms on the website's pages post here.
-	mux.HandleFunc("POST /api/forms/contact", h.ContactSubmit)
+	// Forms on the website's pages post here (contact, quote, data-request),
+	// with the time stamp nginx writes into them.
+	mux.HandleFunc("GET /api/forms/stamp", h.FormStamp)
+	mux.HandleFunc("POST /api/forms/{form}", h.FormSubmit)
 
 	if dir, ok := d.Store.(storage.Dir); ok && cfg.IsDev() {
 		// Development uploads (production writes to the storage bucket).
 		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(dir.Root))))
 	}
 
-	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Log: d.Log, Secure: secure,
+	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)
@@ -217,14 +227,23 @@ func Run(ctx context.Context) error {
 	case cfg.IsDev():
 		store = storage.Dir{Root: "workspace/uploads", BaseURL: strings.TrimRight(cfg.SiteURL, "/") + "/uploads"}
 	}
+	private := storage.Private{Root: cfg.PrivateDir}
+	if private.Root == "" { // dev only: config requires PRIVATE_DIR in production
+		private.Root = "workspace/private"
+	}
+	// The borough of a quote's postcode, from postcodes.io: only when it's set.
+	var boroughs web.BoroughFinder
+	if cfg.PostcodesURL != "" {
+		boroughs = &postcodes.Client{BaseURL: cfg.PostcodesURL}
+	}
 	repo := repository.NewPostgres(pool)
 	log.Info("starting", "env", cfg.Env, "addr", cfg.ListenAddr, "templates", len(views.Names()),
-		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache)
+		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache, "borough_lookup", boroughs != nil)
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
-		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Accounts: repo, AdminStore: repo,
-			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store}),
+		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Enquiries: repo, Accounts: repo, AdminStore: repo,
+			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store, Private: private, Boroughs: boroughs}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute, // image uploads from phones
 		WriteTimeout:      30 * time.Second,

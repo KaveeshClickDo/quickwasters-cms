@@ -209,11 +209,11 @@ func (h *Handlers) blogList(w http.ResponseWriter, r *http.Request, cat *reposit
 	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: bodyClass, Page: view})
 }
 
-// listTitle is the title of page n of a list: "Blog - Quickwasters", then
-// "Blog - Page 2 - Quickwasters".
+// listTitle is the title of page n of a list: "Blog - Quick Wasters", then
+// "Blog - Page 2 - Quick Wasters".
 func listTitle(title string, n int) string {
 	if n > 1 {
-		title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(title), "- "+SiteName))
+		title, _ = withoutSiteName(strings.TrimSpace(title))
 		title += " - Page " + strconv.Itoa(n)
 	}
 	return PageTitle(title)
@@ -261,7 +261,7 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own, Related: related, Recent: recent}
 
 	m := DefaultMeta(own)
-	title, desc := blog.SEOTitle, blog.MetaDescription
+	title, desc := OwnTitle(blog.SEOTitle), blog.MetaDescription
 	if title == "" {
 		title = PageTitle(blog.Title)
 	}

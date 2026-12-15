@@ -3,7 +3,8 @@
 -- name: AdminCounts :one
 select (select count(*) from blog_posts)::bigint as blogs,
        (select count(*) from blog_categories)::bigint as blog_categories,
-       (select count(*) from users)::bigint as users;
+       (select count(*) from users)::bigint as users,
+       (select count(*) from enquiries where status = 'new')::bigint as new_enquiries;
 
 -- ---- Blog categories --------------------------------------------------------
 

@@ -49,10 +49,12 @@ In development:
 
 - Emails are written to the log instead of being sent. The forms' emails go to made-up addresses
   (`office@example.test`, from `website@example.test`), so a form can be sent all the way through.
-- Uploaded images go to `workspace/uploads/`.
+- Uploaded images go to `workspace/uploads/`, and the photos and videos sent with a quote to `workspace/private/`.
 - The blog templates are read from `web/templates/` on every request, so a change shows when you reload the page.
 - If `quickwasters-website` is next to this folder, its `site/` folder is `SITE_DIR`, so the admin refuses a post
   address that one of its pages has, as on the server.
+- Quotes get no borough unless you start with `POSTCODES_IO_URL=https://api.postcodes.io go run ./tools/dev`. Each
+  quote you send then asks postcodes.io for its postcode's borough.
 
 Settings already in your environment are kept (`PAGE_CACHE=on go run ./tools/dev`), with three exceptions:
 
@@ -68,7 +70,8 @@ The sample blog is in `db/devdata/`. Everything in it is made up. Customer data 
 ## Settings
 Every setting is an environment variable, listed with what it does in `.env.example` and checked in
 `config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
-to start without its session key, email settings, image storage and the website's `site/` folder (`SITE_DIR`).
+to start without its session key, email settings, image storage, the website's `site/` folder (`SITE_DIR`) and the
+folder for customers' photos (`PRIVATE_DIR`, outside the website's folder).
 nginx sends a page from that folder before it asks the CMS, so the admin refuses a post address a page has, or one
 the site uses itself (`/blog/`, `/admin/`). In production, the first owner account is made with
 `quickwasters-cms create-admin`, which asks for an email, a name and a password.
@@ -78,7 +81,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the contact form endpoint, the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
+| `web/` | The public side: blog list, category and post pages, the website's forms (`forms.go`), the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
 | `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
@@ -86,6 +89,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `auth/` | Passwords, the session cookie and the signed-in user |
 | `services/` | Enquiry emails and image uploads |
 | `mail/`, `storage/`, `images/` | Sending email (Resend), storing files (Google Cloud Storage, or a folder in development), image sizes (WebP) |
+| `postcodes/` | A postcode's borough, from postcodes.io |
 | `cache/` | The in-memory page cache, emptied on every admin change |
 | `httpx/` | Small HTTP helpers: middleware, route groups, the client IP behind nginx, rate limits |
 | `richtext/` | Cleans the HTML written in the post editor |
@@ -96,17 +100,43 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
 | `tools/querylist/`, `internal/querylist/` | Generates the list of queries the start-up check prepares |
 
+## The website's forms
+The contact (`/contact-us/`), quote (`/quote-price/`) and data request (`/privacy-policy/`) forms post to
+`POST /api/forms/contact`, `/api/forms/quote` and `/api/forms/data-request`, with the pages' own field names
+(`web/forms.go` lists each form's fields). Each post is checked again: required answers, lengths, email addresses,
+UK phone numbers and postcodes, and the answers a list offers. A post that passes is kept as an enquiry (the
+`enquiries` table, with every other answer in the form's order) before any email is sent, so nothing is lost if
+sending fails. Then the office gets every answer by email, with replies going to the customer, and the customer gets a
+copy with the enquiry's reference. The quote form's photos and videos are checked by their first bytes (phones' HEIC
+photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, in the order they were sent. Nothing public serves that folder: the
+admin shows the files to signed-in staff. The office works the enquiries in the admin's inbox, `/admin/enquiries`
+(`web/admin/README.md`).
+
+A quote's borough comes from its postcode, through postcodes.io (`POSTCODES_IO_URL`, `postcodes/`). Before the quote is
+kept, the CMS sends the postcode, and nothing else, and waits 2 seconds at most. A postcode it doesn't know, a slow or
+failed lookup, or no setting leaves the borough empty, and the quote goes on as usual. Northern Ireland's postcodes
+(BT) are never sent, as their data is free for non-commercial use only. The office's email and the inbox show the
+borough, and the inbox filters by it. For a London postcode it is the borough; elsewhere, the council area. A postcode
+that a boundary splits counts in the area of its centre. The data is the ONS Postcode Directory, used under the OS
+OpenData licence: Contains OS data © Crown copyright and database right; Contains Royal Mail data © Royal Mail
+copyright and database right; Contains National Statistics data © Crown copyright and database right.
+
+Against spam: a hidden field that people leave empty (`website`), a limit of 5 forms per 10 minutes from one
+address, and a time stamp the CMS signs: a form sent back sooner than 3 seconds after its page was drawn, or later than
+a day, is refused. The pages are static files, so nginx writes the stamp into each form as it sends the page: the
+website's forms include `GET /api/forms/stamp` (server-side includes).
+
 ## The public pages
 The blog, its 404 page and the form replies use the old site's theme markup, so they look like the website's pages.
 The layout (`web/templates/layout/layout.html`) prints include lines for the website's parts, which nginx fills in:
-`head.html` (the theme's stylesheets and the blog's own) and `schema.html` in the head, then `header.html`, the page,
-`footer.html` and `foot.html` (what the website's pages load after their footer). A post adds `blog-quote.html`, the
-quote box under it, and `blog-sidebar.html`, the picture in its sidebar. The parts are files of `quickwasters-website`
-and are edited there.
+`head.html` (the theme's stylesheets, the blog's own, and the header and footer's) and `schema.html` in the head,
+then `header.html`, the page in `<main id="qw-main">` (where the header's "Skip to main content" link goes), and
+`footer.html`. A post adds `blog-quote.html`, the quote box under it, and `blog-sidebar.html`, the picture in its
+sidebar. The parts are files of `quickwasters-website` and are edited there.
 
 Each page writes its own search tags:
-- titles such as `Blog - Quickwasters` and `Blog - Page 2 - Quickwasters`; a post or category uses its own SEO title
-  and description when it has one;
+- titles such as `Blog - Quick Wasters` and `Blog - Page 2 - Quick Wasters`; a post or category uses its own SEO title
+  and description when it has one (a title ending in the old spelling, "- Quickwasters", is spelled the site's way);
 - `max-image-preview:large` for pages search engines may show, and `noindex` for posts marked "hide from Google",
   categories with no posts, the 404 page and the form replies;
 - structured data (JSON-LD): BlogPosting on a post, CollectionPage on `/blog/` and the categories, and a
@@ -180,6 +210,9 @@ What it does to each post (package `blogimport`):
 - The quote box that 20 posts carried is removed (the blog pages show their own), and so is schema pasted into the
   text. Of the classes, only WordPress's image placement ones stay. The text is then cleaned as the editor's save
   cleans it.
+- The brand is spelled "Quick Wasters" in its text, title, SEO fields and picture descriptions, as on the website's
+  pages (and in the categories); addresses and handles keep the old spelling (`@Quickwasters_uk`).
+- A long dash "—" becomes a spaced hyphen, in the text, titles, SEO fields and categories, as on the website's pages.
 - If a post's words would change in any other way, it stops and writes nothing.
 
 Posts are published with their WordPress dates, and their last change is WordPress's modified date. A post or

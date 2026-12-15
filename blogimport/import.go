@@ -43,6 +43,22 @@ func Prepare(e *Export, m Addresses) ([]Prepared, Summary, error) {
 		if err != nil {
 			return nil, s, fmt.Errorf("post %s: %w", p.Slug, err)
 		}
+		for _, f := range []*string{&p.Title, &p.SEO.Title, &p.SEO.Description} {
+			var n, d int
+			*f, n = SpellBrand(*f)
+			*f, d = Dashes(*f)
+			ch.Brand += n
+			ch.Dashes += d
+		}
+		if p.CoverImage != nil {
+			cover := *p.CoverImage
+			var n, d int
+			cover.Alt, n = SpellBrand(cover.Alt)
+			cover.Alt, d = Dashes(cover.Alt)
+			ch.Brand += n
+			ch.Dashes += d
+			p.CoverImage = &cover
+		}
 		pr := Prepared{Post: p, Content: content, Changes: ch}
 		base, err := url.Parse(p.URL)
 		if err != nil {
@@ -67,8 +83,28 @@ func Prepare(e *Export, m Addresses) ([]Prepared, Summary, error) {
 		s.Changes.Add(ch)
 		out = append(out, pr)
 	}
+	for _, c := range e.Categories {
+		_, n, d := spellCategory(c)
+		s.Changes.Brand += n
+		s.Changes.Dashes += d
+	}
 	s.Posts = len(out)
 	return out, s, nil
+}
+
+// spellCategory spells the brand and writes " - " for long dashes in a
+// category's name, description and SEO fields, and returns how many of each it
+// changed.
+func spellCategory(c Category) (Category, int, int) {
+	brand, dashes := 0, 0
+	for _, f := range []*string{&c.Name, &c.Description, &c.SEO.Title, &c.SEO.Description} {
+		var n, d int
+		*f, n = SpellBrand(*f)
+		*f, d = Dashes(*f)
+		brand += n
+		dashes += d
+	}
+	return c, brand, dashes
 }
 
 // Beginner starts a transaction: a pool, or a transaction (which starts a
@@ -91,6 +127,7 @@ func Import(ctx context.Context, db Beginner, e *Export, m Addresses) (Summary, 
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		ids := map[string]string{} // category slug → id
 		for _, c := range e.Categories {
+			c, _, _ = spellCategory(c)
 			var id string
 			var added bool
 			err := tx.QueryRow(ctx, `insert into blog_categories (name, slug, description, seo_title, meta_description)

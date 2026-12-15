@@ -8,12 +8,26 @@ import (
 
 func TestPageTitle(t *testing.T) {
 	for in, want := range map[string]string{
-		"Blog":                        "Blog - Quickwasters",
-		"Sofa Removal - Quickwasters": "Sofa Removal - Quickwasters",
-		"":                            SiteName,
+		"Blog":                         "Blog - Quick Wasters",
+		"Sofa Removal - Quick Wasters": "Sofa Removal - Quick Wasters",
+		"Sofa Removal - Quickwasters":  "Sofa Removal - Quick Wasters", // the old spelling, as typed before
+		"":                             SiteName,
+		"- Quickwasters":               SiteName,
 	} {
 		if got := PageTitle(in); got != want {
 			t.Errorf("PageTitle(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestOwnTitle(t *testing.T) {
+	for in, want := range map[string]string{
+		"Old Sofas - Quickwasters":  "Old Sofas - Quick Wasters",
+		"Old Sofas - Quick Wasters": "Old Sofas - Quick Wasters",
+		"Old Sofas | Our Guide":     "Old Sofas | Our Guide", // typed in full: no ending added
+	} {
+		if got := OwnTitle(in); got != want {
+			t.Errorf("OwnTitle(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

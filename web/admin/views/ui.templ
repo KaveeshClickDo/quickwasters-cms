@@ -149,6 +149,26 @@ templ FieldSpan(class, label, hint, err string) {
 	</label>
 }
 
+// PasswordField is a password input with an eye button that shows and hides what was typed. The button is hidden
+// until admin.js runs and shows it; without the script the field is a plain password field. It isn't inside the
+// label, which may hold only the one control.
+templ PasswordField(class, label, name, autocomplete string) {
+	<div class={ "field", class }>
+		<label class="field-label" for={ "field-" + name }>{ label }</label>
+		<div class="password-field">
+			<input type="password" id={ "field-" + name } name={ name } required autocomplete={ autocomplete }/>
+			<button type="button" class="password-toggle" data-password-toggle aria-controls={ "field-" + name } aria-label="Show password" aria-pressed="false" hidden>
+				<span class="when-hidden">
+					@Icon("eye", 18)
+				</span>
+				<span class="when-shown">
+					@Icon("eye-off", 18)
+				</span>
+			</button>
+		</div>
+	</div>
+}
+
 // CheckField posts "false" when unchecked (hidden input first; the last value wins).
 templ CheckField(name, label string, checked bool) {
 	<label class="check-field">
@@ -217,7 +237,7 @@ templ DetailRow(label, value string, mono bool) {
 		<dt>{ label }</dt>
 		<dd class={ templ.KV("mono", mono) }>
 			if value == "" {
-				—
+				Not set
 			} else {
 				{ value }
 			}

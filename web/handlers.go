@@ -11,6 +11,7 @@ import (
 	"quickwasters-cms/httpx"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/services"
+	"quickwasters-cms/storage"
 )
 
 // Handlers serve the public pages and forms.
@@ -21,10 +22,13 @@ type Handlers struct {
 	Images  ImageVariants
 	Log     *slog.Logger
 
-	Secret       []byte // signs form stamps (the session secret)
-	Contact      *services.Contact
+	Secret       []byte               // signs form stamps (the session secret)
+	Enquiries    *services.Enquiries  // the emails about what the forms send
+	EnquiryStore repository.Enquiries // keeps what the forms send
+	Private      storage.Private      // keeps the photos and videos sent with them
+	Boroughs     BoroughFinder        // finds a quote's borough from its postcode; nil: no lookup
 	ClientIP     func(*http.Request) string
-	ContactLimit *httpx.Limiter
+	FormLimit    *httpx.Limiter   // forms per address
 	Now          func() time.Time // tests; nil means time.Now
 }
 

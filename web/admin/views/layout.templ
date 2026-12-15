@@ -8,7 +8,7 @@ import (
 templ head(title, assetVersion string) {
 	<meta charset="utf-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1"/>
-	<meta name="theme-color" content="#0f2a22"/>
+	<meta name="theme-color" content="#0b1911"/>
 	<meta name="robots" content="noindex, nofollow"/>
 	// 422 responses carry a re-rendered form with field errors, so they swap.
 	<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"422","swap":true},{"code":"[23]..","swap":true},{"code":"[45]..","swap":false,"error":true}],"historyCacheSize":0}'/>
@@ -89,6 +89,9 @@ templ Page(shell Shell, collapsed bool) {
 									<a href={ templ.SafeURL(item.Href) } class={ templ.KV("active", isActive(shell.Path, item.Href)) } title={ item.Label }>
 										@Icon(item.Icon, 17)
 										<span>{ item.Label }</span>
+										if NavCount(shell, item) > 0 {
+											<span class="nav-count">{ itoa(NavCount(shell, item)) }<span class="visually-hidden">{ " new" }</span></span>
+										}
 									</a>
 								}
 							</div>

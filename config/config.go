@@ -9,6 +9,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/mail"
 	"net/url"
 	"os"
@@ -29,15 +30,21 @@ type Config struct {
 	TemplateDir string
 	// SiteDir is the website's site/ folder, which nginx serves. A post can't
 	// take the address of one of its pages: nginx would send the page instead.
-	SiteDir  string
-	Contact  ContactConfig
-	Auth     AuthConfig
-	Storage  StorageConfig
-	Mail     MailConfig
-	Timezone *time.Location
+	SiteDir string
+	// PrivateDir keeps the photos and videos customers send with an enquiry:
+	// a folder outside the website's, which only the CMS reads.
+	PrivateDir string
+	Contact    ContactConfig
+	Auth       AuthConfig
+	Storage    StorageConfig
+	Mail       MailConfig
+	Timezone   *time.Location
 	// PageCache turns on the in-memory page cache (PAGE_CACHE=on|off). It
 	// defaults to on in production and off in dev.
 	PageCache bool
+	// PostcodesURL is the postcodes.io API (https://api.postcodes.io), asked
+	// for the borough of a quote's postcode. Empty: no lookup.
+	PostcodesURL string
 }
 
 // ContactConfig says where enquiry emails go and who they come from.
@@ -94,6 +101,7 @@ func load(get func(string) string) (*Config, error) {
 		TrustedProxies: list(str("TRUSTED_PROXIES", "127.0.0.1,::1")),
 		TemplateDir:    str("TEMPLATE_DIR", ""),
 		SiteDir:        str("SITE_DIR", ""),
+		PrivateDir:     str("PRIVATE_DIR", ""),
 		Contact: ContactConfig{
 			ToEmail:   str("CONTACT_TO_EMAIL", ""),
 			FromEmail: str("CONTACT_FROM_EMAIL", ""),
@@ -104,7 +112,8 @@ func load(get func(string) string) (*Config, error) {
 			CredentialsFile: str("GOOGLE_APPLICATION_CREDENTIALS", ""),
 			ImageVariants:   str("IMAGE_VARIANTS", "") == "true",
 		},
-		Mail: MailConfig{ResendAPIKey: str("RESEND_API_KEY", "")},
+		Mail:         MailConfig{ResendAPIKey: str("RESEND_API_KEY", "")},
+		PostcodesURL: strings.TrimRight(str("POSTCODES_IO_URL", ""), "/"),
 	}
 	switch str("PAGE_CACHE", "") {
 	case "on":
@@ -157,6 +166,17 @@ func (c *Config) validate() error {
 	if (c.Storage.Bucket == "") != (c.Storage.CredentialsFile == "") {
 		errs = append(errs, errors.New("GOOGLE_CLOUD_BUCKET and GOOGLE_APPLICATION_CREDENTIALS go together"))
 	}
+	if c.PostcodesURL != "" {
+		u, err := url.Parse(c.PostcodesURL)
+		switch {
+		case err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+			errs = append(errs, fmt.Errorf("POSTCODES_IO_URL must be an absolute http(s) URL, got %q", c.PostcodesURL))
+		case c.Env == "prod" && u.Scheme != "https" && !loopback(u.Hostname()):
+			// Customers' postcodes never cross the internet unencrypted; a
+			// copy of postcodes.io on the server itself may use http.
+			errs = append(errs, errors.New("POSTCODES_IO_URL must use https in production, unless it is on this server"))
+		}
+	}
 	if c.Env == "prod" {
 		for _, req := range []struct{ key, value string }{
 			{"JWT_SECRET", c.Auth.JWTSecret},
@@ -166,6 +186,7 @@ func (c *Config) validate() error {
 			{"GOOGLE_CLOUD_BUCKET", c.Storage.Bucket},
 			{"GOOGLE_APPLICATION_CREDENTIALS", c.Storage.CredentialsFile},
 			{"SITE_DIR", c.SiteDir},
+			{"PRIVATE_DIR", c.PrivateDir},
 		} {
 			if req.value == "" {
 				errs = append(errs, fmt.Errorf("%s is required in production", req.key))
@@ -176,6 +197,15 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// loopback reports whether host is this machine.
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func list(s string) []string {
