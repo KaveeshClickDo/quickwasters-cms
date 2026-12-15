@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -47,23 +48,34 @@ func knownOption(value string, options []views.StatusOption) string {
 	return ""
 }
 
-// enquiryFilter reads the inbox's filter from its address.
-func enquiryFilter(r *http.Request) repository.EnquiryFilter {
+// enquiryFilter reads the inbox's filter from its address. A borough is kept
+// only when an enquiry has it (boroughs), as a status or form must be known.
+func enquiryFilter(r *http.Request, boroughs []string) repository.EnquiryFilter {
 	q := r.URL.Query()
 	page, err := strconv.Atoi(q.Get("page"))
 	if err != nil || page < 1 {
 		page = 1
 	}
+	borough := q.Get("borough")
+	if !slices.Contains(boroughs, borough) {
+		borough = ""
+	}
 	return repository.EnquiryFilter{
-		Status: knownOption(q.Get("status"), views.EnquiryStatuses),
-		Kind:   knownOption(q.Get("kind"), views.EnquiryKinds),
-		Query:  q.Get("q"),
-		Page:   page,
+		Status:  knownOption(q.Get("status"), views.EnquiryStatuses),
+		Kind:    knownOption(q.Get("kind"), views.EnquiryKinds),
+		Borough: borough,
+		Query:   q.Get("q"),
+		Page:    page,
 	}
 }
 
 func (a *Admin) enquiriesPage(w http.ResponseWriter, r *http.Request) {
-	f := enquiryFilter(r)
+	boroughs, err := a.Store.AdminEnquiryBoroughs(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	f := enquiryFilter(r, boroughs)
 	res, err := a.Store.AdminEnquiries(r.Context(), f)
 	if err != nil {
 		a.fail(w, r, err)
@@ -76,7 +88,7 @@ func (a *Admin) enquiriesPage(w http.ResponseWriter, r *http.Request) {
 	pages := (res.Total + repository.InboxPageSize - 1) / repository.InboxPageSize
 	a.page(w, r, "Enquiries", views.EnquiriesPage(views.EnquiriesData{
 		ListData: views.ListData{Path: r.URL.RequestURI(), Query: f.Query, Count: count, Total: res.Total},
-		Status:   f.Status, Kind: f.Kind, Page: f.Page, Pages: pages, Rows: res.Rows,
+		Status:   f.Status, Kind: f.Kind, Borough: f.Borough, Boroughs: boroughs, Page: f.Page, Pages: pages, Rows: res.Rows,
 	}))
 }
 

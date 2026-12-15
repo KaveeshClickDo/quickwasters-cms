@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -15,11 +16,35 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"quickwasters-cms/repository"
 )
+
+// fakeBoroughs stands in for postcodes.io: it answers from known, or fails
+// with err, and keeps each postcode asked for and how long it could wait.
+type fakeBoroughs struct {
+	mu    sync.Mutex
+	known map[string]string
+	err   error
+	asked []string
+	waits []time.Duration
+}
+
+func (f *fakeBoroughs) Borough(ctx context.Context, postcode string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, postcode)
+	if d, ok := ctx.Deadline(); ok {
+		f.waits = append(f.waits, time.Until(d))
+	}
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.known[postcode], nil
+}
 
 // stamp signs a form's render time the way the forms check it.
 func stamp(at time.Time) string {
@@ -171,6 +196,16 @@ func TestQuoteForm(t *testing.T) {
 	if !strings.Contains(e.mail.msgs[0].HTML, "2 kept with the enquiry") || !strings.Contains(e.mail.msgs[0].Subject, "Quote request 1001 from Sam Smith") {
 		t.Fatalf("office email %+v", e.mail.msgs[0])
 	}
+	// The postcode's borough, looked up once with a short wait, for the office only.
+	if got.Borough != "Barnet" || len(e.boroughs.asked) != 1 || e.boroughs.asked[0] != "N12 9PY" {
+		t.Fatalf("borough %q, asked %q", got.Borough, e.boroughs.asked)
+	}
+	if w := e.boroughs.waits[0]; w <= 0 || w > 2*time.Second {
+		t.Errorf("the lookup could wait %s", w)
+	}
+	if !strings.Contains(e.mail.msgs[0].HTML, "Barnet") || strings.Contains(e.mail.msgs[1].HTML, "Barnet") {
+		t.Error("the borough belongs in the office's email only")
+	}
 	// Not a photo, an answer not in the list, a postcode that isn't one: nothing kept.
 	bad := quoteForm(s)
 	bad.Set("select-1", "the moon")
@@ -180,6 +215,9 @@ func TestQuoteForm(t *testing.T) {
 	if rec.Code != 422 || len(e.enquiries.Saved) != 1 || !strings.Contains(body, "please enter a UK postcode") ||
 		!strings.Contains(body, "Where is your waste located?: please choose one of the answers.") || !strings.Contains(body, "notes.txt isn&#39;t a photo") {
 		t.Fatalf("bad quote: %d %s", rec.Code, body)
+	}
+	if len(e.boroughs.asked) != 1 {
+		t.Errorf("a quote with mistakes was looked up: %q", e.boroughs.asked)
 	}
 	// The database fails: not sent, no email, no file left behind.
 	e.enquiries.Err = errors.New("database down")
@@ -196,6 +234,33 @@ func TestQuoteForm(t *testing.T) {
 	})
 	if n != 2 {
 		t.Fatalf("%d files kept, want the first quote's 2", n)
+	}
+}
+
+// The borough never stops a quote: with no postcode, or when the lookup
+// fails, the quote is kept and sent without one, and the log holds no postcode.
+func TestQuoteFormBorough(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	s := stamp(e.now)
+	e.now = e.now.Add(time.Minute)
+	noPostcode := quoteForm(s)
+	noPostcode.Del("text-1")
+	if rec := post(e.h, "/api/forms/quote", noPostcode); rec.Code != 200 || e.enquiries.Saved[0].Borough != "" || len(e.boroughs.asked) != 0 {
+		t.Fatalf("no postcode: %d, asked %q", rec.Code, e.boroughs.asked)
+	}
+	e.boroughs.err = errors.New("postcodes.io: status 502")
+	if rec := post(e.h, "/api/forms/quote", quoteForm(s)); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your quote request has been sent") {
+		t.Fatalf("failed lookup: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := e.enquiries.Saved[1]; got.Borough != "" || got.Postcode != "N12 9PY" || len(e.mail.msgs) != 4 || strings.Contains(e.mail.msgs[2].HTML, "Borough") {
+		t.Fatalf("failed lookup: kept %+v, %d mails", got, len(e.mail.msgs))
+	}
+	if logs := e.logs.String(); !strings.Contains(logs, "borough lookup") || !strings.Contains(logs, "status 502") || strings.Contains(logs, "N12") {
+		t.Fatalf("log: %s", logs)
+	}
+	// The other forms have no postcode to look up.
+	if rec := post(e.h, "/api/forms/contact", contactForm(s)); rec.Code != 200 || len(e.boroughs.asked) != 1 {
+		t.Fatalf("contact form: %d, asked %q", rec.Code, e.boroughs.asked)
 	}
 }
 

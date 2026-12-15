@@ -17,6 +17,10 @@ templ EnquiriesPage(d EnquiriesData) {
 				@SearchBox("q", d.Query, "Search enquiries")
 				@StatusFilter("status", d.Status, "All but spam", EnquiryStatuses)
 				@StatusFilter("kind", d.Kind, "All forms", EnquiryKinds)
+				// Once an enquiry has a borough (from its postcode).
+				if len(d.Boroughs) > 0 {
+					@StatusFilter("borough", d.Borough, "All boroughs", BoroughOptions(d.Boroughs))
+				}
 			}
 			// Swapped in with the results after each search or filter, so the
 			// link always exports what the list shows.

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -23,7 +24,8 @@ import (
 
 // The website's forms post here: the contact, quote and data request forms.
 // Each one is checked again (the pages' own checks can be skipped), kept as an
-// enquiry, and sent to the office by email with a copy to the visitor.
+// enquiry, and sent to the office by email with a copy to the visitor. A
+// quote's postcode is looked up for its borough before it's kept.
 //
 // Against spam: a hidden field people leave empty ("website"), a time stamp
 // the CMS signs, which a person can't send back sooner than minFillTime, and a
@@ -41,6 +43,16 @@ const (
 	maxFileBytes    = 25 << 20
 	formMemoryBytes = 8 << 20 // uploads beyond this wait in temporary files
 )
+
+// BoroughFinder finds the borough a postcode is in (postcodes.Client): "" when
+// it isn't known. Its errors never hold the postcode.
+type BoroughFinder interface {
+	Borough(ctx context.Context, postcode string) (string, error)
+}
+
+// boroughWait is the longest a form waits for its postcode's borough. A slow
+// or failed lookup leaves the borough empty; it never stops the form.
+const boroughWait = 2 * time.Second
 
 // Checks a field's answer must pass.
 const (
@@ -291,6 +303,7 @@ func (h *Handlers) submit(r *http.Request, w http.ResponseWriter, form siteForm,
 	}
 
 	in.SourcePage = form.Page
+	in.Borough = h.borough(r.Context(), in.Postcode)
 	saved, err := h.keepFiles(files, now)
 	if err != nil {
 		h.Log.Error("form files", "form", form.Kind, "err", err)
@@ -311,11 +324,27 @@ func (h *Handlers) submit(r *http.Request, w http.ResponseWriter, form siteForm,
 	// Kept: a failed email loses nothing, so the visitor still sees it sent.
 	if err := h.Enquiries.Notify(r.Context(), services.Enquiry{
 		Number: number, Form: form.Title, Name: in.Name, Email: in.Email, Fields: fields,
-		Files: len(saved), Page: form.Page, When: now,
+		Borough: in.Borough, Files: len(saved), Page: form.Page, When: now,
 	}); err != nil {
 		h.Log.Error("form email", "form", form.Kind, "enquiry", number, "err", err)
 	}
 	return http.StatusOK
+}
+
+// borough is the borough of a form's postcode, or "" when there is no
+// postcode, no lookup, or no answer in time.
+func (h *Handlers) borough(ctx context.Context, postcode string) string {
+	if h.Boroughs == nil || postcode == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, boroughWait)
+	defer cancel()
+	b, err := h.Boroughs.Borough(ctx, postcode)
+	if err != nil {
+		h.Log.Warn("borough lookup", "err", err) // the error holds no postcode
+		return ""
+	}
+	return b
 }
 
 // readForm checks each field and fills the enquiry, and returns every answer

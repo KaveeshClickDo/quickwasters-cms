@@ -22,6 +22,7 @@ import (
 	"quickwasters-cms/db/sqlc"
 	"quickwasters-cms/httpx"
 	"quickwasters-cms/mail"
+	"quickwasters-cms/postcodes"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/services"
 	"quickwasters-cms/storage"
@@ -45,10 +46,11 @@ type Deps struct {
 	AdminStore admin.Store
 	Cache      *cache.Cache // nil: no page cache
 	Log        *slog.Logger
-	Secret     []byte          // signs sessions and form stamps (JWT_SECRET)
-	Mail       mail.Sender     // enquiry emails
-	Store      storage.Store   // nil: image uploads unavailable
-	Private    storage.Private // customers' photos and videos
+	Secret     []byte            // signs sessions and form stamps (JWT_SECRET)
+	Mail       mail.Sender       // enquiry emails
+	Store      storage.Store     // nil: image uploads unavailable
+	Private    storage.Private   // customers' photos and videos
+	Boroughs   web.BoroughFinder // a quote's borough from its postcode; nil: no lookup
 	Now        func() time.Time
 }
 
@@ -85,7 +87,7 @@ func NewHandler(d Deps) http.Handler {
 		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()},
 		Secret: d.Secret, ClientIP: clientIP,
 		Enquiries:    enquiryMail,
-		EnquiryStore: d.Enquiries, Private: d.Private,
+		EnquiryStore: d.Enquiries, Private: d.Private, Boroughs: d.Boroughs,
 		FormLimit: httpx.NewLimiter(5, 10*time.Minute),
 		Now:       d.Now,
 	}
@@ -229,14 +231,19 @@ func Run(ctx context.Context) error {
 	if private.Root == "" { // dev only: config requires PRIVATE_DIR in production
 		private.Root = "workspace/private"
 	}
+	// The borough of a quote's postcode, from postcodes.io: only when it's set.
+	var boroughs web.BoroughFinder
+	if cfg.PostcodesURL != "" {
+		boroughs = &postcodes.Client{BaseURL: cfg.PostcodesURL}
+	}
 	repo := repository.NewPostgres(pool)
 	log.Info("starting", "env", cfg.Env, "addr", cfg.ListenAddr, "templates", len(views.Names()),
-		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache)
+		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache, "borough_lookup", boroughs != nil)
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Enquiries: repo, Accounts: repo, AdminStore: repo,
-			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store, Private: private}),
+			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store, Private: private, Boroughs: boroughs}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute, // image uploads from phones
 		WriteTimeout:      30 * time.Second,

@@ -43,12 +43,13 @@ func StatusLabel(status string) string {
 
 // EnquiryFilter is what the inbox shows.
 type EnquiryFilter struct {
-	Status string // one status; "" is every enquiry but spam
-	Kind   string // one kind; "" is every kind
-	Query  string // words to search for; "" is everything
-	Page   int    // from 1
-	All    bool   // every enquiry it matches, not one page (the CSV export)
-	Limit  int    // enquiries on a page; 0 is InboxPageSize
+	Status  string // one status; "" is every enquiry but spam
+	Kind    string // one kind; "" is every kind
+	Borough string // one borough; "" is every borough
+	Query   string // words to search for; "" is everything
+	Page    int    // from 1
+	All     bool   // every enquiry it matches, not one page (the CSV export)
+	Limit   int    // enquiries on a page; 0 is InboxPageSize
 }
 
 // AdminEnquiryRow is an enquiry in the inbox.
@@ -167,9 +168,9 @@ func phoneDigits(q string) string {
 // AdminEnquiries is one page of the inbox, newest first.
 func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEnquiryPage, error) {
 	s := newEnquirySearch(f.Query)
-	status, kind := optionalText(f.Status), optionalText(f.Kind)
+	status, kind, borough := optionalText(f.Status), optionalText(f.Kind), optionalText(f.Borough)
 	total, err := p.q.AdminCountEnquiries(ctx, sqlc.AdminCountEnquiriesParams{
-		Status: status, Kind: kind, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
+		Status: status, Kind: kind, Borough: borough, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
 	})
 	if err != nil {
 		return AdminEnquiryPage{}, err
@@ -179,7 +180,7 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 		limit = int32(f.Limit)
 	}
 	params := sqlc.AdminListEnquiriesParams{
-		Status: status, Kind: kind, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
+		Status: status, Kind: kind, Borough: borough, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
 		Lim: &limit, Off: int32(page-1) * limit,
 	}
 	if f.All {
@@ -203,6 +204,12 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 		})
 	}
 	return out, nil
+}
+
+// AdminEnquiryBoroughs are the boroughs the enquiries have, A to Z, for the
+// inbox's borough filter.
+func (p *Postgres) AdminEnquiryBoroughs(ctx context.Context) ([]string, error) {
+	return p.q.AdminListEnquiryBoroughs(ctx)
 }
 
 // AdminCountNewEnquiries is how many enquiries are waiting for the office.

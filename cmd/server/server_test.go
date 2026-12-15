@@ -69,6 +69,7 @@ type env struct {
 	logs      *bytes.Buffer
 	accounts  *fake.Accounts
 	enquiries *fake.Enquiries
+	boroughs  *fakeBoroughs
 	private   string // the folder customers' files are kept in
 	mail      *sentMail
 	now       time.Time
@@ -107,6 +108,7 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 	}
 	hash, _ := auth.HashPassword("correct horse")
 	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), enquiries: &fake.Enquiries{}, private: t.TempDir(),
+		boroughs: &fakeBoroughs{known: map[string]string{"N12 9PY": "Barnet"}},
 		accounts: &fake.Accounts{Users: []repository.Account{
 			{User: auth.User{ID: "u1", Name: "Ann Other", Email: "ann@example.com", Role: auth.RoleCrew}, PasswordHash: hash},
 			{User: auth.User{ID: "u2", Name: "Ada Admin", Email: "ada@example.com", Role: auth.RoleOwner}, PasswordHash: hash},
@@ -114,7 +116,7 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Enquiries: e.enquiries, Accounts: e.accounts,
 		AdminStore: fakeAdmin{}, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
 		Store:   storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
-		Private: storage.Private{Root: e.private}, Now: func() time.Time { return e.now }})
+		Private: storage.Private{Root: e.private}, Boroughs: e.boroughs, Now: func() time.Time { return e.now }})
 	return e
 }
 

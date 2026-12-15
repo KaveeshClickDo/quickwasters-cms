@@ -1,8 +1,9 @@
 -- name: CreateEnquiry :one
 -- A message from one of the website's forms, kept before any email about it is
--- sent, so nothing a visitor sends is lost if sending fails.
-insert into enquiries (kind, name, email, phone, postcode, address, message, answers, source_page)
-values (sqlc.arg(kind), sqlc.arg(name), sqlc.arg(email), sqlc.arg(phone), sqlc.arg(postcode), sqlc.arg(address),
+-- sent, so nothing a visitor sends is lost if sending fails. The borough is
+-- the postcode's, when postcodes.io found it; otherwise ''.
+insert into enquiries (kind, name, email, phone, postcode, borough, address, message, answers, source_page)
+values (sqlc.arg(kind), sqlc.arg(name), sqlc.arg(email), sqlc.arg(phone), sqlc.arg(postcode), sqlc.arg(borough), sqlc.arg(address),
         sqlc.arg(message), sqlc.arg(answers), sqlc.arg(source_page))
 returning id, number;
 
@@ -14,8 +15,8 @@ values (sqlc.arg(enquiry_id), sqlc.arg(storage_key), sqlc.arg(content_type), sql
 
 -- ---- The admin's inbox --------------------------------------------------------
 -- AdminListEnquiries and AdminCountEnquiries take the same filter, written the
--- same way in both: a status (none: every enquiry but spam), a kind, and a
--- search. The search is a LIKE pattern for the customer's details, the message
+-- same way in both: a status (none: every enquiry but spam), a kind, a
+-- borough, and a search. The search is a LIKE pattern for the customer's details, the message
 -- and the answers (not the questions); the same pattern with no spaces for the
 -- postcode; the last digits of a phone number; and a reference number.
 
@@ -28,6 +29,7 @@ select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e
   from enquiries e
  where ((sqlc.narg('status')::text is null and e.status <> 'spam') or e.status = sqlc.narg('status')::text)
    and (sqlc.narg('kind')::text is null or e.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('borough')::text is null or e.borough = sqlc.narg('borough')::text)
    and (sqlc.narg('pattern')::text is null
         or e.number = sqlc.narg('number')::bigint
         or e.name ilike sqlc.narg('pattern')::text
@@ -47,6 +49,7 @@ select count(*)::int
   from enquiries e
  where ((sqlc.narg('status')::text is null and e.status <> 'spam') or e.status = sqlc.narg('status')::text)
    and (sqlc.narg('kind')::text is null or e.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('borough')::text is null or e.borough = sqlc.narg('borough')::text)
    and (sqlc.narg('pattern')::text is null
         or e.number = sqlc.narg('number')::bigint
         or e.name ilike sqlc.narg('pattern')::text
@@ -57,6 +60,10 @@ select count(*)::int
         or replace(e.postcode, ' ', '') ilike sqlc.narg('compact')::text
         or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like sqlc.narg('digits')::text
         or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike sqlc.narg('pattern')::text));
+
+-- name: AdminListEnquiryBoroughs :many
+-- The boroughs the enquiries have, A to Z, for the inbox's borough filter.
+select distinct borough from enquiries where borough <> '' order by borough;
 
 -- name: AdminGetEnquiry :one
 -- An enquiry by the number people use for it.

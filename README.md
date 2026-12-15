@@ -53,6 +53,8 @@ In development:
 - The blog templates are read from `web/templates/` on every request, so a change shows when you reload the page.
 - If `quickwasters-website` is next to this folder, its `site/` folder is `SITE_DIR`, so the admin refuses a post
   address that one of its pages has, as on the server.
+- Quotes get no borough unless you start with `POSTCODES_IO_URL=https://api.postcodes.io go run ./tools/dev`. Each
+  quote you send then asks postcodes.io for its postcode's borough.
 
 Settings already in your environment are kept (`PAGE_CACHE=on go run ./tools/dev`), with three exceptions:
 
@@ -87,6 +89,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `auth/` | Passwords, the session cookie and the signed-in user |
 | `services/` | Enquiry emails and image uploads |
 | `mail/`, `storage/`, `images/` | Sending email (Resend), storing files (Google Cloud Storage, or a folder in development), image sizes (WebP) |
+| `postcodes/` | A postcode's borough, from postcodes.io |
 | `cache/` | The in-memory page cache, emptied on every admin change |
 | `httpx/` | Small HTTP helpers: middleware, route groups, the client IP behind nginx, rate limits |
 | `richtext/` | Cleans the HTML written in the post editor |
@@ -108,6 +111,15 @@ copy with the enquiry's reference. The quote form's photos and videos are checke
 photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, in the order they were sent. Nothing public serves that folder: the
 admin shows the files to signed-in staff. The office works the enquiries in the admin's inbox, `/admin/enquiries`
 (`web/admin/README.md`).
+
+A quote's borough comes from its postcode, through postcodes.io (`POSTCODES_IO_URL`, `postcodes/`). Before the quote is
+kept, the CMS sends the postcode, and nothing else, and waits 2 seconds at most. A postcode it doesn't know, a slow or
+failed lookup, or no setting leaves the borough empty, and the quote goes on as usual. Northern Ireland's postcodes
+(BT) are never sent, as their data is free for non-commercial use only. The office's email and the inbox show the
+borough, and the inbox filters by it. For a London postcode it is the borough; elsewhere, the council area. A postcode
+that a boundary splits counts in the area of its centre. The data is the ONS Postcode Directory, used under the OS
+OpenData licence: Contains OS data © Crown copyright and database right; Contains Royal Mail data © Royal Mail
+copyright and database right; Contains National Statistics data © Crown copyright and database right.
 
 Against spam: a hidden field that people leave empty (`website`), a limit of 5 forms per 10 minutes from one
 address, and a time stamp the CMS signs: a form sent back sooner than 3 seconds after its page was drawn, or later than

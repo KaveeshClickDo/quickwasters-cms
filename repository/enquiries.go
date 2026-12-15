@@ -34,6 +34,7 @@ type EnquiryFile struct {
 type EnquiryInput struct {
 	Kind                                           string // KindQuote, KindContact or KindDataRequest
 	Name, Email, Phone, Postcode, Address, Message string
+	Borough                                        string   // the postcode's borough, when it was found
 	Answers                                        []Answer // every other answer, in the form's order
 	SourcePage                                     string   // the page the form was sent from
 	Files                                          []EnquiryFile
@@ -61,7 +62,7 @@ func (p *Postgres) CreateEnquiry(ctx context.Context, in EnquiryInput) (int64, e
 	var number int64
 	err = p.inTx(ctx, func(q *sqlc.Queries) error {
 		row, err := q.CreateEnquiry(ctx, sqlc.CreateEnquiryParams{
-			Kind: in.Kind, Name: in.Name, Email: in.Email, Phone: in.Phone, Postcode: in.Postcode,
+			Kind: in.Kind, Name: in.Name, Email: in.Email, Phone: in.Phone, Postcode: in.Postcode, Borough: in.Borough,
 			Address: in.Address, Message: in.Message, Answers: raw, SourcePage: in.SourcePage,
 		})
 		if err != nil {

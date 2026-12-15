@@ -63,7 +63,12 @@ func csvRow(e repository.AdminEnquiryRow) []string {
 // exportEnquiries sends the enquiries the inbox's filter matches as a CSV
 // file, UTF-8 with a byte-order mark so Excel reads "£" right.
 func (a *Admin) exportEnquiries(w http.ResponseWriter, r *http.Request) {
-	f := enquiryFilter(r)
+	boroughs, err := a.Store.AdminEnquiryBoroughs(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	f := enquiryFilter(r, boroughs)
 	f.All = true
 	res, err := a.Store.AdminEnquiries(r.Context(), f)
 	if err != nil {
