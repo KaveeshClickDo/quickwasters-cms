@@ -9,6 +9,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/mail"
 	"net/url"
 	"os"
@@ -41,6 +42,9 @@ type Config struct {
 	// PageCache turns on the in-memory page cache (PAGE_CACHE=on|off). It
 	// defaults to on in production and off in dev.
 	PageCache bool
+	// PostcodesURL is the postcodes.io API (https://api.postcodes.io), asked
+	// for the borough of a quote's postcode. Empty: no lookup.
+	PostcodesURL string
 }
 
 // ContactConfig says where enquiry emails go and who they come from.
@@ -108,7 +112,8 @@ func load(get func(string) string) (*Config, error) {
 			CredentialsFile: str("GOOGLE_APPLICATION_CREDENTIALS", ""),
 			ImageVariants:   str("IMAGE_VARIANTS", "") == "true",
 		},
-		Mail: MailConfig{ResendAPIKey: str("RESEND_API_KEY", "")},
+		Mail:         MailConfig{ResendAPIKey: str("RESEND_API_KEY", "")},
+		PostcodesURL: strings.TrimRight(str("POSTCODES_IO_URL", ""), "/"),
 	}
 	switch str("PAGE_CACHE", "") {
 	case "on":
@@ -161,6 +166,17 @@ func (c *Config) validate() error {
 	if (c.Storage.Bucket == "") != (c.Storage.CredentialsFile == "") {
 		errs = append(errs, errors.New("GOOGLE_CLOUD_BUCKET and GOOGLE_APPLICATION_CREDENTIALS go together"))
 	}
+	if c.PostcodesURL != "" {
+		u, err := url.Parse(c.PostcodesURL)
+		switch {
+		case err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+			errs = append(errs, fmt.Errorf("POSTCODES_IO_URL must be an absolute http(s) URL, got %q", c.PostcodesURL))
+		case c.Env == "prod" && u.Scheme != "https" && !loopback(u.Hostname()):
+			// Customers' postcodes never cross the internet unencrypted; a
+			// copy of postcodes.io on the server itself may use http.
+			errs = append(errs, errors.New("POSTCODES_IO_URL must use https in production, unless it is on this server"))
+		}
+	}
 	if c.Env == "prod" {
 		for _, req := range []struct{ key, value string }{
 			{"JWT_SECRET", c.Auth.JWTSecret},
@@ -181,6 +197,15 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// loopback reports whether host is this machine.
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func list(s string) []string {

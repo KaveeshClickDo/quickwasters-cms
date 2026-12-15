@@ -22,7 +22,7 @@ func TestEnquiryEmails(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Enquiry{
-		Number: 1042, Form: "Quote request", Name: `<b>Eve</b>`, Email: "eve@example.com", Files: 2, Page: "/quote-price/",
+		Number: 1042, Form: "Quote request", Name: `<b>Eve</b>`, Email: "eve@example.com", Files: 2, Page: "/quote-price/", Borough: "Kensington & Chelsea",
 		Fields: []Field{{Label: "Full name", Value: `<b>Eve</b>`}, {Label: "Additional notes", Value: "line one\n<img src=x onerror=alert(1)>"}},
 		When:   time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC),
 	}
@@ -47,6 +47,10 @@ func TestEnquiryEmails(t *testing.T) {
 	}
 	if !strings.Contains(office.HTML, "2 kept with the enquiry in the CMS") || !strings.Contains(copy.HTML, "Your reference is 1042") {
 		t.Error("files or reference missing")
+	}
+	// The borough is for the office: the customer didn't send it.
+	if !strings.Contains(office.HTML, `<div class="label">Borough:</div><div class="value">Kensington &amp; Chelsea</div>`) || strings.Contains(copy.HTML, "Borough") {
+		t.Errorf("borough: office %t, copy %t", strings.Contains(office.HTML, "Borough"), strings.Contains(copy.HTML, "Borough"))
 	}
 	// Not set up: the office can't be told.
 	if err := (&Enquiries{Mail: m}).Notify(context.Background(), e); err == nil {

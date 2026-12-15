@@ -23,14 +23,15 @@ type Field struct {
 
 // Enquiry is a kept enquiry, for its emails.
 type Enquiry struct {
-	Number int64  // the reference: "1042"
-	Form   string // what was sent, in words: "Quote request"
-	Name   string
-	Email  string
-	Fields []Field // every answer, in the form's order
-	Files  int     // photos and videos kept with it
-	Page   string  // the page it was sent from
-	When   time.Time
+	Number  int64  // the reference: "1042"
+	Form    string // what was sent, in words: "Quote request"
+	Name    string
+	Email   string
+	Fields  []Field // every answer, in the form's order
+	Borough string  // the postcode's borough, when found; only the office's email shows it
+	Files   int     // photos and videos kept with it
+	Page    string  // the page it was sent from
+	When    time.Time
 }
 
 // Enquiries sends the emails about an enquiry: every answer to the office (it
@@ -88,7 +89,7 @@ var enquiryOffice = template.Must(template.New("o").Funcs(emailFuncs).Parse(`<!D
 </head><body><div class="container">
 <h1>{{ .E.Form }} {{ .E.Number }}</h1>
 <div class="content">
-{{ template "fields" .E }}{{ with .E.Files }}<div class="field"><div class="label">Photos and videos:</div><div class="value">{{ . }} kept with the enquiry in the CMS</div></div>{{ end }}
+{{ template "fields" .E }}{{ with .E.Borough }}<div class="field"><div class="label">Borough:</div><div class="value">{{ . }}</div></div>{{ end }}{{ with .E.Files }}<div class="field"><div class="label">Photos and videos:</div><div class="value">{{ . }} kept with the enquiry in the CMS</div></div>{{ end }}
 </div>
 <div class="footer"><p>Sent from {{ .E.Page }} on the Quick Wasters website on {{ .When }}. Reply to this email to answer the customer.</p></div>
 </div></body></html>{{ define "fields" }}` + emailFields + `{{ end }}`))

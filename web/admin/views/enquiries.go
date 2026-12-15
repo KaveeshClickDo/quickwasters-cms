@@ -89,30 +89,47 @@ func MessageLabel(kind string) string {
 // EnquiriesData is the inbox page.
 type EnquiriesData struct {
 	ListData
-	Status, Kind string
-	Page, Pages  int
-	Rows         []repository.AdminEnquiryRow
+	Status, Kind, Borough string
+	Boroughs              []string // the boroughs the enquiries have, A to Z
+	Page, Pages           int
+	Rows                  []repository.AdminEnquiryRow
 }
 
 // Filtered reports whether a filter or a search is set.
-func (d EnquiriesData) Filtered() bool { return d.Status != "" || d.Kind != "" || d.Query != "" }
+func (d EnquiriesData) Filtered() bool {
+	return d.Status != "" || d.Kind != "" || d.Borough != "" || d.Query != ""
+}
 
 // ExportURL is the CSV file of every enquiry this filter matches.
 func (d EnquiriesData) ExportURL() string {
-	return strings.Replace(InboxURL(d.Status, d.Kind, d.Query, 1), "/admin/enquiries", "/admin/enquiries/export", 1)
+	return strings.Replace(InboxURL(d.Status, d.Kind, d.Borough, d.Query, 1), "/admin/enquiries", "/admin/enquiries/export", 1)
 }
 
 // PageURL is this filter's page n.
-func (d EnquiriesData) PageURL(n int) string { return InboxURL(d.Status, d.Kind, d.Query, n) }
+func (d EnquiriesData) PageURL(n int) string {
+	return InboxURL(d.Status, d.Kind, d.Borough, d.Query, n)
+}
+
+// BoroughOptions are the inbox's borough filter: the boroughs the enquiries have.
+func BoroughOptions(boroughs []string) []StatusOption {
+	out := make([]StatusOption, 0, len(boroughs))
+	for _, b := range boroughs {
+		out = append(out, StatusOption{Value: b, Label: b, Tone: ToneNeutral})
+	}
+	return out
+}
 
 // InboxURL is the inbox with a filter, a search and a page.
-func InboxURL(status, kind, query string, page int) string {
+func InboxURL(status, kind, borough, query string, page int) string {
 	v := url.Values{}
 	if status != "" {
 		v.Set("status", status)
 	}
 	if kind != "" {
 		v.Set("kind", kind)
+	}
+	if borough != "" {
+		v.Set("borough", borough)
 	}
 	if query != "" {
 		v.Set("q", query)

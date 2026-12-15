@@ -76,7 +76,7 @@ func Dashboard(d DashboardData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = stat("New enquiries", itoa(d.Counts.NewEnquiries), ternary(d.Counts.NewEnquiries == 0, "Nothing waiting", "Waiting for the office"), InboxURL("new", "", "", 1), "inbox").Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = stat("New enquiries", itoa(d.Counts.NewEnquiries), ternary(d.Counts.NewEnquiries == 0, "Nothing waiting", "Waiting for the office"), InboxURL("new", "", "", "", 1), "inbox").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

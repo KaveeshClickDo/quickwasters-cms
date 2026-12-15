@@ -383,7 +383,7 @@ func TestCreateEnquiry(t *testing.T) {
 	r, tx := testRepo(t)
 	ctx := context.Background()
 	in := EnquiryInput{
-		Kind: KindQuote, Name: "Sam Smith", Email: "sam@example.com", Phone: "07554 002511", Postcode: "N12 9PY",
+		Kind: KindQuote, Name: "Sam Smith", Email: "sam@example.com", Phone: "07554 002511", Postcode: "N12 9PY", Borough: "Barnet",
 		Address: "1 High Road", Message: "A sofa.", SourcePage: "/quote-price/",
 		Answers: []Answer{{Q: "Where is your waste located?", A: "Front garden"}, {Q: "Parking facility", A: "Driveway"}},
 		Files:   []EnquiryFile{{StorageKey: "enquiries/2026/12/a.jpg", ContentType: "image/jpeg", Bytes: 1234}},
@@ -392,14 +392,14 @@ func TestCreateEnquiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kind, name, postcode, page, answers string
-	if err := tx.QueryRow(ctx, `select kind, name, postcode, source_page, answers::text from enquiries where number = $1`, first).
-		Scan(&kind, &name, &postcode, &page, &answers); err != nil {
+	var kind, name, postcode, borough, page, answers string
+	if err := tx.QueryRow(ctx, `select kind, name, postcode, borough, source_page, answers::text from enquiries where number = $1`, first).
+		Scan(&kind, &name, &postcode, &borough, &page, &answers); err != nil {
 		t.Fatal(err)
 	}
-	if kind != "quote" || name != "Sam Smith" || postcode != "N12 9PY" || page != "/quote-price/" ||
+	if kind != "quote" || name != "Sam Smith" || postcode != "N12 9PY" || borough != "Barnet" || page != "/quote-price/" ||
 		answers != `[{"a": "Front garden", "q": "Where is your waste located?"}, {"a": "Driveway", "q": "Parking facility"}]` {
-		t.Fatalf("kept %s %s %s %s %s", kind, name, postcode, page, answers)
+		t.Fatalf("kept %s %s %s %s %s %s", kind, name, postcode, borough, page, answers)
 	}
 	var files int
 	if err := tx.QueryRow(ctx, `select count(*) from enquiry_files f join enquiries e on e.id = f.enquiry_id where e.number = $1`, first).Scan(&files); err != nil || files != 1 {

@@ -58,21 +58,23 @@ select count(*)::int
   from enquiries e
  where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
    and ($2::text is null or e.kind = $2::text)
-   and ($3::text is null
-        or e.number = $4::bigint
-        or e.name ilike $3::text
-        or e.email ilike $3::text
-        or e.address ilike $3::text
-        or e.borough ilike $3::text
-        or e.message ilike $3::text
-        or replace(e.postcode, ' ', '') ilike $5::text
-        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
-        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+   and ($3::text is null or e.borough = $3::text)
+   and ($4::text is null
+        or e.number = $5::bigint
+        or e.name ilike $4::text
+        or e.email ilike $4::text
+        or e.address ilike $4::text
+        or e.borough ilike $4::text
+        or e.message ilike $4::text
+        or replace(e.postcode, ' ', '') ilike $6::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $7::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $4::text))
 `
 
 type AdminCountEnquiriesParams struct {
 	Status  *string
 	Kind    *string
+	Borough *string
 	Pattern *string
 	Number  *int64
 	Compact *string
@@ -84,6 +86,7 @@ func (q *Queries) AdminCountEnquiries(ctx context.Context, arg AdminCountEnquiri
 	row := q.db.QueryRow(ctx, adminCountEnquiries,
 		arg.Status,
 		arg.Kind,
+		arg.Borough,
 		arg.Pattern,
 		arg.Number,
 		arg.Compact,
@@ -161,23 +164,25 @@ select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e
   from enquiries e
  where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
    and ($2::text is null or e.kind = $2::text)
-   and ($3::text is null
-        or e.number = $4::bigint
-        or e.name ilike $3::text
-        or e.email ilike $3::text
-        or e.address ilike $3::text
-        or e.borough ilike $3::text
-        or e.message ilike $3::text
-        or replace(e.postcode, ' ', '') ilike $5::text
-        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
-        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+   and ($3::text is null or e.borough = $3::text)
+   and ($4::text is null
+        or e.number = $5::bigint
+        or e.name ilike $4::text
+        or e.email ilike $4::text
+        or e.address ilike $4::text
+        or e.borough ilike $4::text
+        or e.message ilike $4::text
+        or replace(e.postcode, ' ', '') ilike $6::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $7::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $4::text))
  order by e.created_at desc, e.number desc
- limit $8::int offset $7::int
+ limit $9::int offset $8::int
 `
 
 type AdminListEnquiriesParams struct {
 	Status  *string
 	Kind    *string
+	Borough *string
 	Pattern *string
 	Number  *int64
 	Compact *string
@@ -209,8 +214,8 @@ type AdminListEnquiriesRow struct {
 
 // ---- The admin's inbox --------------------------------------------------------
 // AdminListEnquiries and AdminCountEnquiries take the same filter, written the
-// same way in both: a status (none: every enquiry but spam), a kind, and a
-// search. The search is a LIKE pattern for the customer's details, the message
+// same way in both: a status (none: every enquiry but spam), a kind, a
+// borough, and a search. The search is a LIKE pattern for the customer's details, the message
 // and the answers (not the questions); the same pattern with no spaces for the
 // postcode; the last digits of a phone number; and a reference number.
 // One page of the inbox, newest first; with no limit, every enquiry the
@@ -219,6 +224,7 @@ func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiries
 	rows, err := q.db.Query(ctx, adminListEnquiries,
 		arg.Status,
 		arg.Kind,
+		arg.Borough,
 		arg.Pattern,
 		arg.Number,
 		arg.Compact,
@@ -256,6 +262,31 @@ func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiries
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListEnquiryBoroughs = `-- name: AdminListEnquiryBoroughs :many
+select distinct borough from enquiries where borough <> '' order by borough
+`
+
+// The boroughs the enquiries have, A to Z, for the inbox's borough filter.
+func (q *Queries) AdminListEnquiryBoroughs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiryBoroughs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var borough string
+		if err := rows.Scan(&borough); err != nil {
+			return nil, err
+		}
+		items = append(items, borough)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -405,9 +436,9 @@ func (q *Queries) AdminSetEnquiryStatus(ctx context.Context, arg AdminSetEnquiry
 }
 
 const createEnquiry = `-- name: CreateEnquiry :one
-insert into enquiries (kind, name, email, phone, postcode, address, message, answers, source_page)
-values ($1, $2, $3, $4, $5, $6,
-        $7, $8, $9)
+insert into enquiries (kind, name, email, phone, postcode, borough, address, message, answers, source_page)
+values ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10)
 returning id, number
 `
 
@@ -417,6 +448,7 @@ type CreateEnquiryParams struct {
 	Email      string
 	Phone      string
 	Postcode   string
+	Borough    string
 	Address    string
 	Message    string
 	Answers    json.RawMessage
@@ -429,7 +461,8 @@ type CreateEnquiryRow struct {
 }
 
 // A message from one of the website's forms, kept before any email about it is
-// sent, so nothing a visitor sends is lost if sending fails.
+// sent, so nothing a visitor sends is lost if sending fails. The borough is
+// the postcode's, when postcodes.io found it; otherwise ”.
 func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (CreateEnquiryRow, error) {
 	row := q.db.QueryRow(ctx, createEnquiry,
 		arg.Kind,
@@ -437,6 +470,7 @@ func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (C
 		arg.Email,
 		arg.Phone,
 		arg.Postcode,
+		arg.Borough,
 		arg.Address,
 		arg.Message,
 		arg.Answers,

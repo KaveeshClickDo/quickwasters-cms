@@ -174,6 +174,50 @@ func TestEnquiryInboxPages(t *testing.T) {
 	expect(t, "a search keeps its pages", e.get("/admin/enquiries?q=customer&page=2"), 200, "Page 2 of 2", `href="/admin/enquiries?q=customer"`)
 }
 
+// The borough filter: offered once an enquiry has a borough, listing the
+// ones they have; kept by the export; a borough no enquiry has shows all.
+func TestEnquiryBoroughs(t *testing.T) {
+	e := setup(t)
+	e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "No Borough", Email: "n@example.com", SourcePage: "/contact-us/"})
+	if strings.Contains(e.get("/admin/enquiries").Body.String(), `name="borough"`) {
+		t.Error("a borough filter with no boroughs to choose")
+	}
+	barnet := e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com",
+		Postcode: "N12 9PY", Borough: "Barnet", SourcePage: "/quote-price/"})
+	e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Wes Minster", Email: "wes@example.com",
+		Postcode: "SW1A 1AA", Borough: "Westminster", SourcePage: "/quote-price/"})
+	e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Ann Other", Email: "ann@example.com",
+		Postcode: "N12 0AA", Borough: "Barnet", SourcePage: "/quote-price/"})
+
+	// Each borough once, A to Z; shown under the postcode.
+	w := e.get("/admin/enquiries")
+	expect(t, "inbox", w, 200, `name="borough" aria-label="All boroughs"`, `<option value="Barnet">Barnet</option>`, "<small>Westminster</small>")
+	body := w.Body.String()
+	if strings.Count(body, `<option value="Barnet"`) != 1 || strings.Index(body, `<option value="Barnet"`) > strings.Index(body, `<option value="Westminster"`) {
+		t.Error("the boroughs aren't listed once each, A to Z")
+	}
+
+	// One borough: its enquiries, chosen in the filter, kept by the export link.
+	w = e.get("/admin/enquiries?borough=Barnet")
+	expect(t, "Barnet", w, 200, "2 enquiries", "Jane Smith", "Ann Other", `<option value="Barnet" selected>Barnet</option>`,
+		`href="/admin/enquiries/export?borough=Barnet" download`)
+	for _, s := range []string{"Wes Minster", "No Borough"} {
+		if strings.Contains(w.Body.String(), s) {
+			t.Errorf("Barnet shows %q", s)
+		}
+	}
+	expect(t, "Barnet and a search", e.get("/admin/enquiries?borough=Barnet&q=jane"), 200, "1 enquiry", "Jane Smith")
+	expect(t, "a search for a borough", e.get("/admin/enquiries?q=westmin"), 200, "1 enquiry", "Wes Minster")
+	expect(t, "a borough no enquiry has", e.get("/admin/enquiries?borough=Atlantis"), 200, "4 enquiries")
+
+	w = e.get("/admin/enquiries/export?borough=Westminster")
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(w.Body.String(), "\ufeff"))).ReadAll()
+	if err != nil || len(rows) != 2 || rows[1][4] != "Wes Minster" || rows[1][8] != "Westminster" {
+		t.Errorf("Westminster's export: %q %v", rows, err)
+	}
+	expect(t, "an enquiry's page", e.get("/admin/enquiries/"+strconv.FormatInt(barnet, 10)), 200, "Borough", "Barnet")
+}
+
 func TestEnquiryStatusAndNotes(t *testing.T) {
 	e := setup(t)
 	quote, _, _ := e.threeEnquiries()

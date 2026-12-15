@@ -45,6 +45,9 @@ func TestNoDefaultsThatPointAnywhere(t *testing.T) {
 	if cfg.PageCache {
 		t.Fatal("page cache on in dev")
 	}
+	if cfg.PostcodesURL != "" {
+		t.Fatalf("the borough lookup points at %q", cfg.PostcodesURL)
+	}
 }
 
 func TestProductionNeedsEverySecret(t *testing.T) {
@@ -62,16 +65,19 @@ func TestLoadValidates(t *testing.T) {
 		set  map[string]string
 		want string
 	}{
-		"no database":       {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
-		"bad env":           {map[string]string{"ENV": "staging"}, "ENV must be dev or prod"},
-		"http in prod":      {map[string]string{"SITE_URL": "http://www.example.test"}, "https in production"},
-		"relative site":     {map[string]string{"SITE_URL": "www.example.test"}, "absolute http(s) URL"},
-		"short jwt secret":  {map[string]string{"JWT_SECRET": "short"}, "at least 32"},
-		"named address":     {map[string]string{"CONTACT_TO_EMAIL": "Office <office@example.test>"}, "plain email address"},
-		"half storage":      {map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": ""}, "go together"},
-		"templates in prod": {map[string]string{"TEMPLATE_DIR": "web/templates"}, "development only"},
-		"no site folder":    {map[string]string{"SITE_DIR": "no-such-folder"}, "SITE_DIR must be"},
-		"bad timezone":      {map[string]string{"SITE_TIMEZONE": "Mars/Base"}, "SITE_TIMEZONE"},
+		"no database":        {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
+		"bad env":            {map[string]string{"ENV": "staging"}, "ENV must be dev or prod"},
+		"http in prod":       {map[string]string{"SITE_URL": "http://www.example.test"}, "https in production"},
+		"relative site":      {map[string]string{"SITE_URL": "www.example.test"}, "absolute http(s) URL"},
+		"short jwt secret":   {map[string]string{"JWT_SECRET": "short"}, "at least 32"},
+		"named address":      {map[string]string{"CONTACT_TO_EMAIL": "Office <office@example.test>"}, "plain email address"},
+		"half storage":       {map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": ""}, "go together"},
+		"templates in prod":  {map[string]string{"TEMPLATE_DIR": "web/templates"}, "development only"},
+		"no site folder":     {map[string]string{"SITE_DIR": "no-such-folder"}, "SITE_DIR must be"},
+		"bad timezone":       {map[string]string{"SITE_TIMEZONE": "Mars/Base"}, "SITE_TIMEZONE"},
+		"relative postcodes": {map[string]string{"POSTCODES_IO_URL": "api.postcodes.io"}, "POSTCODES_IO_URL must be an absolute"},
+		"postcodes query":    {map[string]string{"POSTCODES_IO_URL": "https://api.postcodes.io/?key=x"}, "POSTCODES_IO_URL must be an absolute"},
+		"postcodes http":     {map[string]string{"POSTCODES_IO_URL": "http://api.postcodes.io"}, "POSTCODES_IO_URL must use https"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := prodEnv()
@@ -86,5 +92,15 @@ func TestLoadValidates(t *testing.T) {
 	}
 	if cfg, err := load(env(map[string]string{"DATABASE_URL": "x", "ENV": "dev", "SITE_URL": "http://localhost:8080/"})); err != nil || cfg.SiteURL != "http://localhost:8080" {
 		t.Fatalf("dev http site: %v %v", cfg, err)
+	}
+	// postcodes.io itself, or a copy of it on the server, which may use http.
+	for in, want := range map[string]string{
+		"https://api.postcodes.io/": "https://api.postcodes.io", "http://127.0.0.1:8000": "http://127.0.0.1:8000", "http://localhost:8000/": "http://localhost:8000",
+	} {
+		e := prodEnv()
+		e["POSTCODES_IO_URL"] = in
+		if cfg, err := load(env(e)); err != nil || cfg.PostcodesURL != want {
+			t.Errorf("POSTCODES_IO_URL %q: %v %v", in, cfg, err)
+		}
 	}
 }

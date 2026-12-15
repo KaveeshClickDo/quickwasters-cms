@@ -24,6 +24,7 @@ var AllQueries = map[string]string{
 	"AdminListBlogCategories":        adminListBlogCategories,
 	"AdminListBlogs":                 adminListBlogs,
 	"AdminListEnquiries":             adminListEnquiries,
+	"AdminListEnquiryBoroughs":       adminListEnquiryBoroughs,
 	"AdminListEnquiryFiles":          adminListEnquiryFiles,
 	"AdminListEnquiryNotes":          adminListEnquiryNotes,
 	"AdminLockEnquiry":               adminLockEnquiry,

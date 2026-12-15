@@ -26,6 +26,7 @@ type Handlers struct {
 	Enquiries    *services.Enquiries  // the emails about what the forms send
 	EnquiryStore repository.Enquiries // keeps what the forms send
 	Private      storage.Private      // keeps the photos and videos sent with them
+	Boroughs     BoroughFinder        // finds a quote's borough from its postcode; nil: no lookup
 	ClientIP     func(*http.Request) string
 	FormLimit    *httpx.Limiter   // forms per address
 	Now          func() time.Time // tests; nil means time.Now

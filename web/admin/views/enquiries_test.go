@@ -32,11 +32,14 @@ func TestEnquiryLinks(t *testing.T) {
 			t.Errorf("SitePath(%q) = %q, want %q", p, got, want)
 		}
 	}
-	if got := InboxURL("", "", "", 1); got != "/admin/enquiries" {
+	if got := InboxURL("", "", "", "", 1); got != "/admin/enquiries" {
 		t.Errorf("InboxURL: %q", got)
 	}
-	if got := InboxURL("new", "quote", "n12 9py", 3); got != "/admin/enquiries?kind=quote&page=3&q=n12+9py&status=new" {
+	if got := InboxURL("new", "quote", "", "n12 9py", 3); got != "/admin/enquiries?kind=quote&page=3&q=n12+9py&status=new" {
 		t.Errorf("InboxURL: %q", got)
+	}
+	if got := InboxURL("", "", "Kensington and Chelsea", "", 2); got != "/admin/enquiries?borough=Kensington+and+Chelsea&page=2" {
+		t.Errorf("InboxURL with a borough: %q", got)
 	}
 }
 
