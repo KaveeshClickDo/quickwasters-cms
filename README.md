@@ -105,7 +105,9 @@ UK phone numbers and postcodes, and the answers a list offers. A post that passe
 `enquiries` table, with every other answer in the form's order) before any email is sent, so nothing is lost if
 sending fails. Then the office gets every answer by email, with replies going to the customer, and the customer gets a
 copy with the enquiry's reference. The quote form's photos and videos are checked by their first bytes (phones' HEIC
-photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, which nothing serves.
+photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, in the order they were sent. Nothing public serves that folder: the
+admin shows the files to signed-in staff. The office works the enquiries in the admin's inbox, `/admin/enquiries`
+(`web/admin/README.md`).
 
 Against spam: a hidden field that people leave empty (`website`), a limit of 5 forms per 10 minutes from one
 address, and a time stamp the CMS signs: a form sent back sooner than 3 seconds after its page was drawn, or later than

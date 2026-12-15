@@ -64,3 +64,42 @@ func (p Private) Delete(name string) error {
 	}
 	return nil
 }
+
+// Open opens the file name for reading.
+func (p Private) Open(name string) (*os.File, error) {
+	full, err := p.path(name)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(full)
+}
+
+// PreviewOf names the smaller copy of a private photo, kept beside it.
+func PreviewOf(name string) string { return name + ".preview.webp" }
+
+// Write keeps data as the file name, replacing any file there, so that whoever
+// opens it gets a whole file, the old or the new, never part of one.
+func (p Private) Write(name string, data []byte) error {
+	full, err := p.path(name)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(full), ".write-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), full)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
+}

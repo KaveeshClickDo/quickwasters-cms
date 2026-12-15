@@ -173,3 +173,38 @@ func Original(raw []byte) (data []byte, ext, contentType string, err error) {
 	}
 	return buf.Bytes(), ext, contentType, err
 }
+
+// PreviewWidth is the widest a preview of a customer's photo is: enough for a
+// laptop screen, a fraction of a phone photo's size.
+const PreviewWidth = 1280
+
+// Preview is a photo as a smaller WebP to look at: upright, at most width
+// pixels wide and without its metadata (EXIF and GPS). It takes JPEG, PNG,
+// GIF (the first frame) and WebP, judged by content.
+func Preview(r io.Reader, width int) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, 40<<20))
+	if err != nil {
+		return nil, err
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("not a supported image: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > MaxPixels {
+		return nil, errors.New("image dimensions out of range")
+	}
+	img, err := decode(raw, format)
+	if err != nil {
+		return nil, err
+	}
+	if b := img.Bounds(); b.Dx() > width {
+		dst := image.NewNRGBA(image.Rect(0, 0, width, max(1, b.Dy()*width/b.Dx())))
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
+		img = dst
+	}
+	var buf bytes.Buffer
+	if err := webp.Encode(&buf, img, webp.Options{Quality: Quality}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

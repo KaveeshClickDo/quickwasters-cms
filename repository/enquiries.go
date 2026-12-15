@@ -71,9 +71,9 @@ func (p *Postgres) CreateEnquiry(ctx context.Context, in EnquiryInput) (int64, e
 			return errors.New("repository: the new enquiry has no number")
 		}
 		number = *row.Number
-		for _, f := range in.Files {
+		for i, f := range in.Files {
 			if err := q.AddEnquiryFile(ctx, sqlc.AddEnquiryFileParams{
-				EnquiryID: row.ID, StorageKey: f.StorageKey, ContentType: f.ContentType, Bytes: f.Bytes,
+				EnquiryID: row.ID, StorageKey: f.StorageKey, ContentType: f.ContentType, Bytes: f.Bytes, Position: int16(i),
 			}); err != nil {
 				return err
 			}

@@ -32,17 +32,44 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 type DashboardData struct {
 	Counts repository.AdminCounts
+	Latest []repository.AdminEnquiryRow // the newest enquiries, spam left out
 }
 
 templ Dashboard(d DashboardData) {
 	<div class="page">
-		@PageHeader("Overview", "Dashboard", "The blog and staff accounts at a glance.", nil)
+		@PageHeader("Overview", "Dashboard", "Enquiries, the blog and staff accounts at a glance.", nil)
 		<div class="stat-grid">
+			@stat("New enquiries", itoa(d.Counts.NewEnquiries), ternary(d.Counts.NewEnquiries == 0, "Nothing waiting", "Waiting for the office"), InboxURL("new", "", "", 1), "inbox")
 			@stat("Blog posts", itoa(d.Counts.Blogs), "", "/admin/blogs", "book-open")
 			@stat("Blog categories", itoa(d.Counts.BlogCategories), "", "/admin/blog-categories", "folder")
 			@stat("Staff accounts", itoa(d.Counts.Users), "", "", "users")
 		</div>
+		@latestEnquiries(d.Latest)
 	</div>
+}
+
+templ latestEnquiries(rows []repository.AdminEnquiryRow) {
+	<section class="card" aria-labelledby="latest-enquiries">
+		<header class="card-header">
+			<h2 id="latest-enquiries">Latest enquiries</h2>
+			<a class="btn btn-secondary btn-sm" href="/admin/enquiries">See all</a>
+		</header>
+		if len(rows) == 0 {
+			@EmptyState("inbox", "No enquiries yet", "What the website's forms send appears here.")
+		} else {
+			<ul class="latest-list">
+				for _, r := range rows {
+					<li>
+						<a href={ templ.SafeURL(EnquiryURL(r.Number)) }>
+							<strong>{ ternary(r.Name == "", "No name given", r.Name) }</strong>
+							<span>{ EnquiryTitle(r.Kind, r.Number) } · { Day(r.CreatedAt) }, { Clock(r.CreatedAt) }</span>
+						</a>
+						@StatusBadge(StatusOf(r.Status))
+					</li>
+				}
+			</ul>
+		}
+	</section>
 }
 
 templ stat(label, value, hint, href, icon string) {

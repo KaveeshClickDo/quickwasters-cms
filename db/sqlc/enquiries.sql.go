@@ -8,11 +8,12 @@ package sqlc
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 const addEnquiryFile = `-- name: AddEnquiryFile :exec
-insert into enquiry_files (enquiry_id, storage_key, content_type, bytes)
-values ($1, $2, $3, $4)
+insert into enquiry_files (enquiry_id, storage_key, content_type, bytes, position)
+values ($1, $2, $3, $4, $5)
 `
 
 type AddEnquiryFileParams struct {
@@ -20,17 +21,387 @@ type AddEnquiryFileParams struct {
 	StorageKey  string
 	ContentType string
 	Bytes       int64
+	Position    int16
 }
 
-// A photo or video sent with an enquiry, kept privately under storage_key.
+// A photo or video sent with an enquiry, kept privately under storage_key;
+// position is its place among the enquiry's files, from 0.
 func (q *Queries) AddEnquiryFile(ctx context.Context, arg AddEnquiryFileParams) error {
 	_, err := q.db.Exec(ctx, addEnquiryFile,
 		arg.EnquiryID,
 		arg.StorageKey,
 		arg.ContentType,
 		arg.Bytes,
+		arg.Position,
 	)
 	return err
+}
+
+const adminAddEnquiryNote = `-- name: AdminAddEnquiryNote :exec
+insert into enquiry_notes (enquiry_id, user_id, body)
+values ($1, $2, $3)
+`
+
+type AdminAddEnquiryNoteParams struct {
+	EnquiryID string
+	UserID    *string
+	Body      string
+}
+
+func (q *Queries) AdminAddEnquiryNote(ctx context.Context, arg AdminAddEnquiryNoteParams) error {
+	_, err := q.db.Exec(ctx, adminAddEnquiryNote, arg.EnquiryID, arg.UserID, arg.Body)
+	return err
+}
+
+const adminCountEnquiries = `-- name: AdminCountEnquiries :one
+select count(*)::int
+  from enquiries e
+ where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
+   and ($2::text is null or e.kind = $2::text)
+   and ($3::text is null
+        or e.number = $4::bigint
+        or e.name ilike $3::text
+        or e.email ilike $3::text
+        or e.address ilike $3::text
+        or e.borough ilike $3::text
+        or e.message ilike $3::text
+        or replace(e.postcode, ' ', '') ilike $5::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+`
+
+type AdminCountEnquiriesParams struct {
+	Status  *string
+	Kind    *string
+	Pattern *string
+	Number  *int64
+	Compact *string
+	Digits  *string
+}
+
+// How many enquiries the inbox's filter matches, on every page.
+func (q *Queries) AdminCountEnquiries(ctx context.Context, arg AdminCountEnquiriesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, adminCountEnquiries,
+		arg.Status,
+		arg.Kind,
+		arg.Pattern,
+		arg.Number,
+		arg.Compact,
+		arg.Digits,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminCountNewEnquiries = `-- name: AdminCountNewEnquiries :one
+select count(*)::int from enquiries where status = 'new'
+`
+
+// The enquiries waiting for the office, for the sidebar on every admin page.
+func (q *Queries) AdminCountNewEnquiries(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, adminCountNewEnquiries)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminDeleteEnquiry = `-- name: AdminDeleteEnquiry :execrows
+delete from enquiries where id = $1
+`
+
+// Its files' rows, notes, emails and chats go with it. The files themselves
+// aren't in the database: the caller deletes them first.
+func (q *Queries) AdminDeleteEnquiry(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminDeleteEnquiry, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminGetEnquiry = `-- name: AdminGetEnquiry :one
+select id, number, kind, status, name, email, phone, postcode, address, borough, message, answers,
+       source_page, spam_reason, price_pence, price_sent_at, created_at, updated_at
+  from enquiries where number = $1
+`
+
+// An enquiry by the number people use for it.
+func (q *Queries) AdminGetEnquiry(ctx context.Context, number *int64) (Enquiry, error) {
+	row := q.db.QueryRow(ctx, adminGetEnquiry, number)
+	var i Enquiry
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Kind,
+		&i.Status,
+		&i.Name,
+		&i.Email,
+		&i.Phone,
+		&i.Postcode,
+		&i.Address,
+		&i.Borough,
+		&i.Message,
+		&i.Answers,
+		&i.SourcePage,
+		&i.SpamReason,
+		&i.PricePence,
+		&i.PriceSentAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const adminListEnquiries = `-- name: AdminListEnquiries :many
+
+select e.id, e.number, e.kind, e.status, e.name, e.email, e.phone, e.postcode, e.borough,
+       e.message, e.answers, e.created_at, e.address, e.source_page, e.price_pence, e.price_sent_at, e.updated_at,
+       (select count(*) from enquiry_files f where f.enquiry_id = e.id)::int as files
+  from enquiries e
+ where (($1::text is null and e.status <> 'spam') or e.status = $1::text)
+   and ($2::text is null or e.kind = $2::text)
+   and ($3::text is null
+        or e.number = $4::bigint
+        or e.name ilike $3::text
+        or e.email ilike $3::text
+        or e.address ilike $3::text
+        or e.borough ilike $3::text
+        or e.message ilike $3::text
+        or replace(e.postcode, ' ', '') ilike $5::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+ order by e.created_at desc, e.number desc
+ limit $8::int offset $7::int
+`
+
+type AdminListEnquiriesParams struct {
+	Status  *string
+	Kind    *string
+	Pattern *string
+	Number  *int64
+	Compact *string
+	Digits  *string
+	Off     int32
+	Lim     *int32
+}
+
+type AdminListEnquiriesRow struct {
+	ID          string
+	Number      *int64
+	Kind        string
+	Status      string
+	Name        string
+	Email       string
+	Phone       string
+	Postcode    string
+	Borough     string
+	Message     string
+	Answers     json.RawMessage
+	CreatedAt   time.Time
+	Address     string
+	SourcePage  string
+	PricePence  *int32
+	PriceSentAt *time.Time
+	UpdatedAt   time.Time
+	Files       int32
+}
+
+// ---- The admin's inbox --------------------------------------------------------
+// AdminListEnquiries and AdminCountEnquiries take the same filter, written the
+// same way in both: a status (none: every enquiry but spam), a kind, and a
+// search. The search is a LIKE pattern for the customer's details, the message
+// and the answers (not the questions); the same pattern with no spaces for the
+// postcode; the last digits of a phone number; and a reference number.
+// One page of the inbox, newest first; with no limit, every enquiry the
+// filter matches (the CSV export).
+func (q *Queries) AdminListEnquiries(ctx context.Context, arg AdminListEnquiriesParams) ([]AdminListEnquiriesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiries,
+		arg.Status,
+		arg.Kind,
+		arg.Pattern,
+		arg.Number,
+		arg.Compact,
+		arg.Digits,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiriesRow{}
+	for rows.Next() {
+		var i AdminListEnquiriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Kind,
+			&i.Status,
+			&i.Name,
+			&i.Email,
+			&i.Phone,
+			&i.Postcode,
+			&i.Borough,
+			&i.Message,
+			&i.Answers,
+			&i.CreatedAt,
+			&i.Address,
+			&i.SourcePage,
+			&i.PricePence,
+			&i.PriceSentAt,
+			&i.UpdatedAt,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListEnquiryFiles = `-- name: AdminListEnquiryFiles :many
+select id, storage_key, content_type, bytes, created_at
+  from enquiry_files where enquiry_id = $1
+ order by position, created_at, id
+`
+
+type AdminListEnquiryFilesRow struct {
+	ID          string
+	StorageKey  string
+	ContentType string
+	Bytes       int64
+	CreatedAt   time.Time
+}
+
+// The photos and videos sent with an enquiry, in the order they came.
+func (q *Queries) AdminListEnquiryFiles(ctx context.Context, enquiryID string) ([]AdminListEnquiryFilesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiryFiles, enquiryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiryFilesRow{}
+	for rows.Next() {
+		var i AdminListEnquiryFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.ContentType,
+			&i.Bytes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListEnquiryNotes = `-- name: AdminListEnquiryNotes :many
+select n.id, n.body, n.created_at, coalesce(nullif(u.name, ''), u.email, '')::text as author
+  from enquiry_notes n left join users u on u.id = n.user_id
+ where n.enquiry_id = $1
+ order by n.created_at, n.id
+`
+
+type AdminListEnquiryNotesRow struct {
+	ID        int64
+	Body      string
+	CreatedAt time.Time
+	Author    string
+}
+
+// The office's notes on an enquiry, oldest first, with who wrote each one:
+// their name, or their email when they have no name; empty when the account
+// has gone.
+func (q *Queries) AdminListEnquiryNotes(ctx context.Context, enquiryID string) ([]AdminListEnquiryNotesRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiryNotes, enquiryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiryNotesRow{}
+	for rows.Next() {
+		var i AdminListEnquiryNotesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.CreatedAt,
+			&i.Author,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminLockEnquiry = `-- name: AdminLockEnquiry :one
+select id, status from enquiries where number = $1 for update
+`
+
+type AdminLockEnquiryRow struct {
+	ID     string
+	Status string
+}
+
+// An enquiry's status, its row locked until the transaction ends, so two
+// changes to it can't cross.
+func (q *Queries) AdminLockEnquiry(ctx context.Context, number *int64) (AdminLockEnquiryRow, error) {
+	row := q.db.QueryRow(ctx, adminLockEnquiry, number)
+	var i AdminLockEnquiryRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const adminRecordPrice = `-- name: AdminRecordPrice :execrows
+update enquiries set price_pence = $1, price_sent_at = now(),
+       status = $2, updated_at = now()
+ where id = $3
+`
+
+type AdminRecordPriceParams struct {
+	PricePence *int32
+	Status     string
+	ID         string
+}
+
+// The price the office emailed ("Email price"), when, and the status it
+// leaves the enquiry in.
+func (q *Queries) AdminRecordPrice(ctx context.Context, arg AdminRecordPriceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminRecordPrice, arg.PricePence, arg.Status, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminSetEnquiryStatus = `-- name: AdminSetEnquiryStatus :execrows
+update enquiries set status = $1, updated_at = now()
+ where id = $2
+`
+
+type AdminSetEnquiryStatusParams struct {
+	Status string
+	ID     string
+}
+
+func (q *Queries) AdminSetEnquiryStatus(ctx context.Context, arg AdminSetEnquiryStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetEnquiryStatus, arg.Status, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const createEnquiry = `-- name: CreateEnquiry :one

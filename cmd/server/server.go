@@ -77,11 +77,14 @@ func NewHandler(d Deps) http.Handler {
 	clientIP := httpx.ClientIP(cfg.TrustedProxies)
 	secure := !cfg.IsDev()
 	sessions := &auth.Sessions{Secret: d.Secret, Secure: secure, Users: d.Accounts, Now: d.Now}
+	// Enquiries' emails: the forms' to the office and the customer, and the
+	// prices the office sends from the inbox.
+	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
 		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()},
 		Secret: d.Secret, ClientIP: clientIP,
-		Enquiries:    &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log},
+		Enquiries:    enquiryMail,
 		EnquiryStore: d.Enquiries, Private: d.Private,
 		FormLimit: httpx.NewLimiter(5, 10*time.Minute),
 		Now:       d.Now,
@@ -130,7 +133,7 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(dir.Root))))
 	}
 
-	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Log: d.Log, Secure: secure,
+	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)

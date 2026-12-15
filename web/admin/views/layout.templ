@@ -89,6 +89,9 @@ templ Page(shell Shell, collapsed bool) {
 									<a href={ templ.SafeURL(item.Href) } class={ templ.KV("active", isActive(shell.Path, item.Href)) } title={ item.Label }>
 										@Icon(item.Icon, 17)
 										<span>{ item.Label }</span>
+										if NavCount(shell, item) > 0 {
+											<span class="nav-count">{ itoa(NavCount(shell, item)) }<span class="visually-hidden">{ " new" }</span></span>
+										}
 									</a>
 								}
 							</div>

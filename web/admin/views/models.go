@@ -14,6 +14,7 @@ type Shell struct {
 	AssetVersion string
 	User         *auth.User
 	Flash        *Flash
+	Counts       map[string]int // numbers beside sidebar links, by NavItem.Count
 }
 
 // Flash is a one-off message shown as a toast after a redirect.
@@ -22,9 +23,20 @@ type Flash struct {
 	Message string `json:"message"`
 }
 
-// NavItem is one sidebar link.
+// NavItem is one sidebar link. Count names the number shown beside it, if any.
 type NavItem struct {
-	Href, Label, Icon string
+	Href, Label, Icon, Count string
+}
+
+// CountNewEnquiries is the count of enquiries waiting for the office.
+const CountNewEnquiries = "new-enquiries"
+
+// NavCount is the number shown beside a sidebar link; 0 shows none.
+func NavCount(shell Shell, item NavItem) int {
+	if item.Count == "" {
+		return 0
+	}
+	return shell.Counts[item.Count]
 }
 
 // NavGroup is a labelled group of sidebar links.
@@ -36,11 +48,14 @@ type NavGroup struct {
 // Nav is the side navigation.
 var Nav = []NavGroup{
 	{"Overview", []NavItem{
-		{"/admin", "Dashboard", "layout-dashboard"},
+		{"/admin", "Dashboard", "layout-dashboard", ""},
+	}},
+	{"Office", []NavItem{
+		{"/admin/enquiries", "Enquiries", "inbox", CountNewEnquiries},
 	}},
 	{"Content", []NavItem{
-		{"/admin/blogs", "Blog posts", "book-open"},
-		{"/admin/blog-categories", "Blog categories", "folder"},
+		{"/admin/blogs", "Blog posts", "book-open", ""},
+		{"/admin/blog-categories", "Blog categories", "folder", ""},
 	}},
 }
 
