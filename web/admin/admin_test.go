@@ -153,6 +153,7 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/staff/{id}/disable":  auth.OwnerOnly,
 		"POST /admin/staff/{id}/disable": auth.OwnerOnly,
 		"POST /admin/staff/{id}/enable":  auth.OwnerOnly,
+		"POST /admin/staff/{id}/unlock":  auth.OwnerOnly,
 		"GET /admin/change-log":          auth.OwnerOnly,
 	}
 	for p, got := range a.routeAccess {

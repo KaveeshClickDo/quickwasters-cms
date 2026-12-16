@@ -18,6 +18,7 @@ type StaffMember struct {
 	HasPassword           bool       // false until the person sets one from their invite
 	LastLogin             *time.Time // their last sign-in
 	InviteEnds            *time.Time // when their newest unused invite ends, if they have one
+	LockedUntil           *time.Time // after too many wrong passwords in a row
 }
 
 // Label is the person's name, or their email when they have none.
@@ -74,7 +75,8 @@ func (p *Postgres) AdminStaffMember(ctx context.Context, id string) (StaffMember
 }
 
 func staffMember(r sqlc.AdminGetStaffRow, invites map[string]time.Time) StaffMember {
-	m := StaffMember{ID: r.ID, Name: r.Name, Email: r.Email, Role: r.Role, Disabled: r.DisabledAt != nil, HasPassword: r.HasPassword, LastLogin: r.LastLoginAt}
+	m := StaffMember{ID: r.ID, Name: r.Name, Email: r.Email, Role: r.Role, Disabled: r.DisabledAt != nil, HasPassword: r.HasPassword,
+		LastLogin: r.LastLoginAt, LockedUntil: r.LockedUntil}
 	if ends, ok := invites[r.ID]; ok {
 		m.InviteEnds = &ends
 	}
@@ -174,6 +176,14 @@ func (p *Postgres) AdminEnableStaff(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return rows(p.q.AdminEnableStaff(ctx, id))
+}
+
+// AdminUnlockStaff unlocks an account locked at now; one that isn't is ErrNotFound.
+func (p *Postgres) AdminUnlockStaff(ctx context.Context, id string, now time.Time) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	return rows(p.q.AdminUnlockStaff(ctx, sqlc.AdminUnlockStaffParams{ID: id, Now: now}))
 }
 
 // lastOwner is ErrLastOwner when id is the only enabled owner. It locks the owners' rows until the transaction ends,

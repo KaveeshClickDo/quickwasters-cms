@@ -58,7 +58,8 @@ func (q *Queries) AdminEnableStaff(ctx context.Context, id string) (int64, error
 }
 
 const adminGetStaff = `-- name: AdminGetStaff :one
-select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password
+select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
+       u.locked_until
   from users u
  where u.id = $1
 `
@@ -71,6 +72,7 @@ type AdminGetStaffRow struct {
 	DisabledAt  *time.Time
 	LastLoginAt *time.Time
 	HasPassword bool
+	LockedUntil *time.Time
 }
 
 func (q *Queries) AdminGetStaff(ctx context.Context, id string) (AdminGetStaffRow, error) {
@@ -84,12 +86,14 @@ func (q *Queries) AdminGetStaff(ctx context.Context, id string) (AdminGetStaffRo
 		&i.DisabledAt,
 		&i.LastLoginAt,
 		&i.HasPassword,
+		&i.LockedUntil,
 	)
 	return i, err
 }
 
 const adminListStaff = `-- name: AdminListStaff :many
-select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password
+select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
+       u.locked_until
   from users u
  order by lower(coalesce(nullif(u.name, ''), u.email)), lower(u.email)
 `
@@ -102,6 +106,7 @@ type AdminListStaffRow struct {
 	DisabledAt  *time.Time
 	LastLoginAt *time.Time
 	HasPassword bool
+	LockedUntil *time.Time
 }
 
 // Every account, disabled ones too, by name (or email when there's no name).
@@ -122,6 +127,7 @@ func (q *Queries) AdminListStaff(ctx context.Context) ([]AdminListStaffRow, erro
 			&i.DisabledAt,
 			&i.LastLoginAt,
 			&i.HasPassword,
+			&i.LockedUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -158,6 +164,24 @@ func (q *Queries) AdminLockOwners(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const adminUnlockStaff = `-- name: AdminUnlockStaff :execrows
+update users set failed_logins = 0, locked_until = null, updated_at = now()
+ where id = $1 and locked_until > $2::timestamptz
+`
+
+type AdminUnlockStaffParams struct {
+	ID  string
+	Now time.Time
+}
+
+func (q *Queries) AdminUnlockStaff(ctx context.Context, arg AdminUnlockStaffParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminUnlockStaff, arg.ID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminUpdateStaff = `-- name: AdminUpdateStaff :execrows
 update users set name = $1, role = $2, updated_at = now()
  where id = $3
@@ -178,7 +202,7 @@ func (q *Queries) AdminUpdateStaff(ctx context.Context, arg AdminUpdateStaffPara
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-select id, name, email, password_hash, role, disabled_at
+select id, name, email, password_hash, role, disabled_at, locked_until
   from users
  where lower(email) = lower($1::text)
 `
@@ -190,6 +214,7 @@ type GetUserByEmailRow struct {
 	PasswordHash string
 	Role         string
 	DisabledAt   *time.Time
+	LockedUntil  *time.Time
 }
 
 // Disabled accounts too: sign-in refuses them, and create-admin enables them again.
@@ -203,6 +228,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEm
 		&i.PasswordHash,
 		&i.Role,
 		&i.DisabledAt,
+		&i.LockedUntil,
 	)
 	return i, err
 }
@@ -244,6 +270,30 @@ func (q *Queries) GetUserPasswordHash(ctx context.Context, id string) (string, e
 	var password_hash string
 	err := row.Scan(&password_hash)
 	return password_hash, err
+}
+
+const recordFailedLogin = `-- name: RecordFailedLogin :one
+update users
+   set failed_logins = case when failed_logins + 1 >= $1::int then 0 else failed_logins + 1 end,
+       locked_until = case when failed_logins + 1 >= $1::int then $2::timestamptz
+                           else locked_until end
+ where id = $3
+returning locked_until
+`
+
+type RecordFailedLoginParams struct {
+	Max       int32
+	LockUntil time.Time
+	ID        string
+}
+
+// A wrong password or code. The one that makes max in a row locks the account until lock_until, and the count starts
+// again. Both sides of each case read the row as it was.
+func (q *Queries) RecordFailedLogin(ctx context.Context, arg RecordFailedLoginParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, recordFailedLogin, arg.Max, arg.LockUntil, arg.ID)
+	var locked_until *time.Time
+	err := row.Scan(&locked_until)
+	return locked_until, err
 }
 
 const setUserName = `-- name: SetUserName :execrows

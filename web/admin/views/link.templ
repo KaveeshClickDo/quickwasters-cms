@@ -64,3 +64,59 @@ templ LinkEndedPage(assetVersion, ask string) {
 		</body>
 	</html>
 }
+
+// ForgotData is the "Forgot your password?" page.
+type ForgotData struct {
+	Email, Error, AssetVersion string
+}
+
+// ForgotPage asks for the email address to send a reset link to.
+templ ForgotPage(d ForgotData) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head("Forgot your password?", d.AssetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card">
+					@loginBrand()
+					<div class="login-heading">
+						<h1>Forgot your password?</h1>
+						<p>Write your email address and we'll send you a link to choose a new one.</p>
+					</div>
+					<form class="form-grid" method="post" action="/admin/forgot">
+						@FormError(d.Error)
+						@FieldSpan("full", "Email address", "", "") {
+							<input type="email" name="email" value={ d.Email } required autocomplete="username" autofocus/>
+						}
+						@SaveActions("Send the link")
+					</form>
+					<a class="login-link" href="/admin/login">Back to sign in</a>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+// ForgotSentPage is the answer for any address.
+templ ForgotSentPage(assetVersion, email string) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head("Check your email", assetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card">
+					@loginBrand()
+					<div class="login-heading">
+						<h1>Check your email</h1>
+						<p>If an account has the address { email }, we've emailed it a link to choose a new password. The link works once, for an hour.</p>
+					</div>
+					<a class="btn btn-primary" href="/admin/login">Back to sign in</a>
+				</section>
+			</main>
+		</body>
+	</html>
+}

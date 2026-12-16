@@ -460,6 +460,36 @@ func TestLinkTokensStayOutOfTheLog(t *testing.T) {
 	}
 }
 
+// Five wrong passwords in a row lock an account for 15 minutes: then even the right one gets the same answer as a
+// wrong one. The lock is in the change log, and it ends on its own. The sign-in page offers a reset.
+func TestLockOut(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	if rec := get(e.h, "/admin/login"); !strings.Contains(rec.Body.String(), `href="/admin/forgot"`) {
+		t.Error("no Forgot your password? on the sign-in page")
+	}
+	try := func(password string) *httptest.ResponseRecorder {
+		return post(e.h, "/admin/login", url.Values{"email": {"wren@example.com"}, "password": {password}})
+	}
+	var wrong *httptest.ResponseRecorder
+	for range 5 {
+		wrong = try("wrong")
+	}
+	locked := try("correct horse")
+	if locked.Code != 401 || sessionCookie(locked) != nil || locked.Body.String() != wrong.Body.String() {
+		t.Fatalf("locked: %d, the answer the same as a wrong password's: %v", locked.Code, locked.Body.String() == wrong.Body.String())
+	}
+	if !strings.Contains(wrong.Body.String(), "After 5 wrong tries in a row, an account is locked for 15 minutes.") {
+		t.Error("the answer doesn't mention the lock")
+	}
+	if log := e.admin.log(); !strings.Contains(log, "user.lock  user u4 192.0.2.1 Wren Writer's account was locked for 15 minutes after 5 wrong passwords in a row") {
+		t.Fatalf("change log:\n%s", log)
+	}
+	e.now = e.now.Add(16 * time.Minute)
+	if ok := try("correct horse"); ok.Code != http.StatusSeeOther || sessionCookie(ok) == nil {
+		t.Fatalf("after the lock: %d", ok.Code)
+	}
+}
+
 func TestLoginRateLimit(t *testing.T) {
 	e := newEnv(t, nil, nil, content())
 	var last *httptest.ResponseRecorder

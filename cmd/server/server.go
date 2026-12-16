@@ -140,7 +140,8 @@ func NewHandler(d Deps) http.Handler {
 	_, emailOff := d.Mail.(mail.Log)
 	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
-		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now}
+		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now,
+		ResetLimit: httpx.NewLimiter(5, time.Hour)}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)
 	mux.Handle("/admin/", adminHandler)

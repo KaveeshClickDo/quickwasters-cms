@@ -58,11 +58,14 @@ type StaffData struct {
 	Now   time.Time
 }
 
-// StaffStatus is an account's state and its badge: disabled, waiting for its invite to be used, or active.
+// StaffStatus is an account's state and its badge: disabled, locked by wrong passwords, waiting for its invite to be
+// used, or active.
 func StaffStatus(m repository.StaffMember, now time.Time) StatusOption {
 	switch {
 	case m.Disabled:
 		return StatusOption{"disabled", "Disabled", ToneDanger}
+	case m.LockedUntil != nil && m.LockedUntil.After(now):
+		return StatusOption{"locked", "Locked", ToneDanger}
 	case m.HasPassword:
 		return StatusOption{"active", "Active", ToneSuccess}
 	case m.InviteEnds != nil && m.InviteEnds.After(now):

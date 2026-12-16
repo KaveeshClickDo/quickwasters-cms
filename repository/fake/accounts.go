@@ -16,6 +16,7 @@ type Accounts struct {
 	Users    []repository.Account
 	Disabled map[string]bool // by ID: signed out, as a disabled account is
 	sessions map[string]fakeSession
+	failed   map[string]int // wrong passwords in a row, by ID
 }
 
 type fakeSession struct {
@@ -57,6 +58,7 @@ func (a *Accounts) CreateSession(_ context.Context, s auth.NewSession) error {
 	if a.sessions == nil {
 		a.sessions = map[string]fakeSession{}
 	}
+	delete(a.failed, s.UserID) // signing in forgets the wrong tries
 	a.sessions[string(s.IDHash)] = fakeSession{NewSession: s, lastSeen: s.ExpiresAt.Add(-auth.TTL)}
 	return nil
 }
@@ -115,6 +117,26 @@ func (a *Accounts) DeleteExpiredSessions(_ context.Context, now time.Time) (int6
 		}
 	}
 	return n, nil
+}
+
+// RecordFailedLogin counts a wrong password as the database does: the max-th in a row locks the account.
+func (a *Accounts) RecordFailedLogin(_ context.Context, id string, max int, lockUntil time.Time) (*time.Time, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failed == nil {
+		a.failed = map[string]int{}
+	}
+	for i, u := range a.Users {
+		if u.ID == id {
+			if a.failed[id]++; a.failed[id] >= max {
+				a.failed[id] = 0
+				until := lockUntil
+				a.Users[i].LockedUntil = &until
+			}
+			return a.Users[i].LockedUntil, nil
+		}
+	}
+	return nil, repository.ErrNotFound
 }
 
 // Sessions says how many sessions are stored.

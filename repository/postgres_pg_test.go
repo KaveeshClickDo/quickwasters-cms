@@ -477,6 +477,58 @@ func TestStaff(t *testing.T) {
 	}
 }
 
+// Wrong passwords: the fifth in a row locks the account and starts the count again; signing in forgets them; the
+// owner can unlock.
+func TestLockOut(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	id, _, err := p.MakeAdmin(ctx, "Lou Locked", "repo.test.lock@example.com", "$2a$10$x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	until := now.Add(15 * time.Minute)
+	failed := func() int {
+		var n int
+		if err := tx.QueryRow(ctx, "select failed_logins from users where id = $1", id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for i := 1; i <= 4; i++ {
+		if got, err := p.RecordFailedLogin(ctx, id, 5, until); err != nil || got != nil || failed() != i {
+			t.Fatalf("wrong password %d: %v %v, %d counted", i, got, err, failed())
+		}
+	}
+	if got, err := p.RecordFailedLogin(ctx, id, 5, until); err != nil || got == nil || !got.Equal(until) || failed() != 0 {
+		t.Fatalf("the fifth: %v %v, %d counted", got, err, failed())
+	}
+	acct, err := p.AccountByEmail(ctx, "repo.test.lock@example.com")
+	if err != nil || !acct.Locked(now) || acct.Locked(until.Add(time.Second)) {
+		t.Fatalf("locked: %+v %v", acct, err)
+	}
+	if _, err := p.RecordFailedLogin(ctx, "nope", 5, until); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown account: %v", err)
+	}
+	if err := p.AdminUnlockStaff(ctx, id, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AdminUnlockStaff(ctx, id, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unlocked twice: %v", err)
+	}
+	if acct, _ := p.AccountByEmail(ctx, "repo.test.lock@example.com"); acct.Locked(now) {
+		t.Fatal("still locked")
+	}
+	for range 3 {
+		if _, err := p.RecordFailedLogin(ctx, id, 5, until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.CreateSession(ctx, auth.NewSession{IDHash: auth.Hash("lou"), UserID: id, ExpiresAt: now.Add(time.Hour)}); err != nil || failed() != 0 {
+		t.Fatalf("signing in kept %d wrong tries: %v", failed(), err)
+	}
+}
+
 // The change log: each change with who made it and from where, newest first, by person and by kind, a page at a
 // time, with the person's name while their account is there.
 func TestAuditLog(t *testing.T) {

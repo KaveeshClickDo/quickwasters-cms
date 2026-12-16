@@ -43,6 +43,7 @@ type Store interface {
 	AdminUpdateStaff(ctx context.Context, id string, in repository.StaffInput) error
 	AdminDisableStaff(ctx context.Context, id string) error
 	AdminEnableStaff(ctx context.Context, id string) error
+	AdminUnlockStaff(ctx context.Context, id string, now time.Time) error
 
 	// The links emailed to set a password, used signed out.
 	LinkAccount(ctx context.Context, tokenHash []byte, purpose string, now time.Time) (auth.User, time.Time, error)
