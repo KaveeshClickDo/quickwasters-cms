@@ -8,7 +8,6 @@ import (
 	"net/mail"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"golang.org/x/term"
 
@@ -62,8 +61,8 @@ func CreateAdmin(ctx context.Context) error {
 	if string(pw) != string(again) {
 		return errors.New("passwords do not match")
 	}
-	if utf8.RuneCount(pw) < 12 || len(pw) > 72 {
-		return errors.New("the password must be 12 to 72 characters")
+	if problem := auth.PasswordProblem(string(pw)); problem != "" {
+		return errors.New(problem)
 	}
 	hash, err := auth.HashPassword(string(pw))
 	if err != nil {

@@ -10,18 +10,98 @@ import (
 	"time"
 )
 
+const adminCreateStaff = `-- name: AdminCreateStaff :one
+insert into users (email, name, role)
+values ($1, $2, $3)
+returning id
+`
+
+type AdminCreateStaffParams struct {
+	Email string
+	Name  string
+	Role  string
+}
+
+// An invited account: it has no password until the person sets one from the invite.
+func (q *Queries) AdminCreateStaff(ctx context.Context, arg AdminCreateStaffParams) (string, error) {
+	row := q.db.QueryRow(ctx, adminCreateStaff, arg.Email, arg.Name, arg.Role)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const adminDisableStaff = `-- name: AdminDisableStaff :execrows
+update users set disabled_at = now(), updated_at = now()
+ where id = $1 and disabled_at is null
+`
+
+func (q *Queries) AdminDisableStaff(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminDisableStaff, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminEnableStaff = `-- name: AdminEnableStaff :execrows
+update users set disabled_at = null, failed_logins = 0, locked_until = null, updated_at = now()
+ where id = $1 and disabled_at is not null
+`
+
+// Enabled again, and unlocked.
+func (q *Queries) AdminEnableStaff(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminEnableStaff, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminGetStaff = `-- name: AdminGetStaff :one
+select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password
+  from users u
+ where u.id = $1
+`
+
+type AdminGetStaffRow struct {
+	ID          string
+	Name        string
+	Email       string
+	Role        string
+	DisabledAt  *time.Time
+	LastLoginAt *time.Time
+	HasPassword bool
+}
+
+func (q *Queries) AdminGetStaff(ctx context.Context, id string) (AdminGetStaffRow, error) {
+	row := q.db.QueryRow(ctx, adminGetStaff, id)
+	var i AdminGetStaffRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.DisabledAt,
+		&i.LastLoginAt,
+		&i.HasPassword,
+	)
+	return i, err
+}
+
 const adminListStaff = `-- name: AdminListStaff :many
-select id, name, email, role, disabled_at
-  from users
- order by lower(coalesce(nullif(name, ''), email)), lower(email)
+select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password
+  from users u
+ order by lower(coalesce(nullif(u.name, ''), u.email)), lower(u.email)
 `
 
 type AdminListStaffRow struct {
-	ID         string
-	Name       string
-	Email      string
-	Role       string
-	DisabledAt *time.Time
+	ID          string
+	Name        string
+	Email       string
+	Role        string
+	DisabledAt  *time.Time
+	LastLoginAt *time.Time
+	HasPassword bool
 }
 
 // Every account, disabled ones too, by name (or email when there's no name).
@@ -40,6 +120,8 @@ func (q *Queries) AdminListStaff(ctx context.Context) ([]AdminListStaffRow, erro
 			&i.Email,
 			&i.Role,
 			&i.DisabledAt,
+			&i.LastLoginAt,
+			&i.HasPassword,
 		); err != nil {
 			return nil, err
 		}
@@ -49,6 +131,50 @@ func (q *Queries) AdminListStaff(ctx context.Context) ([]AdminListStaffRow, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const adminLockOwners = `-- name: AdminLockOwners :many
+select id from users where role = 'owner' and disabled_at is null order by id for update
+`
+
+// The enabled owners, locked until the transaction ends, so two changes at once can't leave none.
+func (q *Queries) AdminLockOwners(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, adminLockOwners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminUpdateStaff = `-- name: AdminUpdateStaff :execrows
+update users set name = $1, role = $2, updated_at = now()
+ where id = $3
+`
+
+type AdminUpdateStaffParams struct {
+	Name string
+	Role string
+	ID   string
+}
+
+func (q *Queries) AdminUpdateStaff(ctx context.Context, arg AdminUpdateStaffParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminUpdateStaff, arg.Name, arg.Role, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
@@ -107,4 +233,52 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (GetUserByIDRow, e
 		&i.Role,
 	)
 	return i, err
+}
+
+const getUserPasswordHash = `-- name: GetUserPasswordHash :one
+select password_hash from users where id = $1 and disabled_at is null
+`
+
+func (q *Queries) GetUserPasswordHash(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getUserPasswordHash, id)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
+const setUserName = `-- name: SetUserName :execrows
+update users set name = $1, updated_at = now()
+ where id = $2
+`
+
+type SetUserNameParams struct {
+	Name string
+	ID   string
+}
+
+func (q *Queries) SetUserName(ctx context.Context, arg SetUserNameParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserName, arg.Name, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setUserPassword = `-- name: SetUserPassword :execrows
+update users set password_hash = $1, failed_logins = 0, locked_until = null, updated_at = now()
+ where id = $2
+`
+
+type SetUserPasswordParams struct {
+	PasswordHash string
+	ID           string
+}
+
+// A new password also unlocks the account.
+func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserPassword, arg.PasswordHash, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

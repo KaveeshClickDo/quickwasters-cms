@@ -48,7 +48,8 @@ func (g *Group) With(mw ...Middleware) *Group {
 
 // Recover turns a panic into a 500 response, rendered by onPanic (the themed
 // error page) when the handler has not written anything yet.
-func Recover(log *slog.Logger, onPanic http.Handler) Middleware {
+// A path under one of the secret prefixes is logged as in Logger.
+func Recover(log *slog.Logger, onPanic http.Handler, secret ...string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			rec := &recorder{ResponseWriter: w}
@@ -57,7 +58,7 @@ func Recover(log *slog.Logger, onPanic http.Handler) Middleware {
 					if v == http.ErrAbortHandler {
 						panic(v)
 					}
-					log.Error("panic", "method", r.Method, "path", r.URL.Path, "panic", v, "stack", string(debug.Stack()))
+					log.Error("panic", "method", r.Method, "path", logPath(r.URL.Path, secret), "panic", v, "stack", string(debug.Stack()))
 					if !rec.wrote {
 						if onPanic != nil {
 							onPanic.ServeHTTP(w, r)
@@ -74,7 +75,10 @@ func Recover(log *slog.Logger, onPanic http.Handler) Middleware {
 
 // Logger logs one line per request: method, path, status, bytes, duration and
 // client IP. The query string is never logged (it may hold tokens).
-func Logger(log *slog.Logger, ip func(*http.Request) string) Middleware {
+//
+// An address under one of the secret prefixes is logged as the prefix and "…": the rest is a secret, such as an
+// emailed link's token.
+func Logger(log *slog.Logger, ip func(*http.Request) string, secret ...string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -84,10 +88,20 @@ func Logger(log *slog.Logger, ip func(*http.Request) string) Middleware {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", status,
+			log.Info("request", "method", r.Method, "path", logPath(r.URL.Path, secret), "status", status,
 				"bytes", rec.bytes, "ms", time.Since(start).Milliseconds(), "ip", ip(r))
 		})
 	}
+}
+
+// logPath is a path as the log writes it: under a secret prefix, the prefix and "…".
+func logPath(path string, secret []string) string {
+	for _, prefix := range secret {
+		if strings.HasPrefix(path, prefix) && len(path) > len(prefix) {
+			return prefix + "…"
+		}
+	}
+	return path
 }
 
 // ClientIP returns a function giving the client address. X-Forwarded-For is

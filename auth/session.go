@@ -221,3 +221,8 @@ func WithUser(ctx context.Context, u *User) context.Context {
 	}
 	return context.WithValue(ctx, ctxKey{}, &Session{User: *u})
 }
+
+// WithSession returns a context carrying s, as the middleware sets it (tests).
+func WithSession(ctx context.Context, s *Session) context.Context {
+	return context.WithValue(ctx, ctxKey{}, s)
+}

@@ -330,6 +330,153 @@ func TestAccounts(t *testing.T) {
 	}
 }
 
+// Staff accounts: an invite's account and link, links that work once and only while they last, the last owner, and
+// a disabled account's sessions and links ending.
+func TestStaff(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	owner, _, err := p.MakeAdmin(ctx, "Owen Owner", "repo.test.staff.owner@example.com", "$2a$10$x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every other owner disabled, in this test's transaction only: Owen is the last one.
+	exec(t, tx, "update users set disabled_at = now() where role = 'owner' and id <> $1 and disabled_at is null", owner)
+
+	invite := auth.Hash("invite-token")
+	id, err := p.AdminInviteStaff(ctx, StaffInput{Name: "Ivy Invited", Email: "Repo.Test.Staff.Ivy@example.com", Role: auth.RoleOffice}, invite, now.Add(7*24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.AdminInviteStaff(ctx, StaffInput{Name: "Ivy Again", Email: "repo.test.staff.ivy@EXAMPLE.com", Role: auth.RoleCrew}, auth.Hash("x"), now.Add(time.Hour), now); !errors.As(err, &ErrDuplicate{}) {
+		t.Fatalf("the same email again: %v", err)
+	}
+	m, err := p.AdminStaffMember(ctx, id)
+	if err != nil || m.Name != "Ivy Invited" || m.Role != auth.RoleOffice || m.HasPassword || m.Disabled || m.LastLogin != nil || m.InviteEnds == nil || !m.InviteEnds.Equal(now.Add(7*24*time.Hour)) {
+		t.Fatalf("invited %+v %v", m, err)
+	}
+	if _, err := p.AdminStaffMember(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown member: %v", err)
+	}
+
+	// A link works only for its purpose, while it lasts, and once.
+	if u, ends, err := p.LinkAccount(ctx, invite, LinkInvite, now); err != nil || u.ID != id || !ends.Equal(now.Add(7*24*time.Hour)) {
+		t.Fatalf("the invite: %+v %v %v", u, ends, err)
+	}
+	for _, tc := range []struct {
+		hash    []byte
+		purpose string
+		at      time.Time
+	}{{invite, LinkReset, now}, {invite, LinkInvite, now.Add(8 * 24 * time.Hour)}, {auth.Hash("unknown"), LinkInvite, now}} {
+		if _, _, err := p.LinkAccount(ctx, tc.hash, tc.purpose, tc.at); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s at %v: %v", tc.purpose, tc.at, err)
+		}
+	}
+	// A new link replaces the unused one.
+	second := auth.Hash("second-token")
+	if err := p.AdminNewLink(ctx, id, LinkInvite, second, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.LinkAccount(ctx, invite, LinkInvite, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the replaced link still works: %v", err)
+	}
+	exec(t, tx, "insert into sessions (id_hash, user_id, expires_at) values ($1, $2, $3)", auth.Hash("ivy-old"), id, now.Add(time.Hour))
+	u, err := p.UseLink(ctx, second, LinkInvite, "$2a$10$ivy", now)
+	if err != nil || u.ID != id || u.Email != "Repo.Test.Staff.Ivy@example.com" {
+		t.Fatalf("using the link: %+v %v", u, err)
+	}
+	if _, err := p.UseLink(ctx, second, LinkInvite, "$2a$10$again", now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a link used twice: %v", err)
+	}
+	if acct, err := p.AccountByEmail(ctx, "repo.test.staff.ivy@example.com"); err != nil || acct.PasswordHash != "$2a$10$ivy" {
+		t.Fatalf("the password: %+v %v", acct, err)
+	}
+	if _, err := p.SessionByHash(ctx, auth.Hash("ivy-old"), now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("setting a password from a link keeps old sessions: %v", err)
+	}
+	if m, _ := p.AdminStaffMember(ctx, id); !m.HasPassword || m.InviteEnds != nil {
+		t.Fatalf("after the invite: %+v", m)
+	}
+
+	// Signing in is the last sign-in.
+	if err := p.CreateSession(ctx, auth.NewSession{IDHash: auth.Hash("ivy-new"), UserID: id, ExpiresAt: now.Add(time.Hour), IP: "203.0.113.9", UserAgent: "Firefox"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := p.AdminStaffMember(ctx, id); m.LastLogin == nil {
+		t.Fatal("no last sign-in")
+	}
+	if devices, err := p.AdminDevices(ctx, id, now); err != nil || len(devices) != 1 || devices[0].IP != "203.0.113.9" || devices[0].UserAgent != "Firefox" || !bytes.Equal(devices[0].IDHash, auth.Hash("ivy-new")) {
+		t.Fatalf("devices %+v %v", devices, err)
+	}
+
+	// The last enabled owner keeps the role and can't be disabled; with a second owner, either can.
+	if err := p.AdminUpdateStaff(ctx, owner, StaffInput{Name: "Owen", Role: auth.RoleOffice}); !errors.Is(err, ErrLastOwner) {
+		t.Fatalf("the last owner's role: %v", err)
+	}
+	if err := p.AdminDisableStaff(ctx, owner); !errors.Is(err, ErrLastOwner) {
+		t.Fatalf("disabling the last owner: %v", err)
+	}
+	if err := p.AdminUpdateStaff(ctx, owner, StaffInput{Name: "Owen", Role: auth.RoleOwner}); err != nil {
+		t.Fatalf("renaming the last owner: %v", err)
+	}
+	if err := p.AdminUpdateStaff(ctx, id, StaffInput{Name: "Ivy Owner", Role: auth.RoleOwner}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AdminUpdateStaff(ctx, owner, StaffInput{Name: "Owen", Role: auth.RoleWriter}); err != nil {
+		t.Fatalf("an owner, with another one: %v", err)
+	}
+
+	// Disabled: signed out, links ended; enabled again: unlocked.
+	if err := p.AdminNewLink(ctx, id, LinkReset, auth.Hash("reset"), now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, tx, "update users set role = 'owner' where id = $1", owner)
+	if err := p.AdminDisableStaff(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.SessionByHash(ctx, auth.Hash("ivy-new"), now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("a disabled account's session: %v", err)
+	}
+	if _, _, err := p.LinkAccount(ctx, auth.Hash("reset"), LinkReset, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a disabled account's link: %v", err)
+	}
+	if err := p.AdminDisableStaff(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disabled twice: %v", err)
+	}
+	exec(t, tx, "update users set failed_logins = 5, locked_until = now() + interval '15 minutes' where id = $1", id)
+	if err := p.AdminEnableStaff(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	var failed int
+	var locked *time.Time
+	if err := tx.QueryRow(ctx, "select failed_logins, locked_until from users where id = $1", id).Scan(&failed, &locked); err != nil || failed != 0 || locked != nil {
+		t.Fatalf("enabled but still locked: %d %v %v", failed, locked, err)
+	}
+	if err := p.AdminEnableStaff(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("enabled twice: %v", err)
+	}
+
+	// Own account: a name, a password that signs out all but one device.
+	if err := p.AdminSetName(ctx, id, "Ivy"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"a", "b"} {
+		exec(t, tx, "insert into sessions (id_hash, user_id, expires_at) values ($1, $2, $3)", auth.Hash("ivy-"+k), id, now.Add(time.Hour))
+	}
+	if err := p.AdminSetPassword(ctx, id, "$2a$10$new", auth.Hash("ivy-a")); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := p.AdminPasswordHash(ctx, id); err != nil || h != "$2a$10$new" {
+		t.Fatalf("password %q %v", h, err)
+	}
+	if _, err := p.SessionByHash(ctx, auth.Hash("ivy-a"), now); err != nil {
+		t.Fatalf("the device kept: %v", err)
+	}
+	if _, err := p.SessionByHash(ctx, auth.Hash("ivy-b"), now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("the other device: %v", err)
+	}
+}
+
 // The change log: each change with who made it and from where, newest first, by person and by kind, a page at a
 // time, with the person's name while their account is there.
 func TestAuditLog(t *testing.T) {

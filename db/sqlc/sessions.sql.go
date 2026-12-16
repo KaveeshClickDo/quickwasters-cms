@@ -13,8 +13,12 @@ import (
 
 const createSession = `-- name: CreateSession :exec
 
-insert into sessions (id_hash, user_id, expires_at, ip, user_agent)
-values ($1, $2, $3, $4, $5)
+with s as (
+    insert into sessions (id_hash, user_id, expires_at, ip, user_agent)
+    values ($1, $2, $3, $4, $5)
+    returning user_id
+)
+update users set last_login_at = now() where id = (select user_id from s)
 `
 
 type CreateSessionParams struct {
@@ -26,6 +30,7 @@ type CreateSessionParams struct {
 }
 
 // Signed-in devices (00001_users.sql). The cookie holds a random key; only its SHA-256 is kept here.
+// A sign-in, which is also the account's last sign-in.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession,
 		arg.IDHash,
@@ -111,6 +116,53 @@ func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) 
 		&i.MfaAt,
 	)
 	return i, err
+}
+
+const listUserSessions = `-- name: ListUserSessions :many
+select id_hash, created_at, last_seen_at, ip, user_agent
+  from sessions
+ where user_id = $1 and expires_at > $2::timestamptz
+ order by last_seen_at desc, created_at desc
+`
+
+type ListUserSessionsParams struct {
+	UserID string
+	Now    time.Time
+}
+
+type ListUserSessionsRow struct {
+	IDHash     []byte
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	Ip         *netip.Addr
+	UserAgent  string
+}
+
+// An account's signed-in devices, the latest used first.
+func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]ListUserSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listUserSessions, arg.UserID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserSessionsRow{}
+	for rows.Next() {
+		var i ListUserSessionsRow
+		if err := rows.Scan(
+			&i.IDHash,
+			&i.CreatedAt,
+			&i.LastSeenAt,
+			&i.Ip,
+			&i.UserAgent,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchSession = `-- name: TouchSession :exec

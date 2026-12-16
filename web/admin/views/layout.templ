@@ -106,13 +106,13 @@ templ Page(shell Shell, collapsed bool) {
 					</nav>
 					<div class="sidebar-footer">
 						if shell.User != nil {
-							<div class="sidebar-user" title={ shell.User.DisplayName() }>
+							<a class="sidebar-user" href="/admin/account" title={ "Your account: " + shell.User.DisplayName() }>
 								<div class="avatar">{ Initials(shell.User.DisplayName()) }</div>
 								<div class="sidebar-user-details">
 									<strong>{ shell.User.DisplayName() }</strong>
 									<span>{ shell.User.Email }</span>
 								</div>
-							</div>
+							</a>
 						}
 						<div class="sidebar-actions">
 							<button class="sidebar-action" type="button" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode">

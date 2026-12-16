@@ -1,0 +1,131 @@
+package views
+
+import "quickwasters-cms/repository"
+
+// ---- Staff accounts (the owner's) ---------------------------------------------------
+
+templ StaffPage(d StaffData) {
+	<div class="page">
+		@PageHeader("Staff", "Staff accounts", "Who can sign in to the admin, and with which role. An invite emails the person a link to set their password, which works once, for 7 days.", OpenModalButton("Invite someone", "plus", "/admin/staff/new"))
+		<div class="toolbar">
+			<span class="toolbar-count" id="result-count">{ d.Count }</span>
+		</div>
+		@Results(d.Path, "data-card") {
+			// On phones each account is a card (admin.css), kept a table for screen readers.
+			<table class="staff-table" role="table">
+				<thead role="rowgroup">
+					<tr role="row"><th role="columnheader">Name</th><th role="columnheader">Role</th><th role="columnheader">Status</th><th role="columnheader">Last signed in</th><th role="columnheader"><span class="visually-hidden">Actions</span></th></tr>
+				</thead>
+				<tbody role="rowgroup">
+					for _, m := range d.Staff {
+						<tr role="row">
+							<td role="cell" class="staff-name">
+								<strong>
+									{ m.Label() }
+									if m.ID == d.Me {
+										<span class="staff-you">(you)</span>
+									}
+								</strong>
+								<small>{ m.Email }</small>
+							</td>
+							<td role="cell" class="staff-role">
+								@Badge(RoleTone(m.Role), RoleLabel(m.Role))
+							</td>
+							<td role="cell" class="staff-status">
+								@StatusBadge(StaffStatus(m, d.Now))
+								if StaffStatus(m, d.Now).Value == "invited" {
+									<small>Link ends { DateTime(*m.InviteEnds) }</small>
+								}
+							</td>
+							<td role="cell" class="nowrap staff-login">
+								if m.LastLogin != nil {
+									{ Day(*m.LastLogin) }
+									<small>{ Clock(*m.LastLogin) }</small>
+								} else {
+									Never
+								}
+							</td>
+							<td role="cell" class="row-actions staff-actions">
+								@IconButton("Edit "+m.Label(), "pen-line", "default", templ.Attributes{"hx-get": StaffURL(m.ID) + "/edit", "hx-target": "#modal"})
+								if CanInvite(m) {
+									@IconButton("Send "+m.Label()+" a new invite", "send", "default", templ.Attributes{"hx-post": StaffURL(m.ID) + "/invite", "hx-target": "#modal"})
+								}
+								if m.Disabled {
+									@IconButton("Enable "+m.Label(), "rotate-ccw", "default", templ.Attributes{"hx-post": StaffURL(m.ID) + "/enable", "hx-target": "#modal"})
+								} else if m.ID != d.Me {
+									@IconButton("Disable "+m.Label(), "lock-keyhole", "danger", templ.Attributes{"hx-get": StaffURL(m.ID) + "/disable", "hx-target": "#modal"})
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</div>
+}
+
+templ StaffInviteModal(f Form) {
+	@Modal("Invite someone", "They get an email with a link to set their password.", false) {
+		@StaffInviteForm(f)
+	}
+}
+
+templ StaffInviteForm(f Form) {
+	<form class="form-grid" { FormAttrs(f)... }>
+		@FormError(f.Error)
+		@FieldSpan("full", "Name", "", f.Err("name")) {
+			<input name="name" value={ f.Value("name") } required maxlength="120" autocomplete="off"/>
+		}
+		@FieldSpan("full", "Email address", "", f.Err("email")) {
+			<input type="email" name="email" value={ f.Value("email") } required maxlength="254" autocomplete="off"/>
+		}
+		@roleField(f)
+		@FormActions("Send invite", "Sending…", false)
+	</form>
+}
+
+templ roleField(f Form) {
+	@FieldSpan("full", "Role", "Each role sees only its own part of the admin.", f.Err("role")) {
+		<select class="select" name="role" required>
+			@SelectOptions(RoleOptions(), f.Value("role"), "Choose a role")
+		</select>
+	}
+}
+
+templ StaffEditModal(m repository.StaffMember, f Form) {
+	@Modal("Edit "+m.Label(), m.Email, false) {
+		@StaffEditForm(f)
+	}
+}
+
+templ StaffEditForm(f Form) {
+	<form class="form-grid" { FormAttrs(f)... }>
+		@FormError(f.Error)
+		@FieldSpan("full", "Name", "", f.Err("name")) {
+			<input name="name" value={ f.Value("name") } required maxlength="120" autocomplete="off"/>
+		}
+		@roleField(f)
+		@FormActions("Save", "Saving…", false)
+	</form>
+}
+
+// InviteLinkPanel shows the owner an invite's link when emails aren't sent (development).
+templ InviteLinkPanel(d InviteLinkData) {
+	<div class="form-grid">
+		<p class="confirm-text full">
+			Emails aren't sent on this server, so send { d.Name } this link yourself. It works once, until { DateTime(d.Ends) }.
+		</p>
+		@FieldSpan("full", "Invite link for "+d.Email, "", "") {
+			<input class="mono" value={ d.Link } readonly data-select-all/>
+		}
+		<div class="form-actions full">
+			<button type="button" class="btn btn-primary" data-modal-close>Done</button>
+		</div>
+	</div>
+}
+
+templ InviteLinkModal(d InviteLinkData) {
+	@Modal("Invite link", "", false) {
+		@InviteLinkPanel(d)
+	}
+}

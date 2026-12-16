@@ -2,7 +2,9 @@ package admin
 
 import (
 	"context"
+	"time"
 
+	"quickwasters-cms/auth"
 	"quickwasters-cms/repository"
 )
 
@@ -31,9 +33,26 @@ type Store interface {
 	AdminRecordPrice(ctx context.Context, number int64, pence int32, userID, note string) (string, error)
 	AdminDeleteEnquiry(ctx context.Context, id string) error
 
-	AdminStaff(ctx context.Context) ([]repository.StaffMember, error)
 	AdminRecordAudit(ctx context.Context, e repository.AuditEntry) error
 	AdminAuditLog(ctx context.Context, f repository.AuditFilter) (repository.AuditPage, error)
+
+	AdminStaff(ctx context.Context) ([]repository.StaffMember, error)
+	AdminStaffMember(ctx context.Context, id string) (repository.StaffMember, error)
+	AdminInviteStaff(ctx context.Context, in repository.StaffInput, tokenHash []byte, expires, now time.Time) (string, error)
+	AdminNewLink(ctx context.Context, userID, purpose string, tokenHash []byte, expires, now time.Time) error
+	AdminUpdateStaff(ctx context.Context, id string, in repository.StaffInput) error
+	AdminDisableStaff(ctx context.Context, id string) error
+	AdminEnableStaff(ctx context.Context, id string) error
+
+	// The links emailed to set a password, used signed out.
+	LinkAccount(ctx context.Context, tokenHash []byte, purpose string, now time.Time) (auth.User, time.Time, error)
+	UseLink(ctx context.Context, tokenHash []byte, purpose, passwordHash string, now time.Time) (auth.User, error)
+
+	// Each person's own account.
+	AdminDevices(ctx context.Context, userID string, now time.Time) ([]repository.Device, error)
+	AdminSetName(ctx context.Context, id, name string) error
+	AdminPasswordHash(ctx context.Context, id string) (string, error)
+	AdminSetPassword(ctx context.Context, id, passwordHash string, keep []byte) error
 }
 
 var _ Store = (*repository.Postgres)(nil)

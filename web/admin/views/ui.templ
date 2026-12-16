@@ -246,6 +246,20 @@ templ ConfirmDelete(title, description, action string) {
 	}
 }
 
+// ConfirmAction asks before a change that isn't a delete, then posts to action.
+templ ConfirmAction(title, description, action, button, busy string) {
+	@Modal(title, "", false) {
+		<p class="confirm-text">{ description }</p>
+		<div class="form-actions">
+			<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+			<button type="button" class="btn btn-danger" hx-post={ action } hx-disabled-elt="this">
+				<span class="when-idle">{ button }</span>
+				<span class="when-busy">{ busy }</span>
+			</button>
+		</div>
+	}
+}
+
 templ DetailSection(title string) {
 	<section class="detail-section">
 		<h3>{ title }</h3>

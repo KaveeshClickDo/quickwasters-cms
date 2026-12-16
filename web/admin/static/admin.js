@@ -176,4 +176,9 @@
       document.querySelector("[data-sidebar]").classList.remove("is-open");
     }
   });
+
+  // A box holding a link to copy selects all of it when it gets focus.
+  document.addEventListener("focusin", function (event) {
+    if (event.target.matches && event.target.matches("[data-select-all]")) event.target.select();
+  });
 })();
