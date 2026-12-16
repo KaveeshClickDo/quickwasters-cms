@@ -74,11 +74,15 @@ func (a *Admin) linkFailed(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // openLink serves the link from the email: a token that can be used moves to the cookie, and the browser to the
-// page without it.
+// page without it. One that can't goes there too, with no cookie, to be told the link has ended: no page is ever
+// drawn at a token's address, as its own requests for stylesheets and scripts would send the address on as their
+// Referer (nginx sends its own Referrer-Policy, which keeps the whole address within the site).
 func (a *Admin) openLink(w http.ResponseWriter, r *http.Request, flow linkFlow) {
 	token := r.PathValue("token")
 	if _, _, err := a.Store.LinkAccount(r.Context(), auth.Hash(token), flow.purpose, a.now()); errors.Is(err, repository.ErrNotFound) {
-		a.linkEnded(w, r, flow)
+		linkPage(w)
+		a.setLinkCookie(w, flow, "", -1)
+		http.Redirect(w, r, flow.path, http.StatusSeeOther)
 		return
 	} else if err != nil {
 		a.linkFailed(w, r, err)

@@ -60,7 +60,8 @@ func TestPasswordReset(t *testing.T) {
 
 	// The link: an hour, its own cookie path, once.
 	e.adm.Now = func() time.Time { return time.Now().Add(61 * time.Minute) }
-	expect(t, "an hour later", e.signedOut("GET", "/admin/reset/"+token, nil), 404, "This link has ended", "Forgot your password? on the sign-in page")
+	e.endedLink("an hour later", "/admin/reset/"+token)
+	expect(t, "what to do", e.signedOut("GET", "/admin/reset", nil), 404, "Forgot your password? on the sign-in page")
 	e.adm.Now = nil
 	w := e.signedOut("GET", "/admin/reset/"+token, nil)
 	link := cookieNamed(w, "qw_link")
@@ -83,7 +84,7 @@ func TestPasswordReset(t *testing.T) {
 	if got := e.lastChange(e.admin.ID); got != "user.reset: Set a new password from a reset link" {
 		t.Errorf("change log: %s", got)
 	}
-	expect(t, "used twice", e.signedOut("GET", "/admin/reset/"+token, nil), 404, "This link has ended")
+	e.endedLink("used twice", "/admin/reset/"+token)
 }
 
 // A few links an hour for an address; past that the answer is the same and nothing is sent. Too many requests from
