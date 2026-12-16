@@ -234,6 +234,7 @@ type User struct {
 	LastLoginAt   *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	TotpLastStep  int64
 }
 
 type UserToken struct {

@@ -7,6 +7,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -54,9 +55,21 @@ type ContactConfig struct {
 }
 
 // AuthConfig holds the key that signs the forms' time stamps (JWT_SECRET, a
-// name from the old CMS, where it signed sign-ins too).
+// name from the old CMS, where it signed sign-ins too), and the key that
+// encrypts the staff's two-step login secrets (TOTP_KEY: 32 bytes as 64 hex
+// digits).
 type AuthConfig struct {
 	JWTSecret string
+	TOTPKey   string
+}
+
+// TOTPKeyBytes is TOTP_KEY as bytes; nil when it isn't set.
+func (a AuthConfig) TOTPKeyBytes() []byte {
+	b, err := hex.DecodeString(a.TOTPKey)
+	if err != nil || len(b) != 32 {
+		return nil
+	}
+	return b
 }
 
 // StorageConfig is the Google Cloud Storage bucket for uploaded images.
@@ -107,7 +120,7 @@ func load(get func(string) string) (*Config, error) {
 			ToEmail:   str("CONTACT_TO_EMAIL", ""),
 			FromEmail: str("CONTACT_FROM_EMAIL", ""),
 		},
-		Auth: AuthConfig{JWTSecret: str("JWT_SECRET", "")},
+		Auth: AuthConfig{JWTSecret: str("JWT_SECRET", ""), TOTPKey: str("TOTP_KEY", "")},
 		Storage: StorageConfig{
 			Bucket:          str("GOOGLE_CLOUD_BUCKET", ""),
 			CredentialsFile: str("GOOGLE_APPLICATION_CREDENTIALS", ""),
@@ -149,6 +162,9 @@ func (c *Config) validate() error {
 	if c.Auth.JWTSecret != "" && len(c.Auth.JWTSecret) < 32 {
 		errs = append(errs, errors.New("JWT_SECRET must be at least 32 characters"))
 	}
+	if c.Auth.TOTPKey != "" && c.Auth.TOTPKeyBytes() == nil {
+		errs = append(errs, errors.New("TOTP_KEY must be 64 hex digits (32 random bytes)"))
+	}
 	for _, e := range []struct{ key, value string }{
 		{"CONTACT_TO_EMAIL", c.Contact.ToEmail}, {"CONTACT_FROM_EMAIL", c.Contact.FromEmail},
 	} {
@@ -181,6 +197,7 @@ func (c *Config) validate() error {
 	if c.Env == "prod" {
 		for _, req := range []struct{ key, value string }{
 			{"JWT_SECRET", c.Auth.JWTSecret},
+			{"TOTP_KEY", c.Auth.TOTPKey},
 			{"CONTACT_TO_EMAIL", c.Contact.ToEmail},
 			{"CONTACT_FROM_EMAIL", c.Contact.FromEmail},
 			{"RESEND_API_KEY", c.Mail.ResendAPIKey},

@@ -39,6 +39,9 @@ templ StaffPage(d StaffData) {
 								if StaffStatus(m, d.Now).Value == "locked" {
 									<small>Until { Clock(*m.LockedUntil) }, after 5 wrong passwords</small>
 								}
+								if m.HasPassword && !m.Disabled {
+									<small>{ ternary(m.TwoStepOn, "Two-step login on", "Two-step login not set up yet") }</small>
+								}
 							</td>
 							<td role="cell" class="nowrap staff-login">
 								if m.LastLogin != nil {
@@ -50,6 +53,9 @@ templ StaffPage(d StaffData) {
 							</td>
 							<td role="cell" class="row-actions staff-actions">
 								@IconButton("Edit "+m.Label(), "pen-line", "default", templ.Attributes{"hx-get": StaffURL(m.ID) + "/edit", "hx-target": "#modal"})
+								if m.TwoStepOn && m.ID != d.Me {
+									@IconButton("Reset "+m.Label()+"'s two-step login", "phone", "default", templ.Attributes{"hx-get": StaffURL(m.ID) + "/two-step", "hx-target": "#modal"})
+								}
 								if CanInvite(m) {
 									@IconButton("Send "+m.Label()+" a new invite", "send", "default", templ.Attributes{"hx-post": StaffURL(m.ID) + "/invite", "hx-target": "#modal"})
 								}

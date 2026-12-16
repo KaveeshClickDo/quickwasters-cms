@@ -110,19 +110,24 @@ func (a *Admin) sendReset(ctx context.Context, email, ip string) {
 	}
 }
 
-// failedLogin counts a wrong password. The one that makes maxFailedLogins in a row locks the account, and the change
-// log notes it.
-func (a *Admin) failedLogin(r *http.Request, acct *repository.Account, now time.Time) {
+// failedLogin counts a wrong password or code. The one that makes maxFailedLogins in a row locks the account, which
+// the change log notes, and it reports true.
+func (a *Admin) failedLogin(r *http.Request, acct *repository.Account, now time.Time) bool {
 	until, err := a.Accounts.RecordFailedLogin(r.Context(), acct.ID, maxFailedLogins, now.Add(lockFor))
 	if err != nil {
 		a.log(slog.LevelError, "admin: wrong password not counted", "err", err)
-		return
+		return false
 	}
-	if until != nil && until.After(now) {
-		a.recordAs(r, repository.AuditEntry{Action: "user.lock", SubjectType: "user", SubjectID: acct.ID,
-			Summary: acct.DisplayName() + "'s account was locked for 15 minutes after 5 wrong passwords in a row"})
+	if until == nil || !until.After(now) {
+		return false
 	}
+	a.recordAs(r, repository.AuditEntry{Action: "user.lock", SubjectType: "user", SubjectID: acct.ID,
+		Summary: acct.DisplayName() + "'s account was locked for 15 minutes after 5 wrong passwords or codes in a row"})
+	return true
 }
+
+// wrongPassword is the one answer to a wrong email address, password or code, and to a locked account.
+const wrongPassword = "Wrong email address or password. After 5 wrong tries in a row, an account is locked for 15 minutes."
 
 // unlockStaff is the owner's unlock for an account locked by wrong passwords.
 func (a *Admin) unlockStaff(w http.ResponseWriter, r *http.Request) {

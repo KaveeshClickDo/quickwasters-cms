@@ -15,7 +15,7 @@ func prodEnv() map[string]string {
 		"DATABASE_URL": "postgres://x", "SITE_URL": "https://www.example.test/", "JWT_SECRET": strings.Repeat("s", 32),
 		"CONTACT_TO_EMAIL": "office@example.test", "CONTACT_FROM_EMAIL": "website@example.test", "RESEND_API_KEY": "re_x",
 		"GOOGLE_CLOUD_BUCKET": "bucket", "GOOGLE_APPLICATION_CREDENTIALS": "/etc/x.json", "SITE_DIR": ".",
-		"PRIVATE_DIR": "/var/lib/quickwasters/private",
+		"PRIVATE_DIR": "/var/lib/quickwasters/private", "TOTP_KEY": strings.Repeat("ab", 32),
 	}
 }
 
@@ -51,7 +51,7 @@ func TestNoDefaultsThatPointAnywhere(t *testing.T) {
 }
 
 func TestProductionNeedsEverySecret(t *testing.T) {
-	for _, key := range []string{"JWT_SECRET", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS", "SITE_URL", "SITE_DIR", "PRIVATE_DIR"} {
+	for _, key := range []string{"JWT_SECRET", "TOTP_KEY", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS", "SITE_URL", "SITE_DIR", "PRIVATE_DIR"} {
 		e := prodEnv()
 		delete(e, key)
 		if _, err := load(env(e)); err == nil || !strings.Contains(err.Error(), key) {
@@ -65,19 +65,21 @@ func TestLoadValidates(t *testing.T) {
 		set  map[string]string
 		want string
 	}{
-		"no database":        {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
-		"bad env":            {map[string]string{"ENV": "staging"}, "ENV must be dev or prod"},
-		"http in prod":       {map[string]string{"SITE_URL": "http://www.example.test"}, "https in production"},
-		"relative site":      {map[string]string{"SITE_URL": "www.example.test"}, "absolute http(s) URL"},
-		"short jwt secret":   {map[string]string{"JWT_SECRET": "short"}, "at least 32"},
-		"named address":      {map[string]string{"CONTACT_TO_EMAIL": "Office <office@example.test>"}, "plain email address"},
-		"half storage":       {map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": ""}, "go together"},
-		"templates in prod":  {map[string]string{"TEMPLATE_DIR": "web/templates"}, "development only"},
-		"no site folder":     {map[string]string{"SITE_DIR": "no-such-folder"}, "SITE_DIR must be"},
-		"bad timezone":       {map[string]string{"SITE_TIMEZONE": "Mars/Base"}, "SITE_TIMEZONE"},
-		"relative postcodes": {map[string]string{"POSTCODES_IO_URL": "api.postcodes.io"}, "POSTCODES_IO_URL must be an absolute"},
-		"postcodes query":    {map[string]string{"POSTCODES_IO_URL": "https://api.postcodes.io/?key=x"}, "POSTCODES_IO_URL must be an absolute"},
-		"postcodes http":     {map[string]string{"POSTCODES_IO_URL": "http://api.postcodes.io"}, "POSTCODES_IO_URL must use https"},
+		"no database":          {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
+		"bad env":              {map[string]string{"ENV": "staging"}, "ENV must be dev or prod"},
+		"http in prod":         {map[string]string{"SITE_URL": "http://www.example.test"}, "https in production"},
+		"relative site":        {map[string]string{"SITE_URL": "www.example.test"}, "absolute http(s) URL"},
+		"short jwt secret":     {map[string]string{"JWT_SECRET": "short"}, "at least 32"},
+		"short two-step key":   {map[string]string{"TOTP_KEY": "abcd"}, "TOTP_KEY must be 64 hex digits"},
+		"two-step key not hex": {map[string]string{"TOTP_KEY": strings.Repeat("zz", 32)}, "TOTP_KEY must be 64 hex digits"},
+		"named address":        {map[string]string{"CONTACT_TO_EMAIL": "Office <office@example.test>"}, "plain email address"},
+		"half storage":         {map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": ""}, "go together"},
+		"templates in prod":    {map[string]string{"TEMPLATE_DIR": "web/templates"}, "development only"},
+		"no site folder":       {map[string]string{"SITE_DIR": "no-such-folder"}, "SITE_DIR must be"},
+		"bad timezone":         {map[string]string{"SITE_TIMEZONE": "Mars/Base"}, "SITE_TIMEZONE"},
+		"relative postcodes":   {map[string]string{"POSTCODES_IO_URL": "api.postcodes.io"}, "POSTCODES_IO_URL must be an absolute"},
+		"postcodes query":      {map[string]string{"POSTCODES_IO_URL": "https://api.postcodes.io/?key=x"}, "POSTCODES_IO_URL must be an absolute"},
+		"postcodes http":       {map[string]string{"POSTCODES_IO_URL": "http://api.postcodes.io"}, "POSTCODES_IO_URL must use https"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := prodEnv()

@@ -42,6 +42,8 @@ func (a *Admin) staffRoutes(t *routeTable) {
 	t.handle("POST /admin/staff/{id}/disable", auth.OwnerOnly, a.disableStaff)
 	t.handle("POST /admin/staff/{id}/enable", auth.OwnerOnly, a.enableStaff)
 	t.handle("POST /admin/staff/{id}/unlock", auth.OwnerOnly, a.unlockStaff)
+	t.handle("GET /admin/staff/{id}/two-step", auth.OwnerOnly, a.confirmResetTwoStep)
+	t.handle("POST /admin/staff/{id}/two-step", auth.OwnerOnly, a.resetTwoStep)
 }
 
 func (a *Admin) now() time.Time {
@@ -298,4 +300,39 @@ func (a *Admin) enableStaff(w http.ResponseWriter, r *http.Request) {
 		message += ". Send a new invite: the old one ended when it was disabled"
 	}
 	saved(w, message+".")
+}
+
+func (a *Admin) confirmResetTwoStep(w http.ResponseWriter, r *http.Request) {
+	m, err := a.Store.AdminStaffMember(r.Context(), r.PathValue("id"))
+	if errors.Is(err, repository.ErrNotFound) {
+		a.render(w, r, http.StatusOK, views.NotFoundModal("Account"))
+		return
+	} else if err != nil {
+		a.serviceError(w, "open this account", err)
+		return
+	}
+	a.render(w, r, http.StatusOK, views.ConfirmAction("Reset "+m.Label()+"'s two-step login?",
+		"For a lost phone. "+m.Label()+" is signed out at once, their recovery codes stop working, and they set up two-step login again at their next sign-in.",
+		views.StaffURL(m.ID)+"/two-step", "Reset", "Resetting…"))
+}
+
+// resetTwoStep turns an account's two-step login off, for a lost phone: it's set up again at the next sign-in. Your
+// own needs another owner.
+func (a *Admin) resetTwoStep(w http.ResponseWriter, r *http.Request) {
+	m, err := a.Store.AdminStaffMember(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.serviceError(w, "reset two-step login", err)
+		return
+	}
+	if m.ID == staffID(r) {
+		toast(w, "error", "Another owner has to reset your two-step login.")
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if err := a.Store.AdminResetTwoStep(r.Context(), m.ID); err != nil {
+		a.serviceError(w, "reset two-step login", err)
+		return
+	}
+	a.record(r, "user.two_step_reset", "user", m.ID, "Reset "+m.Label()+"'s two-step login")
+	saved(w, m.Label()+"'s two-step login reset. They set it up again at their next sign-in.")
 }

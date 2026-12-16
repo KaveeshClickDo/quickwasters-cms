@@ -72,8 +72,9 @@ var (
 // that changes an existing row of a table with updated_at must set it. Queries
 // that only count leave it alone, since it says when the row was last edited.
 func TestUpdatesSetUpdatedAt(t *testing.T) {
-	// A redirect's hits and last hit; an account's wrong passwords in a row and the lock they bring.
-	counters := map[string]bool{"HitRedirect": true, "RecordFailedLogin": true}
+	// A redirect's hits and last hit; an account's wrong passwords in a row and the lock they bring; the time step of
+	// its last two-step code.
+	counters := map[string]bool{"HitRedirect": true, "RecordFailedLogin": true, "UseTOTPStep": true}
 	files, err := filepath.Glob(filepath.Join("migrations", "*.sql"))
 	if err != nil || len(files) == 0 {
 		t.Fatal("no migrations", err)

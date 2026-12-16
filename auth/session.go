@@ -214,12 +214,14 @@ func FromContext(ctx context.Context) *User {
 	return nil
 }
 
-// WithUser returns a context carrying a session for u (tests and internal calls).
+// WithUser returns a context carrying a session for u that has passed both steps of signing in (tests and internal
+// calls).
 func WithUser(ctx context.Context, u *User) context.Context {
 	if u == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, ctxKey{}, &Session{User: *u})
+	passed := time.Now()
+	return context.WithValue(ctx, ctxKey{}, &Session{User: *u, MFAAt: &passed})
 }
 
 // WithSession returns a context carrying s, as the middleware sets it (tests).

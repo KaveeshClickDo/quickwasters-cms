@@ -49,6 +49,15 @@ type Store interface {
 	LinkAccount(ctx context.Context, tokenHash []byte, purpose string, now time.Time) (auth.User, time.Time, error)
 	UseLink(ctx context.Context, tokenHash []byte, purpose, passwordHash string, now time.Time) (auth.User, error)
 
+	// Two-step login.
+	AdminTwoStep(ctx context.Context, userID string) (repository.TwoStep, error)
+	AdminSetPendingSecret(ctx context.Context, userID, sealed string) error
+	AdminEnableTwoStep(ctx context.Context, userID string, step int64, recovery [][]byte, sessionHash []byte, now time.Time) error
+	AdminPassWithCode(ctx context.Context, userID string, step int64, sessionHash []byte, now time.Time) (bool, error)
+	AdminPassWithRecoveryCode(ctx context.Context, userID string, codeHash, sessionHash []byte, now time.Time) (bool, error)
+	AdminNewRecoveryCodes(ctx context.Context, userID string, recovery [][]byte) error
+	AdminResetTwoStep(ctx context.Context, userID string) error
+
 	// Each person's own account.
 	AdminDevices(ctx context.Context, userID string, now time.Time) ([]repository.Device, error)
 	AdminSetName(ctx context.Context, id, name string) error

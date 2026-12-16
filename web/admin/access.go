@@ -27,7 +27,8 @@ func (t *routeTable) handle(pattern string, access auth.Access, h http.HandlerFu
 	t.mux.Handle(pattern, t.a.allow(access, h))
 }
 
-// requireStaff sends signed-out visitors to /admin/login, with the page they asked for when it was a page.
+// requireStaff sends signed-out visitors to /admin/login, and those who have given only their password to the second
+// step, with the page they asked for when it was a page.
 func (a *Admin) requireStaff(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -37,6 +38,15 @@ func (a *Admin) requireStaff(next http.Handler) http.Handler {
 			target := "/admin/login"
 			if r.Method == http.MethodGet && u == nil {
 				target += "?next=" + url.QueryEscape(r.URL.RequestURI())
+			}
+			a.redirect(w, r, target)
+			return
+		}
+		// The password alone opens only the second step (twostep.go).
+		if s := auth.SessionFromContext(r.Context()); s.MFAAt == nil {
+			target := "/admin/two-step"
+			if r.Method == http.MethodGet {
+				target = twoStepURL(r.URL.RequestURI())
 			}
 			a.redirect(w, r, target)
 			return

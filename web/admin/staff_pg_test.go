@@ -122,17 +122,17 @@ func TestStaffInvite(t *testing.T) {
 	expect(t, "different", e.signedOut("POST", "/admin/invite", url.Values{"password": {"correct horse battery"}, "repeat": {"correct horse batteries"}}, link), 422, "The two passwords don&#39;t match.")
 	w = e.signedOut("POST", "/admin/invite", url.Values{"password": {"correct horse battery"}, "repeat": {"correct horse battery"}}, link)
 	session, cleared := cookieNamed(w, auth.CookieName), cookieNamed(w, "qw_link")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin" || session == nil || session.Value == "" || cleared == nil || cleared.MaxAge >= 0 {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin/two-step" || session == nil || session.Value == "" || cleared == nil || cleared.MaxAge >= 0 {
 		t.Fatalf("setting the password: %d %q, session %+v, link cookie %+v", w.Code, w.Header().Get("Location"), session, cleared)
 	}
 	acct, err := e.store.AccountByEmail(ctx, email)
 	if err != nil || !auth.CheckPassword(acct.PasswordHash, "correct horse battery") {
 		t.Fatalf("password not set: %v", err)
 	}
-	if s, err := e.store.SessionByHash(ctx, auth.Hash(session.Value), time.Now()); err != nil || s.User.ID != olive.ID {
-		t.Fatalf("not signed in: %+v %v", s, err)
+	if s, err := e.store.SessionByHash(ctx, auth.Hash(session.Value), time.Now()); err != nil || s.User.ID != olive.ID || s.MFAAt != nil {
+		t.Fatalf("not signed in, up to the second step: %+v %v", s, err)
 	}
-	if got := e.lastChange(olive.ID); got != "session.start: Signed in" {
+	if got := e.lastChange(olive.ID); got != "user.join: Set a password from their invite" {
 		t.Errorf("change log: %s", got)
 	}
 	expect(t, "used twice", e.signedOut("POST", "/admin/invite", url.Values{"password": {"another password 1"}, "repeat": {"another password 1"}}, link), 404, "This link has ended")
@@ -254,7 +254,8 @@ func TestOwnAccount(t *testing.T) {
 		if form != nil {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
-		r = r.WithContext(auth.WithSession(r.Context(), &auth.Session{User: *e.admin, IDHash: here}))
+		passed := time.Now()
+		r = r.WithContext(auth.WithSession(r.Context(), &auth.Session{User: *e.admin, IDHash: here, MFAAt: &passed}))
 		w := httptest.NewRecorder()
 		e.raw.ServeHTTP(w, r)
 		return w

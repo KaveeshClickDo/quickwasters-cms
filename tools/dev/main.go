@@ -50,7 +50,10 @@ const (
 	// sessionKeyFile keeps JWT_SECRET between runs, so a restart doesn't
 	// refuse a form opened before it. workspace/ is ignored by git.
 	sessionKeyFile = "workspace/dev-session-key"
-	uploadsDir     = "workspace/uploads"
+	// totpKeyFile keeps TOTP_KEY between runs, so two-step login set up once
+	// keeps working.
+	totpKeyFile = "workspace/dev-totp-key"
+	uploadsDir  = "workspace/uploads"
 )
 
 func main() {
@@ -93,7 +96,11 @@ func run(ctx context.Context, reset, sample bool) error {
 	if err != nil {
 		return fmt.Errorf("session key: %w", err)
 	}
-	for _, name := range setEnv(key) {
+	totpKey, err := sessionKey(totpKeyFile)
+	if err != nil {
+		return fmt.Errorf("two-step key: %w", err)
+	}
+	for _, name := range setEnv(key, totpKey) {
 		say("ignoring %s: in development, emails go to the log and images to %s", name, uploadsDir)
 	}
 	cfg, err := config.Load()
@@ -177,7 +184,8 @@ func prepare(ctx context.Context, sample bool) error {
 	if err != nil {
 		return err
 	}
-	if _, _, err := repository.NewPostgres(pool).MakeAdmin(ctx, ownerName, ownerEmail, hash); err != nil {
+	// Two-step login stays as it was set up, so a restart doesn't ask for it again.
+	if _, _, err := repository.NewPostgres(pool).MakeAdmin(ctx, ownerName, ownerEmail, hash, false); err != nil {
 		return fmt.Errorf("owner login: %w", err)
 	}
 	return nil
@@ -214,7 +222,7 @@ var localOnly = []string{"RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLIC
 // always these; the others only when not set already, so one can be changed
 // for a run (PAGE_CACHE=on go run ./tools/dev). It returns the names of the
 // localOnly settings it removed.
-func setEnv(sessionKey string) (removed []string) {
+func setEnv(sessionKey, totpKey string) (removed []string) {
 	_ = os.Setenv("ENV", "dev")
 	_ = os.Setenv("DATABASE_URL", databaseURL)
 	for _, kv := range [][2]string{
@@ -223,6 +231,7 @@ func setEnv(sessionKey string) (removed []string) {
 		{"SITE_URL", "http://localhost:8080"},
 		{"TEMPLATE_DIR", "web/templates"}, // template changes show on reload
 		{"JWT_SECRET", sessionKey},
+		{"TOTP_KEY", totpKey},
 		// Made up, so the forms can be sent: in development, emails are
 		// written to the log, never sent (RESEND_API_KEY is dropped below).
 		{"CONTACT_TO_EMAIL", "office@example.test"},

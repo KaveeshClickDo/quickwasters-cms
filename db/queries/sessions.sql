@@ -1,13 +1,9 @@
 -- Signed-in devices (00001_users.sql). The cookie holds a random key; only its SHA-256 is kept here.
 
 -- name: CreateSession :exec
--- A sign-in: the account's last sign-in, and its wrong tries forgotten.
-with s as (
-    insert into sessions (id_hash, user_id, expires_at, ip, user_agent)
-    values (sqlc.arg('id_hash'), sqlc.arg('user_id'), sqlc.arg('expires_at'), sqlc.narg('ip'), sqlc.arg('user_agent'))
-    returning user_id
-)
-update users set last_login_at = now(), failed_logins = 0 where id = (select user_id from s);
+-- A sign-in's first step, the password: it opens only the second step (PassSecondStep).
+insert into sessions (id_hash, user_id, expires_at, ip, user_agent)
+values (sqlc.arg('id_hash'), sqlc.arg('user_id'), sqlc.arg('expires_at'), sqlc.narg('ip'), sqlc.arg('user_agent'));
 
 -- name: GetSessionUser :one
 -- The session and its account, while the session lasts and the account isn't disabled.

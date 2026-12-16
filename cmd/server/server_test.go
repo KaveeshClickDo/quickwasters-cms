@@ -150,13 +150,14 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 	return e
 }
 
-// signedIn signs user id in, as the sign-in page does, and adds the session's cookie to a request.
+// signedIn signs user id in, both steps, as the sign-in pages do, and adds the session's cookie to a request.
 func (e *env) signedIn(id string) func(*http.Request) {
 	w := httptest.NewRecorder()
 	if err := (&auth.Sessions{Store: e.accounts}).Start(w, httptest.NewRequest(http.MethodPost, "/admin/login", nil), &auth.User{ID: id}); err != nil {
 		panic(err)
 	}
 	c := w.Result().Cookies()[0]
+	e.accounts.PassSecondStep(auth.Hash(c.Value), e.now)
 	return func(r *http.Request) { r.AddCookie(c) }
 }
 
@@ -365,9 +366,19 @@ func TestAdminLogin(t *testing.T) {
 	}
 	ok := post(e.h, "/admin/login", url.Values{"email": {"ADA@example.com"}, "password": {"correct horse"}, "next": {"/admin/blogs"}})
 	c := sessionCookie(ok)
-	if ok.Code != http.StatusSeeOther || ok.Header().Get("Location") != "/admin/blogs" || c == nil || !c.HttpOnly || !c.Secure || c.Path != "/admin" || c.SameSite != http.SameSiteLaxMode {
+	if ok.Code != http.StatusSeeOther || ok.Header().Get("Location") != "/admin/two-step?next=%2Fadmin%2Fblogs" || c == nil || !c.HttpOnly || !c.Secure || c.Path != "/admin" || c.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("login: %d → %q, cookie %+v", ok.Code, ok.Header().Get("Location"), c)
 	}
+	// The password alone opens only the second step.
+	for _, p := range []string{"/admin", "/admin/blogs"} {
+		if rec := get(e.h, p, withCookie(c)); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/two-step") {
+			t.Fatalf("%s before the second step: %d %q", p, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if rec := post(e.h, "/admin/blogs", url.Values{}, withCookie(c)); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/two-step" {
+		t.Fatalf("a write before the second step: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	e.accounts.PassSecondStep(auth.Hash(c.Value), e.now)
 	if rec := get(e.h, "/admin", withCookie(c)); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Ada Admin") || !strings.Contains(rec.Body.String(), `action="/admin/logout"`) {
 		t.Fatalf("dashboard: %d", rec.Code)
 	}
@@ -378,8 +389,9 @@ func TestAdminLogin(t *testing.T) {
 	if out.Code != http.StatusSeeOther || !strings.Contains(out.Header().Get("Set-Cookie"), "Max-Age=0") || e.accounts.Sessions() != 0 {
 		t.Fatalf("logout: %d %q, %d sessions left", out.Code, out.Header().Get("Set-Cookie"), e.accounts.Sessions())
 	}
-	// Signing in and out are in the change log, with the address; the wrong passwords before aren't.
-	if got, want := e.admin.log(), "session.start u2 user u2 192.0.2.1 Signed in\nsession.end u2 user u2 192.0.2.1 Signed out"; got != want {
+	// Signing out is in the change log, with the address; the wrong passwords before aren't, and the sign-in is
+	// recorded by its second step (the admin package's tests).
+	if got, want := e.admin.log(), "session.end u2 user u2 192.0.2.1 Signed out"; got != want {
 		t.Fatalf("change log:\n%s\nwant:\n%s", got, want)
 	}
 	// The session is gone, so a copy of the cookie kept from before is worth nothing.
@@ -395,13 +407,13 @@ func TestAdminLogin(t *testing.T) {
 	e.accounts.Disabled = nil
 	for _, next := range []string{"//evil.example", "https://evil.example/admin", "/blog/", "/admin/login"} {
 		rec := post(e.h, "/admin/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse"}, "next": {next}})
-		if loc := rec.Header().Get("Location"); loc != "/admin" {
+		if loc := rec.Header().Get("Location"); loc != "/admin/two-step" {
 			t.Errorf("next %q → %q", next, loc)
 		}
 	}
 	// Every role signs in; the crew too, who has only the dashboard for now.
 	crew := post(e.h, "/admin/login", url.Values{"email": {"ann@example.com"}, "password": {"correct horse"}})
-	if crew.Code != http.StatusSeeOther || crew.Header().Get("Location") != "/admin" || sessionCookie(crew) == nil {
+	if crew.Code != http.StatusSeeOther || crew.Header().Get("Location") != "/admin/two-step" || sessionCookie(crew) == nil {
 		t.Fatalf("crew sign-in: %d %q", crew.Code, crew.Header().Get("Location"))
 	}
 	if rec := get(e.h, "/admin/login", withCookie(sessionCookie(crew))); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
@@ -481,7 +493,7 @@ func TestLockOut(t *testing.T) {
 	if !strings.Contains(wrong.Body.String(), "After 5 wrong tries in a row, an account is locked for 15 minutes.") {
 		t.Error("the answer doesn't mention the lock")
 	}
-	if log := e.admin.log(); !strings.Contains(log, "user.lock  user u4 192.0.2.1 Wren Writer's account was locked for 15 minutes after 5 wrong passwords in a row") {
+	if log := e.admin.log(); !strings.Contains(log, "user.lock  user u4 192.0.2.1 Wren Writer's account was locked for 15 minutes after 5 wrong passwords or codes in a row") {
 		t.Fatalf("change log:\n%s", log)
 	}
 	e.now = e.now.Add(16 * time.Minute)

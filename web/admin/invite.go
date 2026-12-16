@@ -161,7 +161,7 @@ func (a *Admin) useLink(w http.ResponseWriter, r *http.Request, flow linkFlow) {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
 	}
-	a.recordAs(r, repository.AuditEntry{UserID: u.ID, Action: "session.start", SubjectType: "user", SubjectID: u.ID, Summary: "Signed in"})
+	// A new password never skips the second step.
 	a.flash(w, "success", "Your password is set. Welcome to the admin, "+u.DisplayName()+".")
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	http.Redirect(w, r, twoStepURL(""), http.StatusSeeOther)
 }

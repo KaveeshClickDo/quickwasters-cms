@@ -19,6 +19,7 @@ type StaffMember struct {
 	LastLogin             *time.Time // their last sign-in
 	InviteEnds            *time.Time // when their newest unused invite ends, if they have one
 	LockedUntil           *time.Time // after too many wrong passwords in a row
+	TwoStepOn             bool       // two-step login is set up
 }
 
 // Label is the person's name, or their email when they have none.
@@ -76,7 +77,7 @@ func (p *Postgres) AdminStaffMember(ctx context.Context, id string) (StaffMember
 
 func staffMember(r sqlc.AdminGetStaffRow, invites map[string]time.Time) StaffMember {
 	m := StaffMember{ID: r.ID, Name: r.Name, Email: r.Email, Role: r.Role, Disabled: r.DisabledAt != nil, HasPassword: r.HasPassword,
-		LastLogin: r.LastLoginAt, LockedUntil: r.LockedUntil}
+		LastLogin: r.LastLoginAt, LockedUntil: r.LockedUntil, TwoStepOn: r.TotpEnabledAt != nil}
 	if ends, ok := invites[r.ID]; ok {
 		m.InviteEnds = &ends
 	}

@@ -267,14 +267,19 @@ func (p *Postgres) AdminDeleteBlog(ctx context.Context, id string) (string, erro
 
 // MakeAdmin makes the account with this email an owner with the given bcrypt
 // hash, enabled and unlocked, or creates it, and gives its ID. The
-// create-admin command uses it (it's how the first owner gets in), and so
-// does the development command for its owner login.
-func (p *Postgres) MakeAdmin(ctx context.Context, name, email, hash string) (id string, created bool, err error) {
+// create-admin command uses it (it's how the first owner gets in, and the
+// way back in for an owner who has lost their phone: resetTwoStep turns
+// two-step login off, to be set up again), and so does the development
+// command for its owner login.
+func (p *Postgres) MakeAdmin(ctx context.Context, name, email, hash string, resetTwoStep bool) (id string, created bool, err error) {
 	err = p.inTx(ctx, func(q *sqlc.Queries) error {
 		u, err := q.GetUserByEmail(ctx, email)
 		if err == nil {
 			id = u.ID
-			return rows(q.AdminPromoteUser(ctx, sqlc.AdminPromoteUserParams{ID: u.ID, PasswordHash: hash}))
+			if err := rows(q.AdminPromoteUser(ctx, sqlc.AdminPromoteUserParams{ID: u.ID, PasswordHash: hash})); err != nil || !resetTwoStep {
+				return err
+			}
+			return clearTwoStep(ctx, q, u.ID)
 		}
 		if !errors.Is(notFound(err), ErrNotFound) {
 			return err

@@ -74,6 +74,20 @@ func TestSignedOutAndRefused(t *testing.T) {
 			t.Errorf("%s: cache-control %q", tc.name, w.Header().Get("Cache-Control"))
 		}
 	}
+	// Until the second step, a session opens only that step, with the page asked for kept for after it.
+	for _, tc := range []struct{ method, path, loc string }{
+		{"GET", "/admin/blogs?tab=x", "/admin/two-step?next=%2Fadmin%2Fblogs%3Ftab%3Dx"},
+		{"GET", "/admin", "/admin/two-step"},
+		{"POST", "/admin/staff", "/admin/two-step"},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		r = r.WithContext(auth.WithSession(r.Context(), &auth.Session{User: auth.User{ID: "u2", Role: auth.RoleOwner}}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != tc.loc {
+			t.Errorf("%s %s before the second step: %d %q", tc.method, tc.path, w.Code, w.Header().Get("Location"))
+		}
+	}
 	// An emailed link's page with no link behind it says the link has ended, signed in or not.
 	for _, u := range []*auth.User{nil, office} {
 		r := httptest.NewRequest("GET", "/admin/invite", nil)
@@ -110,6 +124,7 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"POST /admin/account/name":            auth.AnyStaff,
 		"POST /admin/account/password":        auth.AnyStaff,
 		"POST /admin/account/sign-out-others": auth.AnyStaff,
+		"POST /admin/account/recovery-codes":  auth.AnyStaff,
 
 		"GET /admin/blogs":               auth.Blog,
 		"GET /admin/blogs/new":           auth.Blog,
@@ -144,17 +159,19 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"DELETE /admin/enquiries/{number}":     auth.OwnerOnly,
 
 		// Who can sign in, and who did what: the owner's.
-		"GET /admin/staff":               auth.OwnerOnly,
-		"GET /admin/staff/new":           auth.OwnerOnly,
-		"POST /admin/staff":              auth.OwnerOnly,
-		"GET /admin/staff/{id}/edit":     auth.OwnerOnly,
-		"PATCH /admin/staff/{id}":        auth.OwnerOnly,
-		"POST /admin/staff/{id}/invite":  auth.OwnerOnly,
-		"GET /admin/staff/{id}/disable":  auth.OwnerOnly,
-		"POST /admin/staff/{id}/disable": auth.OwnerOnly,
-		"POST /admin/staff/{id}/enable":  auth.OwnerOnly,
-		"POST /admin/staff/{id}/unlock":  auth.OwnerOnly,
-		"GET /admin/change-log":          auth.OwnerOnly,
+		"GET /admin/staff":                auth.OwnerOnly,
+		"GET /admin/staff/new":            auth.OwnerOnly,
+		"POST /admin/staff":               auth.OwnerOnly,
+		"GET /admin/staff/{id}/edit":      auth.OwnerOnly,
+		"PATCH /admin/staff/{id}":         auth.OwnerOnly,
+		"POST /admin/staff/{id}/invite":   auth.OwnerOnly,
+		"GET /admin/staff/{id}/disable":   auth.OwnerOnly,
+		"POST /admin/staff/{id}/disable":  auth.OwnerOnly,
+		"POST /admin/staff/{id}/enable":   auth.OwnerOnly,
+		"POST /admin/staff/{id}/unlock":   auth.OwnerOnly,
+		"GET /admin/staff/{id}/two-step":  auth.OwnerOnly,
+		"POST /admin/staff/{id}/two-step": auth.OwnerOnly,
+		"GET /admin/change-log":           auth.OwnerOnly,
 	}
 	for p, got := range a.routeAccess {
 		w, ok := want[p]

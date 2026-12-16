@@ -9,6 +9,7 @@ package admin
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,6 +67,17 @@ func (f *fakePrices) SendPrice(_ context.Context, p services.PriceEmail) error {
 }
 
 func (p *purges) Purge() { p.n++ }
+
+// testBox seals two-step secrets under a key made for the test.
+func testBox(t *testing.T) *auth.SecretBox {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	box, err := auth.NewSecretBox(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box
+}
 
 // fakeStaffMail keeps the invites and resets the admin emails; err fails every send.
 type fakeStaffMail struct {
@@ -148,10 +160,11 @@ func setup(t *testing.T) *env {
 	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, prices: &fakePrices{}, uploads: dir,
 		private: &testPrivate{Private: storage.Private{Root: t.TempDir()}}, mail: &fakeStaffMail{}}
 	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site, Prices: e.prices, Private: e.private,
-		Uploader:  &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20},
-		Sessions:  &auth.Sessions{Store: e.store},
-		Accounts:  e.store,
-		StaffMail: e.mail}
+		Uploader:   &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20},
+		Sessions:   &auth.Sessions{Store: e.store},
+		Accounts:   e.store,
+		StaffMail:  e.mail,
+		TwoStepBox: testBox(t)}
 	e.adm = a
 	// A staff row, so what the admin writes can name them. The address is
 	// new each time, as other packages' tests may add an Ada at once.
