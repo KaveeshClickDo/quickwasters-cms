@@ -89,6 +89,7 @@ func MessageLabel(kind string) string {
 // EnquiriesData is the inbox page.
 type EnquiriesData struct {
 	ListData
+	CanExport             bool // the export is the owner's: it holds every customer's details
 	Status, Kind, Borough string
 	Boroughs              []string // the boroughs the enquiries have, A to Z
 	Page, Pages           int

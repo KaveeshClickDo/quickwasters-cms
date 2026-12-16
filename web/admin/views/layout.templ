@@ -82,7 +82,7 @@ templ Page(shell Shell, collapsed bool) {
 						</button>
 					</div>
 					<nav class="sidebar-nav">
-						for _, group := range Nav {
+						for _, group := range NavFor(shell.User) {
 							<div class="nav-group">
 								<span class="nav-label">{ group.Label }</span>
 								for _, item := range group.Items {

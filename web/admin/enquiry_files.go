@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"quickwasters-cms/auth"
 	"quickwasters-cms/images"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/storage"
@@ -36,11 +37,11 @@ func (a *Admin) log(level slog.Level, msg string, args ...any) {
 	}
 }
 
-func (a *Admin) enquiryFileRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /admin/enquiries/{number}/files/{id}", a.enquiryFile)
-	mux.HandleFunc("GET /admin/enquiries/{number}/files/{id}/preview", a.enquiryFilePreview)
-	mux.HandleFunc("GET /admin/enquiries/{number}/delete", a.confirmDeleteEnquiry)
-	mux.HandleFunc("DELETE /admin/enquiries/{number}", a.deleteEnquiry)
+func (a *Admin) enquiryFileRoutes(t *routeTable) {
+	t.handle("GET /admin/enquiries/{number}/files/{id}", auth.Inbox, a.enquiryFile)
+	t.handle("GET /admin/enquiries/{number}/files/{id}/preview", auth.Inbox, a.enquiryFilePreview)
+	t.handle("GET /admin/enquiries/{number}/delete", auth.OwnerOnly, a.confirmDeleteEnquiry)
+	t.handle("DELETE /admin/enquiries/{number}", auth.OwnerOnly, a.deleteEnquiry)
 }
 
 // fileOf is the file the address names, sent with the enquiry it names, and

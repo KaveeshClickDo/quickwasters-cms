@@ -4,10 +4,19 @@ The staff side of the CMS: pages drawn on the server with Go and templ, and HTMX
 
 ## Access
 
-Staff have one of four roles: `owner`, `office`, `writer` or `crew`. Until each role has its own screens, only owners reach `/admin`. Everyone else is sent to `/admin/login?next=…`. A signed-in account without admin access sees the sign-in page with a note and a sign-out button.
+Staff have one of four roles, and every admin address names the roles that may use it (`access.go`, with the groups in `auth/roles.go`):
+
+| Role | Uses |
+|---|---|
+| `owner` | everything, with the enquiries' CSV export and deleting an enquiry |
+| `office` | the dashboard and the enquiry inbox: statuses, notes, price emails, the customers' photos |
+| `writer` | the dashboard and the blog: posts and categories |
+| `crew` | the dashboard only, until the gallery gives them photo uploads |
+
+Signed-out visitors are sent to `/admin/login?next=…`. A page the role doesn't include says so (403), and the sidebar and the dashboard show only what the role may use. An address can't be registered without its roles, and `TestEveryAddressNamesItsRoles` lists every one with them.
 
 - Sign in at `/admin/login`, sign out with `POST /admin/logout`.
-- Sign-in is limited to 10 tries per 15 minutes for each IP address and for each email address. A wrong password, a disabled account and one without admin access get the same message.
+- Sign-in is limited to 10 tries per 15 minutes for each IP address and for each email address. A wrong password and a disabled account get the same message.
 - A sign-in is a random key in the `qw_admin` cookie (HttpOnly, SameSite=Lax, sent only to `/admin`, Secure outside development), and the `sessions` table keeps only the key's SHA-256. Every request looks the session up, so signing out, or a removed or disabled account, ends it at once. A sign-in lasts 12 hours.
 - CSRF protection is the server-wide `http.CrossOriginProtection`: no tokens in forms.
 

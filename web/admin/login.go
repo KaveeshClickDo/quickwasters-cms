@@ -31,14 +31,11 @@ func (a *Admin) loginPage(w http.ResponseWriter, r *http.Request, status int, d 
 // showLogin serves GET /admin/login.
 func (a *Admin) showLogin(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.URL.Query().Get("next"))
-	switch u := auth.FromContext(r.Context()); {
-	case u.IsAdmin():
+	if auth.FromContext(r.Context()) != nil {
 		http.Redirect(w, r, firstNonEmpty(next, "/admin"), http.StatusSeeOther)
-	case u != nil:
-		a.loginPage(w, r, http.StatusForbidden, views.LoginData{SignedInAs: u.Email})
-	default:
-		a.loginPage(w, r, http.StatusOK, views.LoginData{Next: next})
+		return
 	}
+	a.loginPage(w, r, http.StatusOK, views.LoginData{Next: next})
 }
 
 // login serves POST /admin/login: email and password.
@@ -74,7 +71,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusInternalServerError, d)
 		return
 	}
-	if acct == nil || !auth.CheckPassword(acct.PasswordHash, password) || !acct.IsAdmin() {
+	if acct == nil || !auth.CheckPassword(acct.PasswordHash, password) || !auth.KnownRole(acct.Role) {
 		d.Error = "Wrong email address or password."
 		a.loginPage(w, r, http.StatusUnauthorized, d)
 		return

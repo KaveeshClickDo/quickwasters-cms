@@ -23,9 +23,10 @@ type Flash struct {
 	Message string `json:"message"`
 }
 
-// NavItem is one sidebar link. Count names the number shown beside it, if any.
+// NavItem is one sidebar link, shown to the roles Access names. Count names the number shown beside it, if any.
 type NavItem struct {
 	Href, Label, Icon, Count string
+	Access                   auth.Access
 }
 
 // CountNewEnquiries is the count of enquiries waiting for the office.
@@ -45,18 +46,35 @@ type NavGroup struct {
 	Items []NavItem
 }
 
-// Nav is the side navigation.
+// Nav is the side navigation, each link with the roles that may use its pages.
 var Nav = []NavGroup{
 	{"Overview", []NavItem{
-		{"/admin", "Dashboard", "layout-dashboard", ""},
+		{"/admin", "Dashboard", "layout-dashboard", "", auth.AnyStaff},
 	}},
 	{"Office", []NavItem{
-		{"/admin/enquiries", "Enquiries", "inbox", CountNewEnquiries},
+		{"/admin/enquiries", "Enquiries", "inbox", CountNewEnquiries, auth.Inbox},
 	}},
 	{"Content", []NavItem{
-		{"/admin/blogs", "Blog posts", "book-open", ""},
-		{"/admin/blog-categories", "Blog categories", "folder", ""},
+		{"/admin/blogs", "Blog posts", "book-open", "", auth.Blog},
+		{"/admin/blog-categories", "Blog categories", "folder", "", auth.Blog},
 	}},
+}
+
+// NavFor is the side navigation u sees: the links their role may use, in the groups that have any.
+func NavFor(u *auth.User) []NavGroup {
+	var out []NavGroup
+	for _, g := range Nav {
+		var items []NavItem
+		for _, it := range g.Items {
+			if u.May(it.Access) {
+				items = append(items, it)
+			}
+		}
+		if len(items) > 0 {
+			out = append(out, NavGroup{g.Label, items})
+		}
+	}
+	return out
 }
 
 // Option is one <option>.

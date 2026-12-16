@@ -316,7 +316,7 @@ func TestAccounts(t *testing.T) {
 	if again, err := p.AccountByEmail(ctx, email); err != nil || again.ID != acct.ID || again.PasswordHash != "$2a$10$second" {
 		t.Fatalf("password not replaced or still disabled: %+v, %v", again, err)
 	}
-	if u, err := p.UserByID(ctx, acct.ID); err != nil || u.Email != email || !u.IsAdmin() {
+	if u, err := p.UserByID(ctx, acct.ID); err != nil || u.Email != email || u.Role != auth.RoleOwner {
 		t.Fatalf("UserByID: %+v, %v", u, err)
 	}
 	for _, id := range []string{"no-such-user", missing} {
