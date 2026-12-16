@@ -1,0 +1,75 @@
+package views
+
+// ---- Everyone's own account -----------------------------------------------------
+
+templ AccountPage(d AccountData) {
+	<div class="page">
+		@PageHeader("Overview", "Your account", "Your name, your password and the devices you're signed in on.", nil)
+		<div class="account-grid">
+			<section class="card">
+				<div class="card-header">
+					<div>
+						<h2>Your details</h2>
+						<p>{ d.User.Email }, with the { RoleLabel(d.User.Role) } role</p>
+					</div>
+				</div>
+				<form class="form-grid card-body" method="post" action="/admin/account/name">
+					@FormError(d.NameForm.Error)
+					@FieldSpan("full", "Name", "The other staff see it, and so does the change log.", d.NameForm.Err("name")) {
+						<input name="name" value={ d.NameForm.Value("name") } required maxlength="120" autocomplete="name"/>
+					}
+					@SaveActions("Save name")
+				</form>
+			</section>
+			<section class="card">
+				<div class="card-header">
+					<div>
+						<h2>Password</h2>
+						<p>Changing it signs you out on your other devices.</p>
+					</div>
+				</div>
+				<form class="form-grid card-body" method="post" action="/admin/account/password">
+					@FormError(d.PassForm.Error)
+					<input type="email" name="username" value={ d.User.Email } autocomplete="username" hidden readonly/>
+					@PasswordField("full", "Current password", "current", "current-password")
+					@PasswordField("full", "New password", "password", "new-password")
+					@PasswordField("full", "Repeat the new password", "repeat", "new-password")
+					<p class="field-note full">At least 12 characters. A few unrelated words make a strong one.</p>
+					@SaveActions("Change password")
+				</form>
+			</section>
+			<section class="card account-devices">
+				<div class="card-header">
+					<div>
+						<h2>Signed-in devices</h2>
+						<p>Where you're signed in now. A sign-in lasts 12 hours.</p>
+					</div>
+					if d.Others() > 0 {
+						<form method="post" action="/admin/account/sign-out-others">
+							<button type="submit" class="btn btn-secondary btn-sm">
+								@Icon("log-out", 15)
+								Sign out the others
+							</button>
+						</form>
+					}
+				</div>
+				<ul class="device-list">
+					for _, dev := range d.Devices {
+						<li>
+							<strong>
+								{ DeviceName(dev.UserAgent) }
+								if d.ThisDevice(dev) {
+									@Badge(ToneSuccess, "This device")
+								}
+							</strong>
+							<small>Signed in { DateTime(dev.SignedIn) }, last seen { DateTime(dev.LastSeen) }</small>
+							if dev.IP != "" {
+								<small class="mono">{ dev.IP }</small>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		</div>
+	</div>
+}

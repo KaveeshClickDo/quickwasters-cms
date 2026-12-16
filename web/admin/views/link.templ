@@ -1,0 +1,66 @@
+package views
+
+// ---- The pages an emailed link opens ---------------------------------------------
+
+templ loginBrand() {
+	<div class="brand">
+		<div class="brand-mark">
+			@Icon("trash-2", 18)
+		</div>
+		<div class="brand-copy">
+			<strong>Quick Wasters</strong>
+			<span>Content admin</span>
+		</div>
+	</div>
+}
+
+// SetPasswordPage sets a password from an emailed link. The username field is for password managers.
+templ SetPasswordPage(d SetPasswordData) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head(d.Title, d.AssetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card">
+					@loginBrand()
+					<div class="login-heading">
+						<h1>{ d.Title }</h1>
+						<p>{ d.Intro }</p>
+					</div>
+					<form class="form-grid" method="post" action={ d.Action }>
+						@FormError(d.Error)
+						<input type="email" name="username" value={ d.Email } autocomplete="username" hidden readonly/>
+						@PasswordField("full", "New password", "password", "new-password")
+						@PasswordField("full", "Repeat it", "repeat", "new-password")
+						<p class="field-note full">At least 12 characters. A few unrelated words make a strong one.</p>
+						@SaveActions("Set password")
+					</form>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+// LinkEndedPage says an emailed link can't be used: it was used already, it ended, or it was never ours.
+templ LinkEndedPage(assetVersion, ask string) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head("Link ended", assetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card">
+					@loginBrand()
+					<div class="login-heading">
+						<h1>This link has ended</h1>
+						<p>A link from our emails works once, for a limited time. { ask }</p>
+					</div>
+					<a class="btn btn-primary" href="/admin/login">Go to sign in</a>
+				</section>
+			</main>
+		</body>
+	</html>
+}

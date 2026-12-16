@@ -65,7 +65,7 @@ templ Dashboard(d DashboardData) {
 					@stat("Blog categories", itoa(d.Counts.BlogCategories), "", "/admin/blog-categories", "folder")
 				}
 				if d.Staff {
-					@stat("Staff accounts", itoa(d.Counts.Users), "", "", "users")
+					@stat("Staff accounts", itoa(d.Counts.Users), "", "/admin/staff", "users")
 				}
 			</div>
 		} else {

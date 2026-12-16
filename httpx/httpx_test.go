@@ -70,6 +70,20 @@ func TestLoggerNeverLogsQueryStrings(t *testing.T) {
 	}
 }
 
+// An emailed link's token is in its address: the log shows only where it was.
+func TestLoggerHidesSecretPaths(t *testing.T) {
+	var logs bytes.Buffer
+	h := Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}),
+		Logger(slog.New(slog.NewTextHandler(&logs, nil)), func(*http.Request) string { return "1.2.3.4" }, "/admin/invite/"))
+	for _, p := range []string{"/admin/invite/SECRETTOKEN", "/admin/invite", "/admin/invite/"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", p, nil))
+	}
+	out := logs.String()
+	if strings.Contains(out, "SECRET") || !strings.Contains(out, "path=/admin/invite/…") || !strings.Contains(out, "path=/admin/invite ") || !strings.Contains(out, "path=/admin/invite/ ") {
+		t.Fatalf("log = %q", out)
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	ip := ClientIP([]string{"127.0.0.1", "::1"})
 	for _, tc := range []struct{ remote, xff, want string }{

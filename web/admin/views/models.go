@@ -50,6 +50,7 @@ type NavGroup struct {
 var Nav = []NavGroup{
 	{"Overview", []NavItem{
 		{"/admin", "Dashboard", "layout-dashboard", "", auth.AnyStaff},
+		{"/admin/account", "Your account", "settings", "", auth.AnyStaff},
 	}},
 	{"Office", []NavItem{
 		{"/admin/enquiries", "Enquiries", "inbox", CountNewEnquiries, auth.Inbox},
@@ -59,6 +60,7 @@ var Nav = []NavGroup{
 		{"/admin/blog-categories", "Blog categories", "folder", "", auth.Blog},
 	}},
 	{"Staff", []NavItem{
+		{"/admin/staff", "Staff accounts", "users", "", auth.OwnerOnly},
 		{"/admin/change-log", "Change log", "clock-3", "", auth.OwnerOnly},
 	}},
 }

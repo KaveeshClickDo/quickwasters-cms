@@ -136,8 +136,11 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(dir.Root))))
 	}
 
+	// Development sends no email (mail.Log), so the owner is shown an invite's link instead.
+	_, emailOff := d.Mail.(mail.Log)
 	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
-		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP}
+		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
+		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)
 	mux.Handle("/admin/", adminHandler)
@@ -151,8 +154,8 @@ func NewHandler(d Deps) http.Handler {
 	// no tokens and cached pages stay the same for everyone.
 	csrf := http.NewCrossOriginProtection()
 	return httpx.Chain(mux,
-		httpx.Logger(d.Log, clientIP),
-		httpx.Recover(d.Log, serverError),
+		httpx.Logger(d.Log, clientIP, admin.LinkPaths...),
+		httpx.Recover(d.Log, serverError, admin.LinkPaths...),
 		securityHeaders,
 		csrf.Handler,
 		d.Cache.Middleware(cachedPaths),

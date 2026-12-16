@@ -8,12 +8,12 @@ Staff have one of four roles, and every admin address names the roles that may u
 
 | Role | Uses |
 |---|---|
-| `owner` | everything, with the enquiries' CSV export, deleting an enquiry and the change log |
+| `owner` | everything, with the staff accounts, the change log, the enquiries' CSV export and deleting an enquiry |
 | `office` | the dashboard and the enquiry inbox: statuses, notes, price emails, the customers' photos |
 | `writer` | the dashboard and the blog: posts and categories |
 | `crew` | the dashboard only, until the gallery gives them photo uploads |
 
-Signed-out visitors are sent to `/admin/login?next=…`. A page the role doesn't include says so (403), and the sidebar and the dashboard show only what the role may use. An address can't be registered without its roles, and `TestEveryAddressNamesItsRoles` lists every one with them.
+Every role has its own account page. Signed-out visitors are sent to `/admin/login?next=…`. A page the role doesn't include says so (403), and the sidebar and the dashboard show only what the role may use. An address can't be registered without its roles, and `TestEveryAddressNamesItsRoles` lists every one with them.
 
 - Sign in at `/admin/login`, sign out with `POST /admin/logout`.
 - Sign-in is limited to 10 tries per 15 minutes for each IP address and for each email address. A wrong password and a disabled account get the same message.
@@ -26,7 +26,15 @@ Make an owner account, or make an existing account an owner again (enabled, unlo
 go run . create-admin        # asks for email, name and password (never an argument)
 ```
 
-The change log records it, with no account as who made it.
+The change log records it, with no account as who made it. Everyone else gets an account by invite, from the staff screen.
+
+**Emailed links** set a password: an invite (7 days) for now. The email holds the link with a random token
+(`crypto/rand.Text`), and `user_tokens` keeps only its SHA-256; a new link replaces the account's unused one, and a
+link works once (marked used in the same statement that checks it). The first visit, `/admin/invite/{token}`, moves the
+token to a 30-minute cookie for `/admin/invite` only (HttpOnly, SameSite=Lax) and redirects to `/admin/invite`, so the
+token leaves the address bar and is never sent on as a Referer, as Django does with its reset links. The server's
+request and panic logs write those addresses as `/admin/invite/…` (`admin.LinkPaths`). Setting the password signs the
+account out everywhere else and in on this device. Development sends no email, so there the owner is shown the link.
 
 In development, `go run ./tools/dev` sets up the owner login `owner@example.test` / `dev-owner-password` in the development
 database at every start (see the main README).
@@ -42,12 +50,15 @@ database at every start (see the main README).
 | `/admin/enquiries/export` | The CSV export of every enquiry the inbox's filter and search match, not only one page, for Excel: UTF-8 with a byte-order mark, London times, every answer, the number of files and any price sent. A cell a customer starts with `=`, `+`, `-`, `@`, a tab or a return gets a `'` first, so it can't run as a formula. The inbox's Export CSV link carries its filter |
 | `/admin/enquiries/{number}` | An enquiry, by the reference people use for it: the customer's details with call and email links, every answer in the form's order, and the page it was sent from. One press moves it to another status (New, Price emailed, Booked, Done or Spam), and the change is noted with who made it. Notes are for the office: each keeps who wrote it and when, oldest first, and stays when that account goes. **Email price** (not on data requests) opens a ready reply: the office types the price in pounds and can change the words, the customer gets it by email (`services.SendPrice`, replies to the office's address), and the price, when it went and a note of who sent it are kept. A new enquiry moves to Price emailed; a booked or done one keeps its status. When the email can't be sent, nothing changes |
 | `/admin/enquiries/{number}/files/{id}`, `…/preview` | A photo or video the customer sent, from `PRIVATE_DIR`, for signed-in staff only: never cached, with a security policy that keeps the browser from running anything in it, and ranges so videos play from any point. `?download=1` downloads it; iPhones' HEIC photos, which browsers can't show, always download. A photo's preview is an upright WebP at most 1280 px wide without its metadata, made the first time it's opened (one at a time) and kept beside the photo |
+| `/admin/staff` | The staff screen, for the owner: every account with its role, its status (active, invited with when the link ends, or disabled) and its last sign-in. **Invite someone** (name, email, role) makes an account with no password and emails the link; an account still waiting gets **Send a new invite**. Edit changes the name and role; disabling (after asking) signs the person out at once and ends their links; enabling unlocks too. No one can disable themselves, and the last enabled owner keeps the role. On phones each account is a card |
+| `/admin/account` | Your account, for everyone: your name; your password (the current one first, at least 12 characters, and it signs you out on your other devices); and the devices you're signed in on, with **Sign out the others** |
+| `/admin/invite/{token}`, `/admin/invite` | An invite's pages, signed out: the person chooses a password (twice), then is signed in. A used, ended or unknown link says it has ended |
 | `/admin/change-log` | The change log, for the owner: who changed what and who signed in, newest first, 50 to a page, with the time, the person and the address it came from. Filters by person (every account, disabled ones too) and by kind: sign-ins and sign-outs, staff accounts, enquiries, blog posts, blog categories. A change links to what it was made to, unless it was deleted. On phones each change is a card |
 | `/admin/enquiries/{number}/delete`, `DELETE /admin/enquiries/{number}` | Deletes an enquiry, for spam and tests, after asking: its files and their previews first, then its rows (notes and emails go with them). A file that can't be deleted keeps the whole enquiry |
 
 ## Conventions
 
-- **Every change goes in the change log** once it has happened (`a.record` in `changelog.go`, the `audit_log` table): signing in and out; creating, saving, renaming and deleting posts and categories, a post's cover image and SEO fields; an enquiry's status, notes, emailed prices, exports and deleting. An enquiry is named by its number only, and an export's search words, which can be a customer's name, are left out. A change that couldn't be recorded is in the server log, and the change stands.
+- **Every change goes in the change log** once it has happened (`a.record` in `changelog.go`, the `audit_log` table): signing in and out; creating, saving, renaming and deleting posts and categories, a post's cover image and SEO fields; an enquiry's status, notes, emailed prices, exports and deleting; staff invites, name and role changes, disabling and enabling, a password set from a link or changed, and signing out the other devices. An enquiry is named by its number only, and an export's search words, which can be a customer's name, are left out. A change that couldn't be recorded is in the server log, and the change stands.
 - **Every write empties the public page cache** (`a.changed()`). Every save cleans rich text (bluemonday, `richtext`) before storing it, and the public pages clean it again when printing.
 - **Images** go through `services.ImageUploader`: checked by content, turned upright, metadata removed, WebP variants written first. Replacing or deleting an image deletes the stored file and its variants (`storage.DeleteWithVariants`), only for addresses in our own storage.
 - **Modal pages** use the generic `resource[M, D]` in `crud.go`. The DTO's `json` tags are the form field names, and `binding` tags validate them (`forms.go`). Editor tabs use `decodeTab`.

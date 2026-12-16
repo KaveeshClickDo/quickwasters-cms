@@ -2,9 +2,28 @@ package auth
 
 import (
 	"errors"
+	"strconv"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
+
+// MinPasswordLength is the fewest characters a new password may have.
+const MinPasswordLength = 12
+
+// maxPasswordBytes is bcrypt's limit: it ignores anything past it.
+const maxPasswordBytes = 72
+
+// PasswordProblem says what's wrong with a new password, or "" when it will do.
+func PasswordProblem(pw string) string {
+	switch {
+	case utf8.RuneCountInString(pw) < MinPasswordLength:
+		return "Use at least " + strconv.Itoa(MinPasswordLength) + " characters."
+	case len(pw) > maxPasswordBytes:
+		return "Use at most 72 bytes: about 72 letters, fewer with accents or emoji."
+	}
+	return ""
+}
 
 // HashPassword hashes with bcrypt cost 10, as bcryptjs did, so both sites
 // can verify each other's hashes while they share the database.

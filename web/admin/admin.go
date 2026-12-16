@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/a-h/templ"
 
@@ -54,6 +55,12 @@ type Admin struct {
 	LoginLimit *httpx.Limiter
 	ClientIP   func(*http.Request) string // nil: the connection address
 
+	// Staff accounts.
+	StaffMail StaffMailer // emails invites; nil: not set up
+	// EmailOff: emails only go to the log (development), so the owner is shown an invite's link to pass on.
+	EmailOff bool
+	Now      func() time.Time // nil: time.Now
+
 	assetVersion string
 	routeAccess  map[string]auth.Access // the guarded addresses' roles, for the tests
 	previewMu    sync.Mutex             // photo previews are made one at a time
@@ -78,6 +85,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/login", signedIn(http.HandlerFunc(a.showLogin)))
 	mux.Handle("POST /admin/login", signedIn(http.HandlerFunc(a.login)))
 	mux.Handle("POST /admin/logout", signedIn(http.HandlerFunc(a.logout)))
+	a.linkHandlers(mux, signedIn, inviteFlow)
 	guarded := &routeTable{a: a, mux: http.NewServeMux(), access: map[string]auth.Access{}}
 	a.routes(guarded)
 	a.routeAccess = guarded.access

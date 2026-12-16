@@ -44,6 +44,9 @@ func TestSignedOutAndRefused(t *testing.T) {
 		{"office, the delete dialog", office, true, "GET", "/admin/enquiries/12/delete", http.StatusForbidden, ""},
 		{"office, the change log", office, false, "GET", "/admin/change-log", http.StatusForbidden, ""},
 		{"writer, the change log", writer, false, "GET", "/admin/change-log?who=u1", http.StatusForbidden, ""},
+		{"office, the staff screen", office, false, "GET", "/admin/staff", http.StatusForbidden, ""},
+		{"writer, an invite", writer, true, "POST", "/admin/staff", http.StatusForbidden, ""},
+		{"crew, disabling someone", crew, true, "POST", "/admin/staff/u2/disable", http.StatusForbidden, ""},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if tc.user != nil {
@@ -71,6 +74,18 @@ func TestSignedOutAndRefused(t *testing.T) {
 			t.Errorf("%s: cache-control %q", tc.name, w.Header().Get("Cache-Control"))
 		}
 	}
+	// An emailed link's page with no link behind it says the link has ended, signed in or not.
+	for _, u := range []*auth.User{nil, office} {
+		r := httptest.NewRequest("GET", "/admin/invite", nil)
+		if u != nil {
+			r = r.WithContext(auth.WithUser(r.Context(), u))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "This link has ended") || w.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("an invite page without its link: %d", w.Code)
+		}
+	}
 	// Static files are public (no secrets) and long-cached.
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/static/admin.css", nil))
@@ -89,6 +104,12 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/{$}":                  auth.AnyStaff,
 		"POST /admin/preferences/sidebar": auth.AnyStaff,
 		"/admin/":                         auth.AnyStaff,
+
+		// Everyone's own account.
+		"GET /admin/account":                  auth.AnyStaff,
+		"POST /admin/account/name":            auth.AnyStaff,
+		"POST /admin/account/password":        auth.AnyStaff,
+		"POST /admin/account/sign-out-others": auth.AnyStaff,
 
 		"GET /admin/blogs":               auth.Blog,
 		"GET /admin/blogs/new":           auth.Blog,
@@ -122,8 +143,17 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/enquiries/{number}/delete": auth.OwnerOnly,
 		"DELETE /admin/enquiries/{number}":     auth.OwnerOnly,
 
-		// Who did what: the owner's.
-		"GET /admin/change-log": auth.OwnerOnly,
+		// Who can sign in, and who did what: the owner's.
+		"GET /admin/staff":               auth.OwnerOnly,
+		"GET /admin/staff/new":           auth.OwnerOnly,
+		"POST /admin/staff":              auth.OwnerOnly,
+		"GET /admin/staff/{id}/edit":     auth.OwnerOnly,
+		"PATCH /admin/staff/{id}":        auth.OwnerOnly,
+		"POST /admin/staff/{id}/invite":  auth.OwnerOnly,
+		"GET /admin/staff/{id}/disable":  auth.OwnerOnly,
+		"POST /admin/staff/{id}/disable": auth.OwnerOnly,
+		"POST /admin/staff/{id}/enable":  auth.OwnerOnly,
+		"GET /admin/change-log":          auth.OwnerOnly,
 	}
 	for p, got := range a.routeAccess {
 		w, ok := want[p]
@@ -158,10 +188,10 @@ func TestNavFollowsTheRole(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	for role, want := range map[string]string{
-		auth.RoleOwner:  "Overview/Dashboard, Office/Enquiries, Content/Blog posts, Content/Blog categories, Staff/Change log",
-		auth.RoleOffice: "Overview/Dashboard, Office/Enquiries",
-		auth.RoleWriter: "Overview/Dashboard, Content/Blog posts, Content/Blog categories",
-		auth.RoleCrew:   "Overview/Dashboard",
+		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Content/Blog posts, Content/Blog categories, Staff/Staff accounts, Staff/Change log",
+		auth.RoleOffice: "Overview/Dashboard, Overview/Your account, Office/Enquiries",
+		auth.RoleWriter: "Overview/Dashboard, Overview/Your account, Content/Blog posts, Content/Blog categories",
+		auth.RoleCrew:   "Overview/Dashboard, Overview/Your account",
 	} {
 		if got := labels(&auth.User{Role: role}); got != want {
 			t.Errorf("%s: %s", role, got)

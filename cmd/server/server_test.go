@@ -46,6 +46,11 @@ func (*fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (rep
 	return repository.AdminEnquiryPage{}, nil
 }
 
+// LinkAccount knows no link.
+func (*fakeAdmin) LinkAccount(context.Context, []byte, string, time.Time) (auth.User, time.Time, error) {
+	return auth.User{}, time.Time{}, repository.ErrNotFound
+}
+
 func (f *fakeAdmin) AdminRecordAudit(_ context.Context, e repository.AuditEntry) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -438,6 +443,20 @@ func TestEachRoleSeesItsOwnPages(t *testing.T) {
 				t.Errorf("%s: %s = %d", tc.role, p, rec.Code)
 			}
 		}
+	}
+}
+
+// An emailed link's token is in its address, so the request log leaves it out; its page is never kept or sent on as
+// a Referer.
+func TestLinkTokensStayOutOfTheLog(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	rec := get(e.h, "/admin/invite/SECRETTOKEN0123456789ABCDEF")
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "This link has ended") ||
+		rec.Header().Get("Referrer-Policy") != "no-referrer" || rec.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("an unknown link: %d %v", rec.Code, rec.Header())
+	}
+	if logs := e.logs.String(); strings.Contains(logs, "SECRETTOKEN") || !strings.Contains(logs, "path=/admin/invite/…") {
+		t.Fatalf("log: %s", logs)
 	}
 }
 

@@ -108,7 +108,7 @@ func Dashboard(d DashboardData) templ.Component {
 				}
 			}
 			if d.Staff {
-				templ_7745c5c3_Err = stat("Staff accounts", itoa(d.Counts.Users), "", "", "users").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = stat("Staff accounts", itoa(d.Counts.Users), "", "/admin/staff", "users").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

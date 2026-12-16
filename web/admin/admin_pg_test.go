@@ -67,9 +67,30 @@ func (f *fakePrices) SendPrice(_ context.Context, p services.PriceEmail) error {
 
 func (p *purges) Purge() { p.n++ }
 
+// fakeStaffMail keeps the invites the admin emails; err fails every send.
+type fakeStaffMail struct {
+	sent []services.Invite
+	err  error
+}
+
+func (f *fakeStaffMail) SendInvite(_ context.Context, inv services.Invite) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.sent = append(f.sent, inv)
+	return nil
+}
+
+func (f *fakeStaffMail) InviteURL(token string) string {
+	return "http://localhost:8080/admin/invite/" + token
+}
+
 type env struct {
 	t       *testing.T
 	h       http.Handler
+	raw     http.Handler // the admin with no one signed in by the test: the emailed links' pages
+	adm     *Admin
+	mail    *fakeStaffMail
 	tx      pgx.Tx
 	admin   *auth.User // signed in, with a row in users
 	prices  *fakePrices
@@ -112,9 +133,13 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, tx: tx, store: repository.NewPostgres(tx), purges: &purges{}, prices: &fakePrices{}, uploads: dir,
-		private: &testPrivate{Private: storage.Private{Root: t.TempDir()}}}
+		private: &testPrivate{Private: storage.Private{Root: t.TempDir()}}, mail: &fakeStaffMail{}}
 	a := &Admin{Store: e.store, Files: files, Cache: e.purges, SiteDir: site, Prices: e.prices, Private: e.private,
-		Uploader: &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20}}
+		Uploader:  &services.ImageUploader{Store: files, MaxFiles: 1, MaxBytes: 10 << 20},
+		Sessions:  &auth.Sessions{Store: e.store},
+		Accounts:  e.store,
+		StaffMail: e.mail}
+	e.adm = a
 	// A staff row, so what the admin writes can name them. The address is
 	// new each time, as other packages' tests may add an Ada at once.
 	admin := &auth.User{Name: "Ada", Email: fmt.Sprintf("ada.%d@example.com", time.Now().UnixNano()), Role: auth.RoleOwner}
@@ -123,6 +148,7 @@ func setup(t *testing.T) *env {
 	}
 	e.admin = admin
 	inner := a.Handler()
+	e.raw = inner
 	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), admin)))
 	})
