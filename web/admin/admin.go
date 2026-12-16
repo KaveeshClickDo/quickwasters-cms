@@ -71,13 +71,15 @@ func (a *Admin) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		static.ServeHTTP(w, r)
 	}))
-	mux.HandleFunc("GET /admin/login", a.showLogin)
-	mux.HandleFunc("POST /admin/login", a.login)
-	mux.HandleFunc("POST /admin/logout", a.logout)
+	// Every address but the static files looks up who is signed in.
+	signedIn := a.Sessions.Middleware
+	mux.Handle("GET /admin/login", signedIn(http.HandlerFunc(a.showLogin)))
+	mux.Handle("POST /admin/login", signedIn(http.HandlerFunc(a.login)))
+	mux.Handle("POST /admin/logout", signedIn(http.HandlerFunc(a.logout)))
 	guarded := http.NewServeMux()
 	a.routes(guarded)
-	mux.Handle("/admin", a.requireAdmin(guarded))
-	mux.Handle("/admin/", a.requireAdmin(guarded))
+	mux.Handle("/admin", signedIn(a.requireAdmin(guarded)))
+	mux.Handle("/admin/", signedIn(a.requireAdmin(guarded)))
 	return mux
 }
 

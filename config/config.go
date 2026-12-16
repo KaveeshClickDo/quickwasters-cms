@@ -53,7 +53,8 @@ type ContactConfig struct {
 	FromEmail string
 }
 
-// AuthConfig holds the session secret.
+// AuthConfig holds the key that signs the forms' time stamps (JWT_SECRET, a
+// name from the old CMS, where it signed sign-ins too).
 type AuthConfig struct {
 	JWTSecret string
 }

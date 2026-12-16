@@ -1,0 +1,31 @@
+-- Signed-in devices (00001_users.sql). The cookie holds a random key; only its SHA-256 is kept here.
+
+-- name: CreateSession :exec
+insert into sessions (id_hash, user_id, expires_at, ip, user_agent)
+values (sqlc.arg('id_hash'), sqlc.arg('user_id'), sqlc.arg('expires_at'), sqlc.narg('ip'), sqlc.arg('user_agent'));
+
+-- name: GetSessionUser :one
+-- The session and its account, while the session lasts and the account isn't disabled.
+select u.id, u.name, u.email, u.role, s.last_seen_at, s.mfa_at
+  from sessions s
+  join users u on u.id = s.user_id
+ where s.id_hash = sqlc.arg('id_hash')
+   and s.expires_at > sqlc.arg('now')::timestamptz
+   and u.disabled_at is null;
+
+-- name: TouchSession :exec
+update sessions
+   set last_seen_at = sqlc.arg('now')::timestamptz
+ where id_hash = sqlc.arg('id_hash');
+
+-- name: DeleteSession :exec
+delete from sessions where id_hash = sqlc.arg('id_hash');
+
+-- name: DeleteUserSessions :exec
+-- Signs an account out everywhere but on the device given (an empty hash: everywhere).
+delete from sessions
+ where user_id = sqlc.arg('user_id')
+   and id_hash <> sqlc.arg('keep')::bytea;
+
+-- name: DeleteExpiredSessions :execrows
+delete from sessions where expires_at <= sqlc.arg('now')::timestamptz;

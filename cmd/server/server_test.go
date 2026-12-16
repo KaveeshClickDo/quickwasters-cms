@@ -120,13 +120,14 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 	return e
 }
 
-// signedIn adds a valid session cookie for user id.
-func signedIn(id string) func(*http.Request) {
-	return func(r *http.Request) {
-		w := httptest.NewRecorder()
-		_ = (&auth.Sessions{Secret: testSecret}).Start(w, &auth.User{ID: id})
-		r.AddCookie(w.Result().Cookies()[0])
+// signedIn signs user id in, as the sign-in page does, and adds the session's cookie to a request.
+func (e *env) signedIn(id string) func(*http.Request) {
+	w := httptest.NewRecorder()
+	if err := (&auth.Sessions{Store: e.accounts}).Start(w, httptest.NewRequest(http.MethodPost, "/admin/login", nil), &auth.User{ID: id}); err != nil {
+		panic(err)
 	}
+	c := w.Result().Cookies()[0]
+	return func(r *http.Request) { r.AddCookie(c) }
 }
 
 func get(h http.Handler, path string, mod ...func(*http.Request)) *httptest.ResponseRecorder {
@@ -281,13 +282,10 @@ func TestPageCache(t *testing.T) {
 	if rec := get(e.h, "/sofa-disposal-tips/"); rec.Header().Get("X-Cache") != "HIT" || strings.Contains(rec.Body.String(), "Changed") {
 		t.Fatal("second request not served from the cache")
 	}
-	if rec := get(e.h, "/sofa-disposal-tips/", signedIn("u2")); rec.Header().Get("X-Cache") != "" || !strings.Contains(rec.Body.String(), "Changed") {
-		t.Fatal("signed-in staff got the cached page")
-	}
-	// A forged or stale session cookie is dropped: the visitor gets the cached page.
-	forged := func(r *http.Request) { r.AddCookie(&http.Cookie{Name: cache.SessionCookie, Value: "x"}) }
-	if rec := get(e.h, "/sofa-disposal-tips/", forged); rec.Header().Get("X-Cache") != "HIT" {
-		t.Fatal("invalid session cookie bypassed the cache")
+	// The pages are the same for everyone: browsers send the staff's cookie only to /admin, and even sent here it
+	// changes nothing.
+	if rec := get(e.h, "/sofa-disposal-tips/", e.signedIn("u2")); rec.Header().Get("X-Cache") != "HIT" || rec.Header().Get("Set-Cookie") != "" {
+		t.Fatal("a sign-in cookie changed a public page")
 	}
 	if rec := get(e.h, "/no-such-page/"); rec.Header().Get("X-Cache") == "HIT" {
 		t.Fatal("a 404 was served from the cache")
@@ -338,7 +336,7 @@ func TestAdminLogin(t *testing.T) {
 	}
 	ok := post(e.h, "/admin/login", url.Values{"email": {"ADA@example.com"}, "password": {"correct horse"}, "next": {"/admin/blogs"}})
 	c := sessionCookie(ok)
-	if ok.Code != http.StatusSeeOther || ok.Header().Get("Location") != "/admin/blogs" || c == nil || !c.HttpOnly || !c.Secure {
+	if ok.Code != http.StatusSeeOther || ok.Header().Get("Location") != "/admin/blogs" || c == nil || !c.HttpOnly || !c.Secure || c.Path != "/admin" || c.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("login: %d → %q, cookie %+v", ok.Code, ok.Header().Get("Location"), c)
 	}
 	if rec := get(e.h, "/admin", withCookie(c)); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Ada Admin") || !strings.Contains(rec.Body.String(), `action="/admin/logout"`) {
@@ -348,9 +346,20 @@ func TestAdminLogin(t *testing.T) {
 		t.Fatalf("signed-in /admin/login = %d", rec.Code)
 	}
 	out := post(e.h, "/admin/logout", nil, withCookie(c))
-	if out.Code != http.StatusSeeOther || !strings.Contains(out.Header().Get("Set-Cookie"), "Max-Age=0") {
-		t.Fatalf("logout: %d %q", out.Code, out.Header().Get("Set-Cookie"))
+	if out.Code != http.StatusSeeOther || !strings.Contains(out.Header().Get("Set-Cookie"), "Max-Age=0") || e.accounts.Sessions() != 0 {
+		t.Fatalf("logout: %d %q, %d sessions left", out.Code, out.Header().Get("Set-Cookie"), e.accounts.Sessions())
 	}
+	// The session is gone, so a copy of the cookie kept from before is worth nothing.
+	if rec := get(e.h, "/admin", withCookie(c)); rec.Header().Get("Location") != "/admin/login?next=%2Fadmin" || !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
+		t.Fatalf("old cookie after sign-out: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// Disabling an account signs it out at once.
+	ada := e.signedIn("u2")
+	e.accounts.Disabled = map[string]bool{"u2": true}
+	if rec := get(e.h, "/admin", ada); rec.Header().Get("Location") != "/admin/login?next=%2Fadmin" {
+		t.Fatalf("disabled account: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	e.accounts.Disabled = nil
 	for _, next := range []string{"//evil.example", "https://evil.example/admin", "/blog/", "/admin/login"} {
 		rec := post(e.h, "/admin/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse"}, "next": {next}})
 		if loc := rec.Header().Get("Location"); loc != "/admin" {
@@ -358,10 +367,10 @@ func TestAdminLogin(t *testing.T) {
 		}
 	}
 	// An account without admin access is sent to the sign-in page, which offers to sign out.
-	if rec := get(e.h, "/admin", signedIn("u1")); rec.Header().Get("Location") != "/admin/login" {
+	if rec := get(e.h, "/admin", e.signedIn("u1")); rec.Header().Get("Location") != "/admin/login" {
 		t.Fatalf("crew: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if rec := get(e.h, "/admin/login", signedIn("u1")); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "has no access") {
+	if rec := get(e.h, "/admin/login", e.signedIn("u1")); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "has no access") {
 		t.Fatalf("crew login page: %d", rec.Code)
 	}
 }
@@ -387,7 +396,7 @@ func TestCrossSitePostsAreRejected(t *testing.T) {
 	// A cross-site write is refused before it reaches the admin, even for an admin.
 	r := httptest.NewRequest(http.MethodDelete, "/admin/blogs/b1", nil)
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
-	signedIn("u2")(r)
+	e.signedIn("u2")(r)
 	w := httptest.NewRecorder()
 	e.h.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {

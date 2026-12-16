@@ -14,13 +14,14 @@ type Account struct {
 	PasswordHash string
 }
 
-// Accounts is the sign-in side of the database.
+// Accounts is the sign-in side of the database: the staff accounts and their sessions.
 type Accounts interface {
-	auth.Users
+	auth.Store
+	UserByID(ctx context.Context, id string) (*auth.User, error)
 	AccountByEmail(ctx context.Context, email string) (*Account, error)
 }
 
-// UserByID implements auth.Users. A disabled account counts as gone.
+// UserByID returns an account by its ID, or auth.ErrNoUser. A disabled account counts as gone.
 func (p *Postgres) UserByID(ctx context.Context, id string) (*auth.User, error) {
 	if !validID(id) {
 		return nil, auth.ErrNoUser

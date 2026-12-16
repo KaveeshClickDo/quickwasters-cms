@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -8,103 +9,271 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
+	"unicode/utf8"
 )
 
-type users map[string]*User
+// memStore keeps sessions in memory and answers as the database does.
+type memStore struct {
+	rows     map[string]*memRow // by the key's hash
+	users    map[string]User
+	disabled map[string]bool
+	fail     error
+	touched  int
+}
 
-func (u users) UserByID(_ context.Context, id string) (*User, error) {
-	if x, ok := u[id]; ok {
-		return x, nil
+type memRow struct {
+	s        NewSession
+	lastSeen time.Time
+}
+
+func newStore() *memStore {
+	return &memStore{rows: map[string]*memRow{}, disabled: map[string]bool{}, users: map[string]User{
+		"u1": {ID: "u1", Name: "Ann", Email: "ann@example.com", Role: RoleOwner},
+		"u2": {ID: "u2", Name: "Bob", Email: "bob@example.com", Role: RoleOffice},
+	}}
+}
+
+func (m *memStore) CreateSession(_ context.Context, s NewSession) error {
+	if m.fail != nil {
+		return m.fail
 	}
-	return nil, ErrNoUser
+	m.rows[string(s.IDHash)] = &memRow{s: s, lastSeen: s.ExpiresAt.Add(-TTL)}
+	return nil
 }
 
-func sessions(now time.Time) *Sessions {
-	return &Sessions{Secret: []byte(strings.Repeat("k", 32)), Secure: true, Now: func() time.Time { return now },
-		Users: users{"u1": {ID: "u1", Name: "Ann", Email: "ann@example.com", Role: RoleCrew}}}
+func (m *memStore) SessionByHash(_ context.Context, h []byte, now time.Time) (*Session, error) {
+	if m.fail != nil {
+		return nil, m.fail
+	}
+	row, ok := m.rows[string(h)]
+	if !ok || !row.s.ExpiresAt.After(now) || m.disabled[row.s.UserID] {
+		return nil, ErrNoSession
+	}
+	return &Session{User: m.users[row.s.UserID], IDHash: h, LastSeen: row.lastSeen}, nil
 }
 
-// roundTrip starts a session, then sends its cookie through the middleware.
-func roundTrip(t *testing.T, issue, check *Sessions, u *User) (*User, *httptest.ResponseRecorder) {
+func (m *memStore) TouchSession(_ context.Context, h []byte, now time.Time) error {
+	m.touched++
+	m.rows[string(h)].lastSeen = now
+	return nil
+}
+
+func (m *memStore) DeleteSession(_ context.Context, h []byte) error {
+	if m.fail != nil {
+		return m.fail
+	}
+	delete(m.rows, string(h))
+	return nil
+}
+
+func (m *memStore) DeleteUserSessions(_ context.Context, userID string, keep []byte) error {
+	for k, row := range m.rows {
+		if row.s.UserID == userID && k != string(keep) {
+			delete(m.rows, k)
+		}
+	}
+	return nil
+}
+
+func (m *memStore) DeleteExpiredSessions(_ context.Context, now time.Time) (int64, error) {
+	n := int64(0)
+	for k, row := range m.rows {
+		if !row.s.ExpiresAt.After(now) {
+			delete(m.rows, k)
+			n++
+		}
+	}
+	return n, nil
+}
+
+// clock is a time that tests move on.
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func newSessions(store *memStore, c *clock) *Sessions {
+	return &Sessions{Store: store, Secure: true, Now: c.now, ClientIP: func(*http.Request) string { return "203.0.113.9" }}
+}
+
+// signIn starts a session for the user with this ID and returns its cookie.
+func signIn(t *testing.T, s *Sessions, id string, mod ...func(*http.Request)) *http.Cookie {
 	t.Helper()
+	r := httptest.NewRequest("POST", "/admin/login", nil)
+	r.Header.Set("User-Agent", "Test browser")
+	for _, m := range mod {
+		m(r)
+	}
 	w := httptest.NewRecorder()
-	if err := issue.Start(w, u); err != nil {
+	if err := s.Start(w, r, &User{ID: id}); err != nil {
 		t.Fatal(err)
 	}
-	cookie := w.Result().Cookies()[0]
-	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Name != CookieName {
-		t.Fatalf("cookie flags: %+v", cookie)
+	cs := w.Result().Cookies()
+	if len(cs) != 1 {
+		t.Fatalf("%d cookies", len(cs))
 	}
+	return cs[0]
+}
+
+// visit sends a request with the cookie through the middleware, and returns who it found and the response.
+func visit(s *Sessions, c *http.Cookie) (*User, *httptest.ResponseRecorder) {
 	var got *User
-	h := check.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = FromContext(r.Context()) }))
-	r := httptest.NewRequest("GET", "/", nil)
-	r.AddCookie(cookie)
+	h := s.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = FromContext(r.Context()) }))
+	r := httptest.NewRequest("GET", "/admin", nil)
+	if c != nil {
+		r.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	return got, rec
 }
 
-func TestSessionRoundTrip(t *testing.T) {
-	now := time.Now()
-	got, rec := roundTrip(t, sessions(now), sessions(now), &User{ID: "u1", Role: RoleCrew})
-	if got == nil || got.Email != "ann@example.com" || rec.Header().Get("Set-Cookie") != "" {
-		t.Fatalf("user %+v, set-cookie %q", got, rec.Header().Get("Set-Cookie"))
-	}
-}
-
-func TestRejectedSessionsAreCleared(t *testing.T) {
-	now := time.Now()
-	other := sessions(now)
-	other.Secret = []byte(strings.Repeat("x", 32))
-	for name, tc := range map[string]struct {
-		issue, check *Sessions
-		user         *User
-	}{
-		"wrong secret": {other, sessions(now), &User{ID: "u1"}},
-		"expired":      {sessions(now.Add(-8 * 24 * time.Hour)), sessions(now), &User{ID: "u1"}},
-		"deleted user": {sessions(now), sessions(now), &User{ID: "gone"}},
-	} {
-		got, rec := roundTrip(t, tc.issue, tc.check, tc.user)
-		if got != nil || !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
-			t.Errorf("%s: user %+v, set-cookie %q", name, got, rec.Header().Get("Set-Cookie"))
+// cleared reports whether a response deletes the sign-in cookie from the admin's path.
+func cleared(rec *httptest.ResponseRecorder) bool {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == CookieName && c.MaxAge < 0 && c.Path == CookiePath {
+			return true
 		}
 	}
+	return false
 }
 
-func TestAlgNoneAndForgedRoleRejected(t *testing.T) {
-	s := sessions(time.Now())
-	none := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{"sub": "u1", "role": "owner", "iss": issuer, "exp": time.Now().Add(time.Hour).Unix()})
-	raw, _ := none.SignedString(jwt.UnsafeAllowNoneSignatureType)
-	if _, err := s.userID(raw); err == nil {
-		t.Fatal("alg none accepted")
+func TestSignInAndOut(t *testing.T) {
+	store, c := newStore(), &clock{time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}
+	s := newSessions(store, c)
+	cookie := signIn(t, s, "u1")
+	if cookie.Name != CookieName || cookie.Path != "/admin" || !cookie.HttpOnly || !cookie.Secure ||
+		cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != int(TTL.Seconds()) || cookie.Domain != "" {
+		t.Fatalf("cookie: %+v", cookie)
 	}
-	// The role in the token is never trusted: the user is loaded from the database.
-	forged := &User{ID: "u1", Role: RoleOwner}
-	got, _ := roundTrip(t, s, s, forged)
-	if got.IsAdmin() {
-		t.Fatal("role taken from the token instead of the database")
+	if len(store.rows) != 1 {
+		t.Fatalf("%d sessions stored", len(store.rows))
+	}
+	for k, row := range store.rows {
+		// Only the key's hash is kept, never the key.
+		if k != string(Hash(cookie.Value)) || bytes.Contains([]byte(k), []byte(cookie.Value)) {
+			t.Fatal("the stored session isn't the key's hash")
+		}
+		if row.s.UserID != "u1" || row.s.IP != "203.0.113.9" || row.s.UserAgent != "Test browser" || !row.s.ExpiresAt.Equal(c.t.Add(12*time.Hour)) {
+			t.Fatalf("stored: %+v", row.s)
+		}
+	}
+	if got, rec := visit(s, cookie); got == nil || got.Email != "ann@example.com" || cleared(rec) {
+		t.Fatalf("signed in: %+v", got)
+	}
+
+	// Signing out deletes the session, so the same cookie no longer works.
+	r := httptest.NewRequest("POST", "/admin/logout", nil)
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	if err := s.End(w, r); err != nil || len(store.rows) != 0 || !cleared(w) {
+		t.Fatalf("End: %v, %d sessions left", err, len(store.rows))
+	}
+	if got, rec := visit(s, cookie); got != nil || !cleared(rec) {
+		t.Fatal("the cookie still works after signing out")
+	}
+}
+
+func TestEverySignInGetsANewKey(t *testing.T) {
+	store, c := newStore(), &clock{time.Now()}
+	s := newSessions(store, c)
+	first := signIn(t, s, "u1")
+	// Signing in again on the same browser ends the session it had.
+	second := signIn(t, s, "u2", func(r *http.Request) { r.AddCookie(first) })
+	if first.Value == second.Value || len(first.Value) < 26 {
+		t.Fatalf("keys %q and %q", first.Value, second.Value)
+	}
+	if got, _ := visit(s, first); got != nil {
+		t.Fatal("the earlier session still works")
+	}
+	if got, _ := visit(s, second); got == nil || got.ID != "u2" {
+		t.Fatalf("new session: %+v", got)
+	}
+}
+
+func TestRefusedSessionsAreCleared(t *testing.T) {
+	store, c := newStore(), &clock{time.Now()}
+	s := newSessions(store, c)
+	cookie := signIn(t, s, "u2")
+	if got, rec := visit(s, &http.Cookie{Name: CookieName, Value: "made-up"}); got != nil || !cleared(rec) {
+		t.Fatal("a made-up key was accepted")
+	}
+	store.disabled["u2"] = true
+	if got, rec := visit(s, cookie); got != nil || !cleared(rec) {
+		t.Fatal("a disabled account stayed signed in")
+	}
+	store.disabled["u2"] = false
+	c.t = c.t.Add(TTL)
+	if got, rec := visit(s, cookie); got != nil || !cleared(rec) {
+		t.Fatal("an expired session was accepted")
+	}
+	// The expired row goes at the next sign-in.
+	signIn(t, s, "u1")
+	if len(store.rows) != 1 {
+		t.Fatalf("%d sessions after the next sign-in", len(store.rows))
+	}
+	if got, rec := visit(s, nil); got != nil || len(rec.Result().Cookies()) != 0 {
+		t.Fatal("a visitor without a cookie")
 	}
 }
 
 func TestDatabaseErrorIsNotASignOut(t *testing.T) {
-	s := sessions(time.Now())
-	s.Users = failing{}
-	w := httptest.NewRecorder()
-	_ = s.Start(w, &User{ID: "u1"})
-	r := httptest.NewRequest("GET", "/", nil)
-	r.AddCookie(w.Result().Cookies()[0])
-	rec := httptest.NewRecorder()
-	s.Middleware(http.NotFoundHandler()).ServeHTTP(rec, r)
-	if rec.Code != 503 || rec.Header().Get("Set-Cookie") != "" {
+	store, c := newStore(), &clock{time.Now()}
+	s := newSessions(store, c)
+	cookie := signIn(t, s, "u1")
+	store.fail = errors.New("db down")
+	_, rec := visit(s, cookie)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("got %d, set-cookie %q", rec.Code, rec.Header().Get("Set-Cookie"))
+	}
+	// Signing out clears the cookie even when the database fails.
+	r := httptest.NewRequest("POST", "/admin/logout", nil)
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	if err := s.End(w, r); err == nil || !cleared(w) {
+		t.Fatalf("End with the database down: %v", err)
 	}
 }
 
-type failing struct{}
+func TestLastSeenUpdatedOnceAMinute(t *testing.T) {
+	store, c := newStore(), &clock{time.Now()}
+	s := newSessions(store, c)
+	cookie := signIn(t, s, "u1")
+	visit(s, cookie)
+	c.t = c.t.Add(59 * time.Second)
+	visit(s, cookie)
+	if store.touched != 0 {
+		t.Fatalf("touched %d times within the minute", store.touched)
+	}
+	c.t = c.t.Add(time.Second)
+	visit(s, cookie)
+	visit(s, cookie)
+	if store.touched != 1 {
+		t.Fatalf("touched %d times, want 1", store.touched)
+	}
+}
 
-func (failing) UserByID(context.Context, string) (*User, error) { return nil, errors.New("db down") }
+func TestUserAgentKeptShort(t *testing.T) {
+	store, c := newStore(), &clock{time.Now()}
+	s := newSessions(store, c)
+	signIn(t, s, "u1", func(r *http.Request) { r.Header.Set("User-Agent", strings.Repeat("é", 200)) })
+	for _, row := range store.rows {
+		if len(row.s.UserAgent) > 255 || !utf8.ValidString(row.s.UserAgent) || row.s.UserAgent == "" {
+			t.Fatalf("user agent %d bytes, valid %v", len(row.s.UserAgent), utf8.ValidString(row.s.UserAgent))
+		}
+	}
+}
+
+func TestNoSessionsPassesThrough(t *testing.T) {
+	var s *Sessions
+	called := false
+	s.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/admin", nil))
+	if !called {
+		t.Fatal("request not passed on")
+	}
+	if FromContext(context.Background()) != nil || FromContext(WithUser(context.Background(), &User{ID: "u1"})).ID != "u1" {
+		t.Fatal("WithUser")
+	}
+}
 
 func TestPasswords(t *testing.T) {
 	h, err := HashPassword("correct horse")

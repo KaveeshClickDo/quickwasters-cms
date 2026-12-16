@@ -67,7 +67,6 @@ func TestNeverCached(t *testing.T) {
 		name, method, target string
 		mod                  func(*http.Request)
 	}{
-		{"signed in", "GET", "/blog/", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: SessionCookie, Value: "jwt"}) }},
 		{"post", "POST", "/blog/", nil},
 		{"not on the allow-list", "GET", "/contact-us/", nil},
 		{"error response", "GET", "/missing", nil},

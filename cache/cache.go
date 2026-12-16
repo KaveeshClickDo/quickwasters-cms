@@ -1,8 +1,8 @@
 // Package cache is the in-memory page cache for anonymous visitors.
 // Rendered HTML and XML for GET requests on an allow-list is kept in
 // an LRU; any content write calls Purge, which empties it, so a cached page
-// is never stale. Requests carrying the "token" cookie (signed in) are never
-// served from or stored in the cache.
+// is never stale. The pages are the same for everyone: the staff's sign-in
+// cookie goes only to the admin, which the cache never serves.
 package cache
 
 import (
@@ -17,9 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 )
-
-// SessionCookie marks a signed-in visitor; their pages are always rendered live.
-const SessionCookie = "token"
 
 // Cache is a size-bounded LRU of rendered responses. The zero value is not
 // usable; call New.
@@ -131,9 +128,6 @@ func Key(u *url.URL) string {
 // Cacheable reports whether a request may use the cache at all.
 func Cacheable(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return false
-	}
-	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
 		return false
 	}
 	return true

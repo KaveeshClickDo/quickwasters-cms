@@ -46,7 +46,7 @@ type Deps struct {
 	AdminStore admin.Store
 	Cache      *cache.Cache // nil: no page cache
 	Log        *slog.Logger
-	Secret     []byte            // signs sessions and form stamps (JWT_SECRET)
+	Secret     []byte            // signs the forms' time stamps (JWT_SECRET)
 	Mail       mail.Sender       // enquiry emails
 	Store      storage.Store     // nil: image uploads unavailable
 	Private    storage.Private   // customers' photos and videos
@@ -78,7 +78,8 @@ func NewHandler(d Deps) http.Handler {
 	cfg := d.Config
 	clientIP := httpx.ClientIP(cfg.TrustedProxies)
 	secure := !cfg.IsDev()
-	sessions := &auth.Sessions{Secret: d.Secret, Secure: secure, Users: d.Accounts, Now: d.Now}
+	// Staff sign-ins, kept in the database; only the admin's addresses get the cookie.
+	sessions := &auth.Sessions{Store: d.Accounts, Secure: secure, ClientIP: clientIP, Now: d.Now, Log: d.Log}
 	// Enquiries' emails: the forms' to the office and the customer, and the
 	// prices the office sends from the inbox.
 	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
@@ -154,7 +155,6 @@ func NewHandler(d Deps) http.Handler {
 		httpx.Recover(d.Log, serverError),
 		securityHeaders,
 		csrf.Handler,
-		sessions.Middleware, // before the cache: an invalid session cookie is removed first
 		d.Cache.Middleware(cachedPaths),
 	)
 }
@@ -212,7 +212,7 @@ func Run(ctx context.Context) error {
 	if len(secret) == 0 { // dev only: config requires JWT_SECRET in production
 		secret = make([]byte, 32)
 		_, _ = rand.Read(secret)
-		log.Warn("JWT_SECRET not set: using a random one; sessions end when the server restarts")
+		log.Warn("JWT_SECRET not set: using a random one; forms opened before a restart are refused")
 	}
 	var sender mail.Sender = mail.Log{Logger: log}
 	if cfg.Mail.ResendAPIKey != "" {
