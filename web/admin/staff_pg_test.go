@@ -35,6 +35,19 @@ func (e *env) signedOut(method, path string, form url.Values, cookies ...*http.C
 	return w
 }
 
+// endedLink checks a link that can't be used: it goes, with no token and no link cookie, to the page saying it has
+// ended, so no page is ever drawn at a token's address.
+func (e *env) endedLink(what, path string) {
+	e.t.Helper()
+	w := e.signedOut("GET", path, nil)
+	flow := path[:strings.LastIndex(path, "/")]
+	c := cookieNamed(w, "qw_link")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != flow || c == nil || c.MaxAge >= 0 {
+		e.t.Fatalf("%s: %d %q, cookie %+v", what, w.Code, w.Header().Get("Location"), c)
+	}
+	expect(e.t, what, e.signedOut("GET", flow, nil), 404, "This link has ended")
+}
+
 func cookieNamed(w *httptest.ResponseRecorder, name string) *http.Cookie {
 	for _, c := range w.Result().Cookies() {
 		if c.Name == name {
@@ -109,7 +122,8 @@ func TestStaffInvite(t *testing.T) {
 		!link.HttpOnly || link.SameSite != http.SameSiteLaxMode || link.MaxAge != 1800 || w.Header().Get("Referrer-Policy") != "no-referrer" {
 		t.Fatalf("opening the link: %d %q %+v", w.Code, w.Header().Get("Location"), link)
 	}
-	expect(t, "a made-up link", e.signedOut("GET", "/admin/invite/AAAAAAAAAAAAAAAAAAAAAAAAAA", nil), 404, "This link has ended", "Ask the owner to send you a new invite.")
+	e.endedLink("a made-up link", "/admin/invite/AAAAAAAAAAAAAAAAAAAAAAAAAA")
+	expect(t, "what to do", e.signedOut("GET", "/admin/invite", nil), 404, "Ask the owner to send you a new invite.")
 	expect(t, "the page without the cookie", e.signedOut("GET", "/admin/invite", nil), 404, "This link has ended")
 	page := e.signedOut("GET", "/admin/invite", nil, link)
 	expect(t, "the page", page, 200, "Set your password", "Welcome, Olive Office.", email, `autocomplete="new-password"`)
@@ -136,7 +150,7 @@ func TestStaffInvite(t *testing.T) {
 		t.Errorf("change log: %s", got)
 	}
 	expect(t, "used twice", e.signedOut("POST", "/admin/invite", url.Values{"password": {"another password 1"}, "repeat": {"another password 1"}}, link), 404, "This link has ended")
-	expect(t, "opened again", e.signedOut("GET", "/admin/invite/"+inv.Token, nil), 404, "This link has ended")
+	e.endedLink("opened again", "/admin/invite/"+inv.Token)
 	expect(t, "active now", e.get("/admin/staff"), 200, "Active")
 	expect(t, "no new invite once a password is set", e.do("POST", "/admin/staff/"+olive.ID+"/invite", nil), 409, "has set a password already")
 }
@@ -152,7 +166,7 @@ func TestStaffNewInvite(t *testing.T) {
 	if len(e.mail.sent) != 2 || e.mail.sent[1].Token == e.mail.sent[0].Token {
 		t.Fatalf("%d invites", len(e.mail.sent))
 	}
-	expect(t, "the old link", e.signedOut("GET", "/admin/invite/"+e.mail.sent[0].Token, nil), 404, "This link has ended")
+	e.endedLink("the old link", "/admin/invite/"+e.mail.sent[0].Token)
 	expect(t, "the new link", e.signedOut("GET", "/admin/invite/"+e.mail.sent[1].Token, nil), 303)
 	if got := e.lastChange(e.admin.ID); got != "user.invite: Sent Wren Writer a new invite" {
 		t.Errorf("change log: %s", got)

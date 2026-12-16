@@ -33,7 +33,7 @@ The change log records it, with no account as who made it. Everyone else gets an
 (`crypto/rand.Text`), and `user_tokens` keeps only its SHA-256; a new link replaces the account's unused one, and a
 link works once (marked used in the same statement that checks it). The first visit, `/admin/invite/{token}`, moves the
 token to a 30-minute cookie for `/admin/invite` (or `/admin/reset`) only (HttpOnly, SameSite=Lax) and redirects there, so the
-token leaves the address bar and is never sent on as a Referer, as Django does with its reset links. The server's
+token leaves the address bar and is never sent on as a Referer, as Django does with its reset links. A link that can't be used goes there too, without the cookie, to be told it has ended: no page is ever drawn at a token's address, as its own requests for stylesheets and scripts would send the address on as their Referer (nginx's Referrer-Policy keeps whole addresses within the site), and the website's nginx leaves those addresses out of its access log. The server's
 request and panic logs write those addresses as `/admin/invite/…` and `/admin/reset/…` (`admin.LinkPaths`). Setting the
 password signs the account out everywhere else, unlocks it, and signs it in on this device. Development sends no email,
 so there the owner is shown an invite's link, and a reset's link goes to the development log.
