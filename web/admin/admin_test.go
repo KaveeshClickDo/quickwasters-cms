@@ -7,11 +7,15 @@ import (
 	"testing"
 
 	"quickwasters-cms/auth"
+	"quickwasters-cms/web/admin/views"
 )
 
-// The guard runs before any store call, so a nil store is enough here.
-func TestOnlyAdminsGetIn(t *testing.T) {
+// The guard and the role checks run before any store call, so a nil store is enough here.
+func TestSignedOutAndRefused(t *testing.T) {
 	h := (&Admin{}).Handler()
+	crew := &auth.User{ID: "u1", Role: auth.RoleCrew}
+	writer := &auth.User{ID: "u2", Role: auth.RoleWriter}
+	office := &auth.User{ID: "u3", Role: auth.RoleOffice}
 	for _, tc := range []struct {
 		name   string
 		user   *auth.User
@@ -26,10 +30,18 @@ func TestOnlyAdminsGetIn(t *testing.T) {
 		{"signed out inbox", nil, false, "GET", "/admin/enquiries?status=new", http.StatusSeeOther, "/admin/login?next=%2Fadmin%2Fenquiries%3Fstatus%3Dnew"},
 		{"signed out enquiry", nil, false, "GET", "/admin/enquiries/12", http.StatusSeeOther, "/admin/login?next=%2Fadmin%2Fenquiries%2F12"},
 		{"signed out photo", nil, false, "GET", "/admin/enquiries/12/files/a1/preview", http.StatusSeeOther, "/admin/login?next=%2Fadmin%2Fenquiries%2F12%2Ffiles%2Fa1%2Fpreview"},
-		{"staff without admin access, photo", &auth.User{ID: "u1", Role: auth.RoleCrew}, false, "GET", "/admin/enquiries/12/files/a1", http.StatusSeeOther, "/admin/login"},
-		{"staff without admin access, inbox", &auth.User{ID: "u1", Role: auth.RoleWriter}, false, "GET", "/admin/enquiries", http.StatusSeeOther, "/admin/login"},
-		{"staff without admin access", &auth.User{ID: "u1", Role: auth.RoleCrew}, false, "GET", "/admin", http.StatusSeeOther, "/admin/login"},
-		{"staff without admin access, htmx delete", &auth.User{ID: "u1", Role: auth.RoleCrew}, true, "DELETE", "/admin/blogs/x", http.StatusNoContent, ""},
+		{"signed out, htmx delete", nil, true, "DELETE", "/admin/blogs/x", http.StatusNoContent, ""},
+		{"a role the admin doesn't know", &auth.User{ID: "u9", Role: "admin"}, false, "GET", "/admin", http.StatusSeeOther, "/admin/login"},
+		{"crew, a customer's photo", crew, false, "GET", "/admin/enquiries/12/files/a1", http.StatusForbidden, ""},
+		{"crew, the blog", crew, false, "GET", "/admin/blogs", http.StatusForbidden, ""},
+		{"crew, htmx delete", crew, true, "DELETE", "/admin/blogs/x", http.StatusForbidden, ""},
+		{"writer, the inbox", writer, false, "GET", "/admin/enquiries", http.StatusForbidden, ""},
+		{"writer, a photo preview", writer, false, "GET", "/admin/enquiries/12/files/a1/preview", http.StatusForbidden, ""},
+		{"office, the blog", office, false, "GET", "/admin/blogs", http.StatusForbidden, ""},
+		{"office, a new category", office, false, "POST", "/admin/blog-categories", http.StatusForbidden, ""},
+		{"office, the export", office, false, "GET", "/admin/enquiries/export?status=new", http.StatusForbidden, ""},
+		{"office, deleting an enquiry", office, true, "DELETE", "/admin/enquiries/12", http.StatusForbidden, ""},
+		{"office, the delete dialog", office, true, "GET", "/admin/enquiries/12/delete", http.StatusForbidden, ""},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if tc.user != nil {
@@ -43,8 +55,15 @@ func TestOnlyAdminsGetIn(t *testing.T) {
 		if w.Code != tc.code || (tc.loc != "" && w.Header().Get("Location") != tc.loc) {
 			t.Errorf("%s: %d → %q", tc.name, w.Code, w.Header().Get("Location"))
 		}
-		if tc.htmx && w.Header().Get("HX-Redirect") != "/admin/login" {
+		if tc.user == nil && tc.htmx && w.Header().Get("HX-Redirect") != "/admin/login" {
 			t.Errorf("%s: HX-Redirect %q", tc.name, w.Header().Get("HX-Redirect"))
+		}
+		if tc.code == http.StatusForbidden && tc.method == "GET" && !tc.htmx {
+			// A page saying so, in the shell with the links the role may use.
+			body := w.Body.String()
+			if !strings.Contains(body, "You can&#39;t open this page") || strings.Contains(body, `href="/admin/enquiries"`) != tc.user.May(auth.Inbox) {
+				t.Errorf("%s: the no-access page", tc.name)
+			}
 		}
 		if w.Header().Get("Cache-Control") != "private, no-store" {
 			t.Errorf("%s: cache-control %q", tc.name, w.Header().Get("Cache-Control"))
@@ -55,6 +74,96 @@ func TestOnlyAdminsGetIn(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/static/admin.css", nil))
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Fatalf("static: %d %v", w.Code, w.Header())
+	}
+}
+
+// Every admin address names the roles that may use it. A new address fails here until it's in this table, so who
+// may use it is decided, not left to chance.
+func TestEveryAddressNamesItsRoles(t *testing.T) {
+	a := &Admin{}
+	a.Handler()
+	want := map[string]auth.Access{
+		"GET /admin":                      auth.AnyStaff,
+		"GET /admin/{$}":                  auth.AnyStaff,
+		"POST /admin/preferences/sidebar": auth.AnyStaff,
+		"/admin/":                         auth.AnyStaff,
+
+		"GET /admin/blogs":               auth.Blog,
+		"GET /admin/blogs/new":           auth.Blog,
+		"POST /admin/blogs":              auth.Blog,
+		"GET /admin/blogs/{id}":          auth.Blog,
+		"POST /admin/blogs/{id}/details": auth.Blog,
+		"POST /admin/blogs/{id}/image":   auth.Blog,
+		"POST /admin/blogs/{id}/seo":     auth.Blog,
+		"GET /admin/blogs/{id}/delete":   auth.Blog,
+		"DELETE /admin/blogs/{id}":       auth.Blog,
+
+		"GET /admin/blog-categories":             auth.Blog,
+		"GET /admin/blog-categories/new":         auth.Blog,
+		"POST /admin/blog-categories":            auth.Blog,
+		"GET /admin/blog-categories/{id}/edit":   auth.Blog,
+		"PATCH /admin/blog-categories/{id}":      auth.Blog,
+		"GET /admin/blog-categories/{id}/delete": auth.Blog,
+		"DELETE /admin/blog-categories/{id}":     auth.Blog,
+
+		"GET /admin/enquiries":                             auth.Inbox,
+		"GET /admin/enquiries/{number}":                    auth.Inbox,
+		"POST /admin/enquiries/{number}/status":            auth.Inbox,
+		"POST /admin/enquiries/{number}/notes":             auth.Inbox,
+		"GET /admin/enquiries/{number}/price":              auth.Inbox,
+		"POST /admin/enquiries/{number}/price":             auth.Inbox,
+		"GET /admin/enquiries/{number}/files/{id}":         auth.Inbox,
+		"GET /admin/enquiries/{number}/files/{id}/preview": auth.Inbox,
+
+		// Customers' details in bulk, or gone for good: the owner's.
+		"GET /admin/enquiries/export":          auth.OwnerOnly,
+		"GET /admin/enquiries/{number}/delete": auth.OwnerOnly,
+		"DELETE /admin/enquiries/{number}":     auth.OwnerOnly,
+	}
+	for p, got := range a.routeAccess {
+		w, ok := want[p]
+		if !ok {
+			t.Errorf("%s: not in this test's table; add it with the roles that may use it", p)
+		} else if strings.Join(got, ",") != strings.Join(w, ",") {
+			t.Errorf("%s: open to %v, want %v", p, got, w)
+		}
+	}
+	for p := range want {
+		if _, ok := a.routeAccess[p]; !ok {
+			t.Errorf("%s: no longer registered", p)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("an address with no roles was registered")
+		}
+	}()
+	(&routeTable{a: a, mux: http.NewServeMux(), access: map[string]auth.Access{}}).handle("GET /admin/x", nil, func(http.ResponseWriter, *http.Request) {})
+}
+
+// The sidebar shows each role the links it may use, and hides a group with none.
+func TestNavFollowsTheRole(t *testing.T) {
+	labels := func(u *auth.User) string {
+		var l []string
+		for _, g := range views.NavFor(u) {
+			for _, it := range g.Items {
+				l = append(l, g.Label+"/"+it.Label)
+			}
+		}
+		return strings.Join(l, ", ")
+	}
+	for role, want := range map[string]string{
+		auth.RoleOwner:  "Overview/Dashboard, Office/Enquiries, Content/Blog posts, Content/Blog categories",
+		auth.RoleOffice: "Overview/Dashboard, Office/Enquiries",
+		auth.RoleWriter: "Overview/Dashboard, Content/Blog posts, Content/Blog categories",
+		auth.RoleCrew:   "Overview/Dashboard",
+	} {
+		if got := labels(&auth.User{Role: role}); got != want {
+			t.Errorf("%s: %s", role, got)
+		}
+	}
+	if got := labels(nil); got != "" {
+		t.Errorf("signed out: %s", got)
 	}
 }
 

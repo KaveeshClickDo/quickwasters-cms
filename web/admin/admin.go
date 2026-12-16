@@ -1,6 +1,7 @@
 // Package admin is the content admin at /admin (Go + templ + HTMX). Staff sign
-// in at /admin/login; only ADMIN users reach the rest. CSRF is covered by the
-// server-wide http.CrossOriginProtection. Every write purges the public page cache.
+// in at /admin/login; each address is open to the roles it names (access.go).
+// CSRF is covered by the server-wide http.CrossOriginProtection. Every write
+// purges the public page cache.
 package admin
 
 import (
@@ -54,10 +55,11 @@ type Admin struct {
 	ClientIP   func(*http.Request) string // nil: the connection address
 
 	assetVersion string
-	previewMu    sync.Mutex // photo previews are made one at a time
+	routeAccess  map[string]auth.Access // the guarded addresses' roles, for the tests
+	previewMu    sync.Mutex             // photo previews are made one at a time
 }
 
-// Handler returns the /admin routes, guarded for ADMIN users.
+// Handler returns the /admin routes: the sign-in pages, and the rest for signed-in staff by role.
 func (a *Admin) Handler() http.Handler {
 	sub, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -76,10 +78,11 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/login", signedIn(http.HandlerFunc(a.showLogin)))
 	mux.Handle("POST /admin/login", signedIn(http.HandlerFunc(a.login)))
 	mux.Handle("POST /admin/logout", signedIn(http.HandlerFunc(a.logout)))
-	guarded := http.NewServeMux()
+	guarded := &routeTable{a: a, mux: http.NewServeMux(), access: map[string]auth.Access{}}
 	a.routes(guarded)
-	mux.Handle("/admin", signedIn(a.requireAdmin(guarded)))
-	mux.Handle("/admin/", signedIn(a.requireAdmin(guarded)))
+	a.routeAccess = guarded.access
+	mux.Handle("/admin", signedIn(a.requireStaff(guarded.mux)))
+	mux.Handle("/admin/", signedIn(a.requireStaff(guarded.mux)))
 	return mux
 }
 
@@ -94,25 +97,6 @@ func assetHash(fsys fs.FS) string {
 		return nil
 	})
 	return hex.EncodeToString(h.Sum(nil))[:12]
-}
-
-// requireAdmin sends signed-out visitors, and accounts without admin access, to /admin/login.
-func (a *Admin) requireAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "private, no-store")
-		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-		u := auth.FromContext(r.Context())
-		switch {
-		case !u.IsAdmin():
-			target := "/admin/login"
-			if r.Method == http.MethodGet && u == nil {
-				target += "?next=" + url.QueryEscape(r.URL.RequestURI())
-			}
-			a.redirect(w, r, target)
-		default:
-			next.ServeHTTP(w, r)
-		}
-	})
 }
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
@@ -138,19 +122,25 @@ func (a *Admin) render(w http.ResponseWriter, r *http.Request, status int, c tem
 
 // page renders content inside the admin shell.
 func (a *Admin) page(w http.ResponseWriter, r *http.Request, title string, content templ.Component) {
+	a.pageStatus(w, r, http.StatusOK, title, content)
+}
+
+// pageStatus renders content inside the admin shell with the given status.
+func (a *Admin) pageStatus(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
 	shell := views.Shell{Title: title, Path: r.URL.Path, AssetVersion: a.assetVersion, User: auth.FromContext(r.Context()), Flash: a.takeFlash(w, r), Counts: a.navCounts(r)}
 	collapsed := false
 	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
 		collapsed = true
 	}
 	ctx := templ.WithChildren(r.Context(), content)
-	a.render(w, r.WithContext(ctx), http.StatusOK, views.Page(shell, collapsed))
+	a.render(w, r.WithContext(ctx), status, views.Page(shell, collapsed))
 }
 
 // navCounts are the numbers the sidebar shows beside its links: the new
-// enquiries. A failed count leaves the number out; the page still opens.
+// enquiries, for the roles that use the inbox. A failed count leaves the number
+// out; the page still opens.
 func (a *Admin) navCounts(r *http.Request) map[string]int {
-	if a.Store == nil {
+	if a.Store == nil || !auth.FromContext(r.Context()).May(auth.Inbox) {
 		return nil
 	}
 	n, err := a.Store.AdminCountNewEnquiries(r.Context())

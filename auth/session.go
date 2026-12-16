@@ -29,14 +29,6 @@ const (
 	maxUserAgent = 255
 )
 
-// Staff roles, as in users.role. Customers have no accounts.
-const (
-	RoleOwner  = "owner"
-	RoleOffice = "office"
-	RoleWriter = "writer"
-	RoleCrew   = "crew"
-)
-
 // User is a signed-in member of staff.
 type User struct {
 	ID    string
@@ -44,10 +36,6 @@ type User struct {
 	Email string
 	Role  string
 }
-
-// IsAdmin reports a user who may use the admin. Until each role has its own
-// screens, that is owners only.
-func (u *User) IsAdmin() bool { return u != nil && u.Role == RoleOwner }
 
 // DisplayName is the name, or the email when there is none.
 func (u *User) DisplayName() string {

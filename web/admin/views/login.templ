@@ -3,7 +3,6 @@ package views
 // LoginData is the staff sign-in page.
 type LoginData struct {
 	Email, Next, Error string
-	SignedInAs         string // a signed-in account without admin access
 	AssetVersion       string
 }
 
@@ -25,22 +24,15 @@ templ LoginPage(d LoginData) {
 							<span>Content admin</span>
 						</div>
 					</div>
-					if d.SignedInAs != "" {
-						<p class="callout callout-warning" role="alert">{ d.SignedInAs } has no access to the admin.</p>
-						<form method="post" action="/admin/logout">
-							<button type="submit" class="btn btn-secondary">Sign out</button>
-						</form>
-					} else {
-						<form class="form-grid" method="post" action="/admin/login">
-							@FormError(d.Error)
-							<input type="hidden" name="next" value={ d.Next }/>
-							@FieldSpan("full", "Email address", "", "") {
-								<input type="email" name="email" value={ d.Email } required autocomplete="username" autofocus/>
-							}
-							@PasswordField("full", "Password", "password", "current-password")
-							@SaveActions("Sign in")
-						</form>
-					}
+					<form class="form-grid" method="post" action="/admin/login">
+						@FormError(d.Error)
+						<input type="hidden" name="next" value={ d.Next }/>
+						@FieldSpan("full", "Email address", "", "") {
+							<input type="email" name="email" value={ d.Email } required autocomplete="username" autofocus/>
+						}
+						@PasswordField("full", "Password", "password", "current-password")
+						@SaveActions("Sign in")
+					</form>
 				</section>
 			</main>
 		</body>

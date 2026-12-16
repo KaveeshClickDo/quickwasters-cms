@@ -26,15 +26,15 @@ type PriceSender interface {
 
 // The enquiry inbox: what the website's forms send, for the office.
 
-func (a *Admin) enquiryRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /admin/enquiries", a.enquiriesPage)
-	mux.HandleFunc("GET /admin/enquiries/export", a.exportEnquiries)
-	mux.HandleFunc("GET /admin/enquiries/{number}", a.enquiryPage)
-	mux.HandleFunc("POST /admin/enquiries/{number}/status", a.setEnquiryStatus)
-	mux.HandleFunc("POST /admin/enquiries/{number}/notes", a.addEnquiryNote)
-	mux.HandleFunc("GET /admin/enquiries/{number}/price", a.priceForm)
-	mux.HandleFunc("POST /admin/enquiries/{number}/price", a.sendPrice)
-	a.enquiryFileRoutes(mux)
+func (a *Admin) enquiryRoutes(t *routeTable) {
+	t.handle("GET /admin/enquiries", auth.Inbox, a.enquiriesPage)
+	t.handle("GET /admin/enquiries/export", auth.OwnerOnly, a.exportEnquiries)
+	t.handle("GET /admin/enquiries/{number}", auth.Inbox, a.enquiryPage)
+	t.handle("POST /admin/enquiries/{number}/status", auth.Inbox, a.setEnquiryStatus)
+	t.handle("POST /admin/enquiries/{number}/notes", auth.Inbox, a.addEnquiryNote)
+	t.handle("GET /admin/enquiries/{number}/price", auth.Inbox, a.priceForm)
+	t.handle("POST /admin/enquiries/{number}/price", auth.Inbox, a.sendPrice)
+	a.enquiryFileRoutes(t)
 }
 
 // knownOption keeps value only when it's one of the options, so an odd
@@ -87,22 +87,22 @@ func (a *Admin) enquiriesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	pages := (res.Total + repository.InboxPageSize - 1) / repository.InboxPageSize
 	a.page(w, r, "Enquiries", views.EnquiriesPage(views.EnquiriesData{
-		ListData: views.ListData{Path: r.URL.RequestURI(), Query: f.Query, Count: count, Total: res.Total},
-		Status:   f.Status, Kind: f.Kind, Borough: f.Borough, Boroughs: boroughs, Page: f.Page, Pages: pages, Rows: res.Rows,
+		ListData:  views.ListData{Path: r.URL.RequestURI(), Query: f.Query, Count: count, Total: res.Total},
+		CanExport: auth.FromContext(r.Context()).May(auth.OwnerOnly),
+		Status:    f.Status, Kind: f.Kind, Borough: f.Borough, Boroughs: boroughs, Page: f.Page, Pages: pages, Rows: res.Rows,
 	}))
 }
 
 func (a *Admin) enquiryPage(w http.ResponseWriter, r *http.Request) {
 	e, err := a.enquiry(r)
 	if errors.Is(err, repository.ErrNotFound) {
-		w.WriteHeader(http.StatusNotFound)
-		a.page(w, r, "Not found", views.EmptyStateNotFound())
+		a.pageStatus(w, r, http.StatusNotFound, "Not found", views.EmptyStateNotFound())
 		return
 	} else if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.page(w, r, views.EnquiryTitle(e.Kind, e.Number), views.EnquiryPage(views.EnquiryData{Enquiry: e, Back: inboxBack(r), FilesShown: a.Private != nil}))
+	a.page(w, r, views.EnquiryTitle(e.Kind, e.Number), views.EnquiryPage(views.EnquiryData{Enquiry: e, Back: inboxBack(r), FilesShown: a.Private != nil, CanDelete: auth.FromContext(r.Context()).May(auth.OwnerOnly)}))
 }
 
 // enquiry is the enquiry the address names by its number.

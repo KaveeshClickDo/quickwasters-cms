@@ -8,22 +8,23 @@ import (
 
 	"github.com/a-h/templ"
 
+	"quickwasters-cms/auth"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/web/admin/views"
 )
 
-func (a *Admin) routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /admin", a.dashboard)
-	mux.HandleFunc("GET /admin/{$}", a.dashboard)
-	mux.HandleFunc("POST /admin/preferences/sidebar", a.sidebarPreference)
+func (a *Admin) routes(t *routeTable) {
+	t.handle("GET /admin", auth.AnyStaff, a.dashboard)
+	t.handle("GET /admin/{$}", auth.AnyStaff, a.dashboard)
+	t.handle("POST /admin/preferences/sidebar", auth.AnyStaff, a.sidebarPreference)
 
 	c := a.blogCategoryResource()
-	mux.HandleFunc("GET "+c.kind.Base, a.categoriesPage(c.kind, c.list))
-	c.res.register(a, mux)
+	t.handle("GET "+c.kind.Base, auth.Blog, a.categoriesPage(c.kind, c.list))
+	c.res.register(a, t, auth.Blog)
 
-	a.blogRoutes(mux)
-	a.enquiryRoutes(mux)
-	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
+	a.blogRoutes(t)
+	a.enquiryRoutes(t)
+	t.handle("/admin/", auth.AnyStaff, func(w http.ResponseWriter, r *http.Request) {
 		a.page(w, r, "Not found", views.EmptyStateNotFound())
 	})
 }
@@ -36,18 +37,28 @@ func listData(r *http.Request, shown, total int, singular, plural string) views.
 	return views.ListData{Path: r.URL.RequestURI(), Query: r.URL.Query().Get("q"), Count: count, Total: total}
 }
 
+// dashboard shows what the person's role may use: the inbox's numbers and newest enquiries, the blog's, and the
+// number of staff accounts.
 func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
-	counts, err := a.Store.AdminCounts(r.Context())
-	if err != nil {
-		a.fail(w, r, err)
-		return
+	u := auth.FromContext(r.Context())
+	d := views.DashboardData{Inbox: u.May(auth.Inbox), Blog: u.May(auth.Blog), Staff: u.May(auth.OwnerOnly)}
+	if d.Inbox || d.Blog || d.Staff {
+		counts, err := a.Store.AdminCounts(r.Context())
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		d.Counts = counts
 	}
-	latest, err := a.Store.AdminEnquiries(r.Context(), repository.EnquiryFilter{Limit: 5})
-	if err != nil {
-		a.fail(w, r, err)
-		return
+	if d.Inbox {
+		latest, err := a.Store.AdminEnquiries(r.Context(), repository.EnquiryFilter{Limit: 5})
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		d.Latest = latest.Rows
 	}
-	a.page(w, r, "Dashboard", views.Dashboard(views.DashboardData{Counts: counts, Latest: latest.Rows}))
+	a.page(w, r, "Dashboard", views.Dashboard(d))
 }
 
 // fail shows a full-page error for a failed read.
@@ -55,8 +66,7 @@ func (a *Admin) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if a.Log != nil {
 		a.Log.Error("admin page", "path", r.URL.Path, "err", err)
 	}
-	w.WriteHeader(http.StatusInternalServerError)
-	a.page(w, r, "Error", views.EmptyStateError())
+	a.pageStatus(w, r, http.StatusInternalServerError, "Error", views.EmptyStateError())
 }
 
 // ---- Blog categories -------------------------------------------------------------

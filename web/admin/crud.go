@@ -7,6 +7,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"quickwasters-cms/auth"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/web/admin/views"
 )
@@ -32,13 +33,13 @@ type resource[M any, D any] struct {
 	confirm func(m M) (title, description string)
 }
 
-func (res *resource[M, D]) register(a *Admin, mux *http.ServeMux) {
-	mux.HandleFunc("GET "+res.base+"/new", func(w http.ResponseWriter, r *http.Request) { res.openNew(a, w, r) })
-	mux.HandleFunc("POST "+res.base, func(w http.ResponseWriter, r *http.Request) { res.submit(a, w, r, "") })
-	mux.HandleFunc("GET "+res.base+"/{id}/edit", func(w http.ResponseWriter, r *http.Request) { res.openEdit(a, w, r) })
-	mux.HandleFunc("PATCH "+res.base+"/{id}", func(w http.ResponseWriter, r *http.Request) { res.submit(a, w, r, r.PathValue("id")) })
-	mux.HandleFunc("GET "+res.base+"/{id}/delete", func(w http.ResponseWriter, r *http.Request) { res.openDelete(a, w, r) })
-	mux.HandleFunc("DELETE "+res.base+"/{id}", func(w http.ResponseWriter, r *http.Request) { res.doDelete(a, w, r) })
+func (res *resource[M, D]) register(a *Admin, t *routeTable, access auth.Access) {
+	t.handle("GET "+res.base+"/new", access, func(w http.ResponseWriter, r *http.Request) { res.openNew(a, w, r) })
+	t.handle("POST "+res.base, access, func(w http.ResponseWriter, r *http.Request) { res.submit(a, w, r, "") })
+	t.handle("GET "+res.base+"/{id}/edit", access, func(w http.ResponseWriter, r *http.Request) { res.openEdit(a, w, r) })
+	t.handle("PATCH "+res.base+"/{id}", access, func(w http.ResponseWriter, r *http.Request) { res.submit(a, w, r, r.PathValue("id")) })
+	t.handle("GET "+res.base+"/{id}/delete", access, func(w http.ResponseWriter, r *http.Request) { res.openDelete(a, w, r) })
+	t.handle("DELETE "+res.base+"/{id}", access, func(w http.ResponseWriter, r *http.Request) { res.doDelete(a, w, r) })
 }
 
 func (res *resource[M, D]) url(id string) string { return res.base + "/" + url.PathEscape(id) }

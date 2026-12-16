@@ -112,6 +112,8 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 		accounts: &fake.Accounts{Users: []repository.Account{
 			{User: auth.User{ID: "u1", Name: "Ann Other", Email: "ann@example.com", Role: auth.RoleCrew}, PasswordHash: hash},
 			{User: auth.User{ID: "u2", Name: "Ada Admin", Email: "ada@example.com", Role: auth.RoleOwner}, PasswordHash: hash},
+			{User: auth.User{ID: "u3", Name: "Olive Office", Email: "olive@example.com", Role: auth.RoleOffice}, PasswordHash: hash},
+			{User: auth.User{ID: "u4", Name: "Wren Writer", Email: "wren@example.com", Role: auth.RoleWriter}, PasswordHash: hash},
 		}}}
 	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Enquiries: e.enquiries, Accounts: e.accounts,
 		AdminStore: fakeAdmin{}, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
@@ -328,7 +330,6 @@ func TestAdminLogin(t *testing.T) {
 	for _, form := range []url.Values{
 		{"email": {"ada@example.com"}, "password": {"wrong"}},
 		{"email": {"nobody@example.com"}, "password": {"x"}},
-		{"email": {"ann@example.com"}, "password": {"correct horse"}}, // right password, no admin access
 	} {
 		if rec := post(e.h, "/admin/login", form); rec.Code != 401 || sessionCookie(rec) != nil || !strings.Contains(rec.Body.String(), "Wrong email address or password") {
 			t.Fatalf("%v: %d", form, rec.Code)
@@ -366,12 +367,50 @@ func TestAdminLogin(t *testing.T) {
 			t.Errorf("next %q → %q", next, loc)
 		}
 	}
-	// An account without admin access is sent to the sign-in page, which offers to sign out.
-	if rec := get(e.h, "/admin", e.signedIn("u1")); rec.Header().Get("Location") != "/admin/login" {
-		t.Fatalf("crew: %d %q", rec.Code, rec.Header().Get("Location"))
+	// Every role signs in; the crew too, who has only the dashboard for now.
+	crew := post(e.h, "/admin/login", url.Values{"email": {"ann@example.com"}, "password": {"correct horse"}})
+	if crew.Code != http.StatusSeeOther || crew.Header().Get("Location") != "/admin" || sessionCookie(crew) == nil {
+		t.Fatalf("crew sign-in: %d %q", crew.Code, crew.Header().Get("Location"))
 	}
-	if rec := get(e.h, "/admin/login", e.signedIn("u1")); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "has no access") {
-		t.Fatalf("crew login page: %d", rec.Code)
+	if rec := get(e.h, "/admin/login", withCookie(sessionCookie(crew))); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
+		t.Fatalf("signed-in crew on the sign-in page: %d", rec.Code)
+	}
+}
+
+// Each role's dashboard and sidebar show only what it may use, and the other pages say there's no access.
+func TestEachRoleSeesItsOwnPages(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	for _, tc := range []struct {
+		id, role     string
+		shows, hides []string
+		refused      []string
+	}{
+		{"u2", "owner", []string{"New enquiries", "Latest enquiries", "Blog posts", "Staff accounts", `href="/admin/enquiries"`, `href="/admin/blog-categories"`}, nil, nil},
+		{"u3", "office", []string{"New enquiries", "Latest enquiries", `href="/admin/enquiries"`}, []string{"Blog posts", "Staff accounts", `href="/admin/blogs"`}, []string{"/admin/blogs", "/admin/blog-categories", "/admin/enquiries/export"}},
+		{"u4", "writer", []string{"Blog posts", `href="/admin/blogs"`}, []string{"New enquiries", "Latest enquiries", "Staff accounts", `href="/admin/enquiries"`}, []string{"/admin/enquiries", "/admin/enquiries/12"}},
+		{"u1", "crew", []string{"Nothing here for your role yet"}, []string{"New enquiries", "Blog posts", `href="/admin/enquiries"`, `href="/admin/blogs"`}, []string{"/admin/enquiries", "/admin/blogs"}},
+	} {
+		as := e.signedIn(tc.id)
+		rec := get(e.h, "/admin", as)
+		body := rec.Body.String()
+		if rec.Code != 200 {
+			t.Fatalf("%s: dashboard %d", tc.role, rec.Code)
+		}
+		for _, s := range tc.shows {
+			if !strings.Contains(body, s) {
+				t.Errorf("%s: the dashboard lacks %q", tc.role, s)
+			}
+		}
+		for _, s := range tc.hides {
+			if strings.Contains(body, s) {
+				t.Errorf("%s: the dashboard shows %q", tc.role, s)
+			}
+		}
+		for _, p := range tc.refused {
+			if rec := get(e.h, p, as); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "open this page") {
+				t.Errorf("%s: %s = %d", tc.role, p, rec.Code)
+			}
+		}
 	}
 }
 

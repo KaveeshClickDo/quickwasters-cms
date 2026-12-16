@@ -26,7 +26,7 @@ templ EnquiriesPage(d EnquiriesData) {
 			// link always exports what the list shows.
 			<span class="toolbar-count" id="result-count">
 				{ d.Count }
-				if d.Total > 0 {
+				if d.Total > 0 && d.CanExport {
 					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.ExportURL()) } download>
 						@Icon("download", 15)
 						Export CSV
@@ -125,6 +125,7 @@ type EnquiryData struct {
 	Enquiry    *repository.AdminEnquiry
 	Back       string // the inbox, with the filter it was opened from
 	FilesShown bool   // the customer's files can be opened on this server
+	CanDelete  bool   // deleting an enquiry is the owner's
 }
 
 templ EnquiryPage(d EnquiryData) {
@@ -161,7 +162,7 @@ templ EnquiryPage(d EnquiryData) {
 			</div>
 			<div class="enquiry-side">
 				@EnquiryStatus(d.Enquiry)
-				@enquiryDetails(d.Enquiry)
+				@enquiryDetails(d.Enquiry, d.CanDelete)
 			</div>
 		</div>
 	</div>
@@ -279,7 +280,7 @@ templ enquiryCustomer(e *repository.AdminEnquiry) {
 	</section>
 }
 
-templ enquiryDetails(e *repository.AdminEnquiry) {
+templ enquiryDetails(e *repository.AdminEnquiry, canDelete bool) {
 	<section class="card" aria-labelledby="enquiry-details">
 		<header class="card-header"><h2 id="enquiry-details">Details</h2></header>
 		<dl class="detail-list card-body">
@@ -304,12 +305,14 @@ templ enquiryDetails(e *repository.AdminEnquiry) {
 				@detailValue("Why it's spam", e.SpamReason)
 			}
 		</dl>
-		<div class="card-footer">
-			<button type="button" class="btn btn-danger-outline btn-sm" hx-get={ EnquiryURL(e.Number) + "/delete" } hx-target="#modal">
-				@Icon("trash-2", 15)
-				Delete enquiry
-			</button>
-		</div>
+		if canDelete {
+			<div class="card-footer">
+				<button type="button" class="btn btn-danger-outline btn-sm" hx-get={ EnquiryURL(e.Number) + "/delete" } hx-target="#modal">
+					@Icon("trash-2", 15)
+					Delete enquiry
+				</button>
+			</div>
+		}
 	</section>
 }
 

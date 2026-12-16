@@ -9,21 +9,22 @@ import (
 
 	"github.com/a-h/templ"
 
+	"quickwasters-cms/auth"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/richtext"
 	"quickwasters-cms/web/admin/views"
 )
 
-func (a *Admin) blogRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /admin/blogs", a.blogsPage)
-	mux.HandleFunc("GET /admin/blogs/new", a.newBlog)
-	mux.HandleFunc("POST /admin/blogs", a.createBlog)
-	mux.HandleFunc("GET /admin/blogs/{id}", a.blogEditor)
-	mux.HandleFunc("POST /admin/blogs/{id}/details", a.saveBlogDetails)
-	mux.HandleFunc("POST /admin/blogs/{id}/image", a.uploadBlogImage)
-	mux.HandleFunc("POST /admin/blogs/{id}/seo", a.saveBlogSEO)
-	mux.HandleFunc("GET /admin/blogs/{id}/delete", a.confirmDeleteBlog)
-	mux.HandleFunc("DELETE /admin/blogs/{id}", a.deleteBlog)
+func (a *Admin) blogRoutes(t *routeTable) {
+	t.handle("GET /admin/blogs", auth.Blog, a.blogsPage)
+	t.handle("GET /admin/blogs/new", auth.Blog, a.newBlog)
+	t.handle("POST /admin/blogs", auth.Blog, a.createBlog)
+	t.handle("GET /admin/blogs/{id}", auth.Blog, a.blogEditor)
+	t.handle("POST /admin/blogs/{id}/details", auth.Blog, a.saveBlogDetails)
+	t.handle("POST /admin/blogs/{id}/image", auth.Blog, a.uploadBlogImage)
+	t.handle("POST /admin/blogs/{id}/seo", auth.Blog, a.saveBlogSEO)
+	t.handle("GET /admin/blogs/{id}/delete", auth.Blog, a.confirmDeleteBlog)
+	t.handle("DELETE /admin/blogs/{id}", auth.Blog, a.deleteBlog)
 }
 
 func (a *Admin) blogsPage(w http.ResponseWriter, r *http.Request) {
@@ -67,8 +68,7 @@ func (a *Admin) newBlog(w http.ResponseWriter, r *http.Request) {
 func (a *Admin) blogEditor(w http.ResponseWriter, r *http.Request) {
 	b, err := a.Store.AdminBlog(r.Context(), r.PathValue("id"))
 	if errors.Is(err, repository.ErrNotFound) {
-		w.WriteHeader(http.StatusNotFound)
-		a.page(w, r, "Not found", views.EmptyStateNotFound())
+		a.pageStatus(w, r, http.StatusNotFound, "Not found", views.EmptyStateNotFound())
 		return
 	} else if err != nil {
 		a.fail(w, r, err)
