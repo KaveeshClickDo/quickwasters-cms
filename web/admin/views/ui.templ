@@ -94,6 +94,29 @@ templ Results(path string, class string) {
 	</div>
 }
 
+// Pager links a list's newer and older pages, newest first; label names it for screen readers.
+templ Pager(label string, page, pages int, pageURL func(int) string) {
+	<nav class="pager" aria-label={ label }>
+		if page > 1 {
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(pageURL(page - 1)) }>
+				@Icon("arrow-left", 15)
+				Newer
+			</a>
+		} else {
+			<span></span>
+		}
+		<span>Page { itoa(page) } of { itoa(pages) }</span>
+		if page < pages {
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(pageURL(page + 1)) }>
+				Older
+				@Icon("arrow-right", 15)
+			</a>
+		} else {
+			<span></span>
+		}
+	</nav>
+}
+
 // IconButton is an icon-only button that always carries a label.
 templ IconButton(label, icon, tone string, attrs templ.Attributes) {
 	<button type="button" class={ "icon-btn", "icon-btn-" + tone, extraClass(attrs) } aria-label={ label } title={ label } { withoutClass(attrs)... }>

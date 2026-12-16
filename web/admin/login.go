@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -50,11 +51,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusUnprocessableEntity, d)
 		return
 	}
-	ip := r.RemoteAddr
-	if a.ClientIP != nil {
-		ip = a.ClientIP(r)
-	}
-	if !a.LoginLimit.Allow(ip) || !a.LoginLimit.Allow("email:"+strings.ToLower(email)) {
+	if !a.LoginLimit.Allow(a.clientIP(r)) || !a.LoginLimit.Allow("email:"+strings.ToLower(email)) {
 		d.Error = "Too many sign-in attempts. Please wait a few minutes and try again."
 		a.loginPage(w, r, http.StatusTooManyRequests, d)
 		return
@@ -84,13 +81,16 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusInternalServerError, d)
 		return
 	}
+	a.recordAs(r, repository.AuditEntry{UserID: acct.ID, Action: "session.start", SubjectType: "user", SubjectID: acct.ID, Summary: "Signed in"})
 	httpx.Redirect(w, r, firstNonEmpty(d.Next, "/admin"), http.StatusSeeOther)
 }
 
 // logout serves POST /admin/logout: the session is deleted, so the cookie is worth nothing even if a copy is kept.
 func (a *Admin) logout(w http.ResponseWriter, r *http.Request) {
-	if err := a.Sessions.End(w, r); err != nil && a.Log != nil {
-		a.Log.Error("admin sign-out", "err", err)
+	if err := a.Sessions.End(w, r); err != nil {
+		a.log(slog.LevelError, "admin sign-out", "err", err)
+	} else if u := auth.FromContext(r.Context()); u != nil {
+		a.record(r, "session.end", "user", u.ID, "Signed out")
 	}
 	a.redirect(w, r, "/admin/login")
 }

@@ -11,3 +11,9 @@ select id, name, email, role
 select id, name, email, password_hash, role, disabled_at
   from users
  where lower(email) = lower(sqlc.arg('email')::text);
+
+-- name: AdminListStaff :many
+-- Every account, disabled ones too, by name (or email when there's no name).
+select id, name, email, role, disabled_at
+  from users
+ order by lower(coalesce(nullif(name, ''), email)), lower(email);

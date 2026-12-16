@@ -177,7 +177,7 @@ func prepare(ctx context.Context, sample bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err := repository.NewPostgres(pool).MakeAdmin(ctx, ownerName, ownerEmail, hash); err != nil {
+	if _, _, err := repository.NewPostgres(pool).MakeAdmin(ctx, ownerName, ownerEmail, hash); err != nil {
 		return fmt.Errorf("owner login: %w", err)
 	}
 	return nil

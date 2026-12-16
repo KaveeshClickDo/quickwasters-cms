@@ -89,33 +89,11 @@ templ EnquiriesPage(d EnquiriesData) {
 					</tbody>
 				</table>
 				if d.Pages > 1 {
-					@inboxPager(d)
+					@Pager("Pages of enquiries", d.Page, d.Pages, d.PageURL)
 				}
 			}
 		}
 	</div>
-}
-
-templ inboxPager(d EnquiriesData) {
-	<nav class="pager" aria-label="Pages of enquiries">
-		if d.Page > 1 {
-			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.PageURL(d.Page - 1)) }>
-				@Icon("arrow-left", 15)
-				Newer
-			</a>
-		} else {
-			<span></span>
-		}
-		<span>Page { itoa(d.Page) } of { itoa(d.Pages) }</span>
-		if d.Page < d.Pages {
-			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.PageURL(d.Page + 1)) }>
-				Older
-				@Icon("arrow-right", 15)
-			</a>
-		} else {
-			<span></span>
-		}
-	</nav>
 }
 
 // ---- One enquiry ---------------------------------------------------------------

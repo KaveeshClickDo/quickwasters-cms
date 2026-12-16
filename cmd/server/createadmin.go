@@ -74,14 +74,21 @@ func CreateAdmin(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	created, err := repository.NewPostgres(pool).MakeAdmin(ctx, name, email, hash)
+	repo := repository.NewPostgres(pool)
+	id, created, err := repo.MakeAdmin(ctx, name, email, hash)
 	if err != nil {
 		return err
 	}
+	entry := repository.AuditEntry{Action: "user.owner", SubjectType: "user", SubjectID: id,
+		Summary: "Made " + email + " an owner with a new password, from the server's command line"}
 	if created {
+		entry.Action, entry.Summary = "user.create", "Created the owner account "+email+", from the server's command line"
 		fmt.Fprintln(os.Stderr, "Created owner account", email)
 	} else {
 		fmt.Fprintln(os.Stderr, "Existing account", email, "is now an owner with the new password")
+	}
+	if err := repo.AdminRecordAudit(ctx, entry); err != nil {
+		fmt.Fprintln(os.Stderr, "The change log couldn't record it:", err)
 	}
 	return nil
 }

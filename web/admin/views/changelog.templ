@@ -1,0 +1,54 @@
+package views
+
+// ---- The change log ------------------------------------------------------------
+
+templ ChangeLogPage(d ChangeLogData) {
+	<div class="page">
+		@PageHeader("Staff", "Change log", "Who changed what in the admin, and who signed in, newest first. An enquiry is named by its number only.", nil)
+		<div class="toolbar">
+			@FilterForm("/admin/change-log") {
+				@StatusFilter("who", d.Who, "Everyone", d.People)
+				@StatusFilter("kind", d.Kind, "Every kind", ChangeKinds)
+			}
+			<span class="toolbar-count" id="result-count">{ d.Count }</span>
+		</div>
+		@Results(d.Path, "data-card") {
+			if len(d.Rows) == 0 {
+				if d.Filtered() || d.Page > 1 {
+					@EmptyState("clock-3", "No matches", "Try another person or kind.")
+				} else {
+					@EmptyState("clock-3", "Nothing yet", "Sign-ins and changes made in the admin appear here.")
+				}
+			} else {
+				// On phones each row is a card (admin.css), kept a table for screen readers.
+				<table class="change-table" role="table">
+					<thead role="rowgroup">
+						<tr role="row"><th role="columnheader">When</th><th role="columnheader">Who</th><th role="columnheader">What</th><th role="columnheader">From</th></tr>
+					</thead>
+					<tbody role="rowgroup">
+						for _, r := range d.Rows {
+							<tr role="row">
+								<td role="cell" class="nowrap change-when">
+									{ Day(r.At) }
+									<small>{ Clock(r.At) }</small>
+								</td>
+								<td role="cell" class="change-who">{ ChangeWho(r) }</td>
+								<td role="cell" class="change-what">
+									if u := ChangeURL(r); u != "" {
+										<a href={ templ.SafeURL(u) }>{ r.Summary }</a>
+									} else {
+										{ r.Summary }
+									}
+								</td>
+								<td role="cell" class="mono change-from">{ r.IP }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+				if d.Pages > 1 {
+					@Pager("Pages of the change log", d.Page, d.Pages, d.PageURL)
+				}
+			}
+		}
+	</div>
+}

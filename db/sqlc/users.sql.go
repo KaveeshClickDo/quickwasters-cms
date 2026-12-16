@@ -10,6 +10,47 @@ import (
 	"time"
 )
 
+const adminListStaff = `-- name: AdminListStaff :many
+select id, name, email, role, disabled_at
+  from users
+ order by lower(coalesce(nullif(name, ''), email)), lower(email)
+`
+
+type AdminListStaffRow struct {
+	ID         string
+	Name       string
+	Email      string
+	Role       string
+	DisabledAt *time.Time
+}
+
+// Every account, disabled ones too, by name (or email when there's no name).
+func (q *Queries) AdminListStaff(ctx context.Context) ([]AdminListStaffRow, error) {
+	rows, err := q.db.Query(ctx, adminListStaff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListStaffRow{}
+	for rows.Next() {
+		var i AdminListStaffRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.Role,
+			&i.DisabledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 select id, name, email, password_hash, role, disabled_at
   from users

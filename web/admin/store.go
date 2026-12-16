@@ -30,6 +30,10 @@ type Store interface {
 	AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error
 	AdminRecordPrice(ctx context.Context, number int64, pence int32, userID, note string) (string, error)
 	AdminDeleteEnquiry(ctx context.Context, id string) error
+
+	AdminStaff(ctx context.Context) ([]repository.StaffMember, error)
+	AdminRecordAudit(ctx context.Context, e repository.AuditEntry) error
+	AdminAuditLog(ctx context.Context, f repository.AuditFilter) (repository.AuditPage, error)
 }
 
 var _ Store = (*repository.Postgres)(nil)
