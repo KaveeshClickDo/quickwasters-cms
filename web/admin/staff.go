@@ -24,6 +24,8 @@ import (
 type StaffMailer interface {
 	SendInvite(ctx context.Context, inv services.Invite) error
 	InviteURL(token string) string
+	SendReset(ctx context.Context, r services.Reset) error
+	ResetURL(token string) string
 }
 
 // inviteFor is how long an invite's link works.
@@ -39,6 +41,7 @@ func (a *Admin) staffRoutes(t *routeTable) {
 	t.handle("GET /admin/staff/{id}/disable", auth.OwnerOnly, a.confirmDisableStaff)
 	t.handle("POST /admin/staff/{id}/disable", auth.OwnerOnly, a.disableStaff)
 	t.handle("POST /admin/staff/{id}/enable", auth.OwnerOnly, a.enableStaff)
+	t.handle("POST /admin/staff/{id}/unlock", auth.OwnerOnly, a.unlockStaff)
 }
 
 func (a *Admin) now() time.Time {

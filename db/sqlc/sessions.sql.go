@@ -18,7 +18,7 @@ with s as (
     values ($1, $2, $3, $4, $5)
     returning user_id
 )
-update users set last_login_at = now() where id = (select user_id from s)
+update users set last_login_at = now(), failed_logins = 0 where id = (select user_id from s)
 `
 
 type CreateSessionParams struct {
@@ -30,7 +30,7 @@ type CreateSessionParams struct {
 }
 
 // Signed-in devices (00001_users.sql). The cookie holds a random key; only its SHA-256 is kept here.
-// A sign-in, which is also the account's last sign-in.
+// A sign-in: the account's last sign-in, and its wrong tries forgotten.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession,
 		arg.IDHash,

@@ -8,18 +8,20 @@ select id, name, email, role
 
 -- name: GetUserByEmail :one
 -- Disabled accounts too: sign-in refuses them, and create-admin enables them again.
-select id, name, email, password_hash, role, disabled_at
+select id, name, email, password_hash, role, disabled_at, locked_until
   from users
  where lower(email) = lower(sqlc.arg('email')::text);
 
 -- name: AdminListStaff :many
 -- Every account, disabled ones too, by name (or email when there's no name).
-select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password
+select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
+       u.locked_until
   from users u
  order by lower(coalesce(nullif(u.name, ''), u.email)), lower(u.email);
 
 -- name: AdminGetStaff :one
-select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password
+select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
+       u.locked_until
   from users u
  where u.id = $1;
 
@@ -57,3 +59,17 @@ select password_hash from users where id = $1 and disabled_at is null;
 -- A new password also unlocks the account.
 update users set password_hash = sqlc.arg('password_hash'), failed_logins = 0, locked_until = null, updated_at = now()
  where id = sqlc.arg('id');
+
+-- name: RecordFailedLogin :one
+-- A wrong password or code. The one that makes max in a row locks the account until lock_until, and the count starts
+-- again. Both sides of each case read the row as it was.
+update users
+   set failed_logins = case when failed_logins + 1 >= sqlc.arg('max')::int then 0 else failed_logins + 1 end,
+       locked_until = case when failed_logins + 1 >= sqlc.arg('max')::int then sqlc.arg('lock_until')::timestamptz
+                           else locked_until end
+ where id = sqlc.arg('id')
+returning locked_until;
+
+-- name: AdminUnlockStaff :execrows
+update users set failed_logins = 0, locked_until = null, updated_at = now()
+ where id = sqlc.arg('id') and locked_until > sqlc.arg('now')::timestamptz;

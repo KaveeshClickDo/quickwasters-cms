@@ -67,10 +67,23 @@ func (f *fakePrices) SendPrice(_ context.Context, p services.PriceEmail) error {
 
 func (p *purges) Purge() { p.n++ }
 
-// fakeStaffMail keeps the invites the admin emails; err fails every send.
+// fakeStaffMail keeps the invites and resets the admin emails; err fails every send.
 type fakeStaffMail struct {
-	sent []services.Invite
-	err  error
+	sent   []services.Invite
+	resets []services.Reset
+	err    error
+}
+
+func (f *fakeStaffMail) SendReset(_ context.Context, r services.Reset) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.resets = append(f.resets, r)
+	return nil
+}
+
+func (f *fakeStaffMail) ResetURL(token string) string {
+	return "http://localhost:8080/admin/reset/" + token
 }
 
 func (f *fakeStaffMail) SendInvite(_ context.Context, inv services.Invite) error {

@@ -1,13 +1,13 @@
 -- Signed-in devices (00001_users.sql). The cookie holds a random key; only its SHA-256 is kept here.
 
 -- name: CreateSession :exec
--- A sign-in, which is also the account's last sign-in.
+-- A sign-in: the account's last sign-in, and its wrong tries forgotten.
 with s as (
     insert into sessions (id_hash, user_id, expires_at, ip, user_agent)
     values (sqlc.arg('id_hash'), sqlc.arg('user_id'), sqlc.arg('expires_at'), sqlc.narg('ip'), sqlc.arg('user_agent'))
     returning user_id
 )
-update users set last_login_at = now() where id = (select user_id from s);
+update users set last_login_at = now(), failed_logins = 0 where id = (select user_id from s);
 
 -- name: GetSessionUser :one
 -- The session and its account, while the session lasts and the account isn't disabled.

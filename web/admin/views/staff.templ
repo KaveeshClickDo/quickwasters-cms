@@ -36,6 +36,9 @@ templ StaffPage(d StaffData) {
 								if StaffStatus(m, d.Now).Value == "invited" {
 									<small>Link ends { DateTime(*m.InviteEnds) }</small>
 								}
+								if StaffStatus(m, d.Now).Value == "locked" {
+									<small>Until { Clock(*m.LockedUntil) }, after 5 wrong passwords</small>
+								}
 							</td>
 							<td role="cell" class="nowrap staff-login">
 								if m.LastLogin != nil {
@@ -52,7 +55,10 @@ templ StaffPage(d StaffData) {
 								}
 								if m.Disabled {
 									@IconButton("Enable "+m.Label(), "rotate-ccw", "default", templ.Attributes{"hx-post": StaffURL(m.ID) + "/enable", "hx-target": "#modal"})
-								} else if m.ID != d.Me {
+								} else if StaffStatus(m, d.Now).Value == "locked" {
+									@IconButton("Unlock "+m.Label(), "rotate-ccw", "default", templ.Attributes{"hx-post": StaffURL(m.ID) + "/unlock", "hx-target": "#modal"})
+								}
+								if !m.Disabled && m.ID != d.Me {
 									@IconButton("Disable "+m.Label(), "lock-keyhole", "danger", templ.Attributes{"hx-get": StaffURL(m.ID) + "/disable", "hx-target": "#modal"})
 								}
 							</td>

@@ -1544,6 +1544,7 @@ form.htmx-request .when-idle {
 .login-heading h1 { margin: 0 0 6px; font-size: 20px; }
 .login-heading p { margin: 0; color: var(--text-2); line-height: 1.5; }
 .login-card > .btn { justify-self: start; }
+.login-link { justify-self: center; color: var(--accent-text); font-size: 13px; font-weight: 600; }
 
 /* ==========================================================================
    Password fields: an eye button shows and hides what was typed

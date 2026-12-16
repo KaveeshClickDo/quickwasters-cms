@@ -58,12 +58,14 @@ type Admin struct {
 	// Staff accounts.
 	StaffMail StaffMailer // emails invites; nil: not set up
 	// EmailOff: emails only go to the log (development), so the owner is shown an invite's link to pass on.
-	EmailOff bool
-	Now      func() time.Time // nil: time.Now
+	EmailOff   bool
+	ResetLimit *httpx.Limiter   // "Forgot your password?" requests, by address and by email; nil: none
+	Now        func() time.Time // nil: time.Now
 
 	assetVersion string
 	routeAccess  map[string]auth.Access // the guarded addresses' roles, for the tests
 	previewMu    sync.Mutex             // photo previews are made one at a time
+	background   sync.WaitGroup         // emails sent after the answer (password resets); tests wait for them
 }
 
 // Handler returns the /admin routes: the sign-in pages, and the rest for signed-in staff by role.
@@ -86,6 +88,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/login", signedIn(http.HandlerFunc(a.login)))
 	mux.Handle("POST /admin/logout", signedIn(http.HandlerFunc(a.logout)))
 	a.linkHandlers(mux, signedIn, inviteFlow)
+	a.forgotHandlers(mux, signedIn)
 	guarded := &routeTable{a: a, mux: http.NewServeMux(), access: map[string]auth.Access{}}
 	a.routes(guarded)
 	a.routeAccess = guarded.access

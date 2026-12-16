@@ -10,13 +10,13 @@ import (
 	"quickwasters-cms/web/admin/views"
 )
 
-// The emailed links that set a password. The link's address holds its token; the first visit moves the token to a
+// The emailed links that set a password: an invite (here) or a reset (reset.go). The link's address holds its token; the first visit moves the token to a
 // short-lived cookie and sends the browser to the same page without it, so the token leaves the address bar and
 // is never in a Referer header (as Django does with its reset links). Only the token's hash is kept, the link works
 // once, and the server's request log hides the token (LinkPaths).
 
 // LinkPaths are the addresses whose last part is an emailed link's token, for the request log to hide.
-var LinkPaths = []string{"/admin/invite/"}
+var LinkPaths = []string{"/admin/invite/", "/admin/reset/"}
 
 // linkCookie keeps a link's token while its page is open.
 const (

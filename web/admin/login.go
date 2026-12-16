@@ -68,8 +68,15 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusInternalServerError, d)
 		return
 	}
-	if acct == nil || !auth.CheckPassword(acct.PasswordHash, password) || !auth.KnownRole(acct.Role) {
-		d.Error = "Wrong email address or password."
+	// A locked account is refused even with the right password, with the same answer, so the answer never says
+	// whether an account exists or is locked; the password is checked anyway, for the same time.
+	now := a.now()
+	right := acct != nil && auth.CheckPassword(acct.PasswordHash, password)
+	if acct == nil || !right || acct.Locked(now) || !auth.KnownRole(acct.Role) {
+		if acct != nil && !right && !acct.Locked(now) {
+			a.failedLogin(r, acct, now)
+		}
+		d.Error = "Wrong email address or password. After 5 wrong tries in a row, an account is locked for 15 minutes."
 		a.loginPage(w, r, http.StatusUnauthorized, d)
 		return
 	}
