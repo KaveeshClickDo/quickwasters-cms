@@ -36,8 +36,8 @@ the website's nginx, as they will at the real address on the server. http://loca
 own: the pages carry the include lines for the website's parts, which only nginx fills in, so they show without the
 header, footer and styles.
 
-Stop the CMS with Ctrl+C, and run the command again after changing Go code. You stay signed in, because the session key
-is kept in `workspace/`. PostgreSQL keeps running in Docker, with its data, until `docker compose stop`. To start
+Stop the CMS with Ctrl+C, and run the command again after changing Go code. You stay signed in, because sign-ins are
+kept in the database. PostgreSQL keeps running in Docker, with its data, until `docker compose stop`. To start
 again from nothing:
 
 ```
@@ -70,7 +70,7 @@ The sample blog is in `db/devdata/`. Everything in it is made up. Customer data 
 ## Settings
 Every setting is an environment variable, listed with what it does in `.env.example` and checked in
 `config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
-to start without its session key, email settings, image storage, the website's `site/` folder (`SITE_DIR`) and the
+to start without its form key (`JWT_SECRET`), email settings, image storage, the website's `site/` folder (`SITE_DIR`) and the
 folder for customers' photos (`PRIVATE_DIR`, outside the website's folder).
 nginx sends a page from that folder before it asks the CMS, so the admin refuses a post address a page has, or one
 the site uses itself (`/blog/`, `/admin/`). In production, the first owner account is made with
@@ -86,7 +86,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
 | `db/` | Connecting, migrations and the start-up checks. `migrations/` creates the tables, `queries/` holds the SQL, `sqlc/` the Go generated from both, `devdata/` the made-up sample blog for development |
-| `auth/` | Passwords, the session cookie and the signed-in user |
+| `auth/` | Passwords and sign-ins: a random key in a cookie only the admin gets, its hash in the `sessions` table, and the signed-in user |
 | `services/` | Enquiry emails and image uploads |
 | `mail/`, `storage/`, `images/` | Sending email (Resend), storing files (Google Cloud Storage, or a folder in development), image sizes (WebP) |
 | `postcodes/` | A postcode's borough, from postcodes.io |

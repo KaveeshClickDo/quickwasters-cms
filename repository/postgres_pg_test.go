@@ -9,6 +9,7 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -326,6 +327,112 @@ func TestAccounts(t *testing.T) {
 	if _, err := p.AccountByEmail(ctx, "nobody@example.com"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown email: %v", err)
 	}
+}
+
+// Sessions: stored by the key's hash, found while they last and the account isn't disabled, and deleted one by
+// one, all but one, or once expired.
+func TestSessions(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	if _, err := p.MakeAdmin(ctx, "Sam Session", "repo.test.sessions@example.com", "$2a$10$x"); err != nil {
+		t.Fatal(err)
+	}
+	acct, err := p.AccountByEmail(ctx, "repo.test.sessions@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	a, b, c := auth.Hash("key-a"), auth.Hash("key-b"), auth.Hash("key-c")
+	for _, n := range []auth.NewSession{
+		{IDHash: a, UserID: acct.ID, ExpiresAt: now.Add(time.Hour), IP: "203.0.113.9", UserAgent: "Test browser"},
+		{IDHash: b, UserID: acct.ID, ExpiresAt: now.Add(time.Hour), IP: "2001:db8::1"},
+		{IDHash: c, UserID: acct.ID, ExpiresAt: now.Add(time.Hour), IP: "not an address"},
+	} {
+		if err := p.CreateSession(ctx, n); err != nil {
+			t.Fatalf("CreateSession: %v", err)
+		}
+	}
+	s, err := p.SessionByHash(ctx, a, now)
+	if err != nil || s.User.ID != acct.ID || s.User.Role != auth.RoleOwner || s.User.Name != "Sam Session" || !bytes.Equal(s.IDHash, a) || s.MFAAt != nil {
+		t.Fatalf("SessionByHash: %+v, %v", s, err)
+	}
+	var ips []string
+	rows, err := tx.Query(ctx, "select coalesce(host(ip), '') from sessions where user_id = $1 order by id_hash", acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var ip string
+		if err := rows.Scan(&ip); err != nil {
+			t.Fatal(err)
+		}
+		ips = append(ips, ip)
+	}
+	if len(ips) != 3 || !contains(ips, "203.0.113.9") || !contains(ips, "2001:db8::1") || !contains(ips, "") {
+		t.Fatalf("addresses stored: %q", ips)
+	}
+	later := now.Add(2 * time.Minute)
+	if err := p.TouchSession(ctx, a, later); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := p.SessionByHash(ctx, a, later); err != nil || !s.LastSeen.Equal(later) {
+		t.Fatalf("last seen after a touch: %+v, %v", s, err)
+	}
+	if _, err := p.SessionByHash(ctx, a, now.Add(time.Hour)); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("expired: %v", err)
+	}
+	if _, err := p.SessionByHash(ctx, auth.Hash("unknown"), now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("unknown key: %v", err)
+	}
+	exec(t, tx, "update users set disabled_at = now() where id = $1", acct.ID)
+	if _, err := p.SessionByHash(ctx, a, now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("disabled account: %v", err)
+	}
+	exec(t, tx, "update users set disabled_at = null where id = $1", acct.ID)
+
+	// Signing out everywhere else keeps only this device's session; signing out deletes it.
+	if err := p.DeleteUserSessions(ctx, acct.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	for h, want := range map[string]bool{"a": true, "b": false, "c": false} {
+		_, err := p.SessionByHash(ctx, auth.Hash("key-"+h), now)
+		if (err == nil) != want {
+			t.Errorf("session %s after signing out the others: %v", h, err)
+		}
+	}
+	if err := p.DeleteSession(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.SessionByHash(ctx, a, now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("after signing out: %v", err)
+	}
+	if err := p.DeleteUserSessions(ctx, "not-an-id", nil); err != nil {
+		t.Fatalf("an ID that isn't one: %v", err)
+	}
+
+	// Expired sessions go; the others stay.
+	if err := p.CreateSession(ctx, auth.NewSession{IDHash: a, UserID: acct.ID, ExpiresAt: now.Add(-time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CreateSession(ctx, auth.NewSession{IDHash: b, UserID: acct.ID, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := p.DeleteExpiredSessions(ctx, now); err != nil || n < 1 {
+		t.Fatalf("DeleteExpiredSessions: %d, %v", n, err)
+	}
+	var left int
+	if err := tx.QueryRow(ctx, "select count(*) from sessions where user_id = $1", acct.ID).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("%d sessions left, want 1 (%v)", left, err)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 // An old address finds its switched-on rule, written exactly so or in another

@@ -1,25 +1,33 @@
-// Package auth handles sign-in sessions: a signed JWT in the HttpOnly "token"
-// cookie (claims id, role, exp), checked on every request, with the user
-// loaded from the database so role changes and deletions take effect at once.
-// Every token is verified (HS256, expiry, issuer).
+// Package auth handles staff sign-ins. Each sign-in is a row in the sessions table: the cookie holds a random key,
+// and the database keeps only the key's SHA-256, so a copy of the table can't sign anyone in, and deleting a row signs
+// that device out at once. The cookie goes only to the admin's addresses (/admin), from the host that set it, and a
+// sign-in lasts until sign-out or TTL.
 package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"log/slog"
+	"net"
 	"net/http"
+	"strings"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
-// CookieName is the session cookie; the page cache skips requests that carry it.
-const CookieName = "token"
-
-// TTL is how long a session lasts.
-const TTL = 7 * 24 * time.Hour
-
-const issuer = "quickwasters-cms"
+const (
+	// CookieName is the sign-in cookie.
+	CookieName = "qw_admin"
+	// CookiePath limits the cookie to the admin: the public pages never get it.
+	CookiePath = "/admin"
+	// TTL is how long a sign-in lasts.
+	TTL = 12 * time.Hour
+	// touchEvery is how stale a session's last-seen time may get before a request updates it.
+	touchEvery = time.Minute
+	// maxUserAgent is the most of a browser's name kept with its session, in bytes.
+	maxUserAgent = 255
+)
 
 // Staff roles, as in users.role. Customers have no accounts.
 const (
@@ -49,25 +57,51 @@ func (u *User) DisplayName() string {
 	return u.Email
 }
 
-// Users loads a user by ID; ErrNoUser when there is none.
-type Users interface {
-	UserByID(ctx context.Context, id string) (*User, error)
-}
-
-// ErrNoUser is returned by Users when the ID matches nothing.
+// ErrNoUser is returned when an ID matches no account, or a disabled one.
 var ErrNoUser = errors.New("no such user")
 
-// Sessions issues and checks session cookies.
-type Sessions struct {
-	Secret []byte
-	Secure bool // set the Secure flag (production)
-	Users  Users
-	Now    func() time.Time
+// Session is a signed-in device: whose it is, and the hash of its key, which names it.
+type Session struct {
+	User     User
+	IDHash   []byte
+	LastSeen time.Time
+	// MFAAt is when the sign-in's second step was passed; nil until then.
+	MFAAt *time.Time
 }
 
-type claims struct {
-	Role string `json:"role"`
-	jwt.RegisteredClaims
+// NewSession is a sign-in for Store.CreateSession.
+type NewSession struct {
+	IDHash    []byte
+	UserID    string
+	ExpiresAt time.Time
+	IP        string // the visitor's address; may be empty
+	UserAgent string
+}
+
+// ErrNoSession is returned for a key that names no session, an expired one, or a disabled account's.
+var ErrNoSession = errors.New("no such session")
+
+// Store keeps the sessions.
+type Store interface {
+	CreateSession(ctx context.Context, s NewSession) error
+	// SessionByHash returns the session whose key has this hash, or ErrNoSession.
+	SessionByHash(ctx context.Context, idHash []byte, now time.Time) (*Session, error)
+	// TouchSession sets the session's last-seen time.
+	TouchSession(ctx context.Context, idHash []byte, now time.Time) error
+	DeleteSession(ctx context.Context, idHash []byte) error
+	// DeleteUserSessions signs an account out everywhere but on the device whose key has the hash keep (none:
+	// everywhere).
+	DeleteUserSessions(ctx context.Context, userID string, keep []byte) error
+	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+}
+
+// Sessions starts, checks and ends sign-ins.
+type Sessions struct {
+	Store    Store
+	Secure   bool                       // set the cookie's Secure flag (production)
+	ClientIP func(*http.Request) string // the visitor's address; nil: the connection's
+	Now      func() time.Time
+	Log      *slog.Logger // may be nil
 }
 
 func (s *Sessions) now() time.Time {
@@ -77,108 +111,125 @@ func (s *Sessions) now() time.Time {
 	return time.Now()
 }
 
-// Start signs the user in: sets the session cookie.
-func (s *Sessions) Start(w http.ResponseWriter, u *User) error {
+// Start signs u in on this device. Every sign-in gets a new key, so a key someone saw before it is worth nothing,
+// and a session the request already had (someone else's, say) ends.
+func (s *Sessions) Start(w http.ResponseWriter, r *http.Request, u *User) error {
+	ctx := r.Context()
 	now := s.now()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
-		Role: u.Role,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject: u.ID, Issuer: issuer,
-			IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(TTL)),
-		},
-	})
-	signed, err := token.SignedString(s.Secret)
-	if err != nil {
+	// Sign-ins are rare: a good time to drop the expired rows.
+	if _, err := s.Store.DeleteExpiredSessions(ctx, now); err != nil {
+		s.warn("sessions: expired ones not deleted", err)
+	}
+	key := rand.Text() // 26 base32 characters, 130 random bits
+	ip := ""
+	if s.ClientIP != nil {
+		ip = s.ClientIP(r)
+	} else if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		ip = host
+	}
+	if err := s.Store.CreateSession(ctx, NewSession{IDHash: Hash(key), UserID: u.ID, ExpiresAt: now.Add(TTL), IP: ip, UserAgent: userAgent(r)}); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: CookieName, Value: signed, Path: "/", MaxAge: int(TTL.Seconds()),
-		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode,
-	})
+	if c, err := r.Cookie(CookieName); err == nil && c.Value != "" {
+		if err := s.Store.DeleteSession(ctx, Hash(c.Value)); err != nil {
+			s.warn("sessions: the earlier one not deleted", err)
+		}
+	}
+	http.SetCookie(w, s.cookie(key, int(TTL.Seconds())))
 	return nil
 }
 
-// End signs the visitor out.
-func (s *Sessions) End(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name: CookieName, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode,
-	})
+// End signs this device out: its session is deleted and the cookie cleared. The cookie is cleared even when the
+// database fails, and the error is returned.
+func (s *Sessions) End(w http.ResponseWriter, r *http.Request) error {
+	http.SetCookie(w, s.cookie("", -1))
+	if c, err := r.Cookie(CookieName); err == nil && c.Value != "" {
+		return s.Store.DeleteSession(r.Context(), Hash(c.Value))
+	}
+	return nil
 }
 
-// userID verifies a token and returns its subject.
-func (s *Sessions) userID(raw string) (string, error) {
-	var c claims
-	_, err := jwt.ParseWithClaims(raw, &c, func(*jwt.Token) (any, error) { return s.Secret, nil },
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-		jwt.WithIssuer(issuer), jwt.WithExpirationRequired(), jwt.WithTimeFunc(s.now))
-	if err != nil {
-		return "", err
-	}
-	if c.Subject == "" {
-		return "", errors.New("token has no subject")
-	}
-	return c.Subject, nil
-}
-
-type ctxKey struct{}
-
-// Middleware loads the signed-in user into the request context. A token that
-// fails to verify, or whose user no longer exists, is cleared so the visitor
-// is treated as signed out (and served cached pages again).
+// Middleware puts the signed-in member of staff in the request's context. A key that names no session, an expired
+// one, or a disabled account's, is cleared, and the visitor is signed out. A nil Sessions passes requests through.
 func (s *Sessions) Middleware(next http.Handler) http.Handler {
+	if s == nil {
+		return next
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(CookieName)
 		if err != nil || c.Value == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		id, err := s.userID(c.Value)
-		if err == nil {
-			var u *User
-			if u, err = s.Users.UserByID(r.Context(), id); err == nil {
-				r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+		now := s.now()
+		sess, err := s.Store.SessionByHash(r.Context(), Hash(c.Value), now)
+		switch {
+		case errors.Is(err, ErrNoSession):
+			http.SetCookie(w, s.cookie("", -1))
+		case err != nil:
+			if s.Log != nil {
+				s.Log.Error("sessions: lookup", "err", err)
 			}
-		}
-		if err != nil {
-			if !errors.Is(err, ErrNoUser) && !isTokenError(err) {
-				http.Error(w, "Could not check your session", http.StatusServiceUnavailable)
-				return
+			http.Error(w, "Could not check your session", http.StatusServiceUnavailable)
+			return
+		default:
+			if now.Sub(sess.LastSeen) >= touchEvery {
+				if err := s.Store.TouchSession(r.Context(), sess.IDHash, now); err != nil {
+					s.warn("sessions: last seen not updated", err)
+				}
 			}
-			s.End(w)
-			// The cookie stays on this request; drop it so the cache treats it as anonymous.
-			r = withoutSessionCookie(r)
+			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, sess))
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func isTokenError(err error) bool {
-	return errors.Is(err, jwt.ErrTokenMalformed) || errors.Is(err, jwt.ErrTokenSignatureInvalid) ||
-		errors.Is(err, jwt.ErrTokenExpired) || errors.Is(err, jwt.ErrTokenInvalidIssuer) ||
-		errors.Is(err, jwt.ErrTokenNotValidYet) || errors.Is(err, jwt.ErrTokenUnverifiable) ||
-		errors.Is(err, jwt.ErrTokenRequiredClaimMissing) || errors.Is(err, jwt.ErrTokenInvalidClaims)
+func (s *Sessions) cookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: CookieName, Value: value, Path: CookiePath, MaxAge: maxAge,
+		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode}
 }
 
-func withoutSessionCookie(r *http.Request) *http.Request {
-	r = r.Clone(r.Context())
-	cookies := r.Cookies()
-	r.Header.Del("Cookie")
-	for _, c := range cookies {
-		if c.Name != CookieName {
-			r.AddCookie(c)
-		}
+func (s *Sessions) warn(msg string, err error) {
+	if s.Log != nil {
+		s.Log.Warn(msg, "err", err)
 	}
-	return r
+}
+
+// Hash is the SHA-256 of a session's key, as the database keeps it.
+func Hash(key string) []byte {
+	h := sha256.Sum256([]byte(key))
+	return h[:]
+}
+
+// userAgent is the browser's name, cut to maxUserAgent bytes at a character's edge.
+func userAgent(r *http.Request) string {
+	ua := r.UserAgent()
+	if len(ua) > maxUserAgent {
+		ua = strings.ToValidUTF8(ua[:maxUserAgent], "")
+	}
+	return ua
+}
+
+type ctxKey struct{}
+
+// SessionFromContext returns the request's session, or nil when no one is signed in.
+func SessionFromContext(ctx context.Context) *Session {
+	s, _ := ctx.Value(ctxKey{}).(*Session)
+	return s
 }
 
 // FromContext returns the signed-in user, or nil.
 func FromContext(ctx context.Context) *User {
-	u, _ := ctx.Value(ctxKey{}).(*User)
-	return u
+	if s := SessionFromContext(ctx); s != nil {
+		return &s.User
+	}
+	return nil
 }
 
-// WithUser returns a context carrying u (tests and internal calls).
+// WithUser returns a context carrying a session for u (tests and internal calls).
 func WithUser(ctx context.Context, u *User) context.Context {
-	return context.WithValue(ctx, ctxKey{}, u)
+	if u == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, ctxKey{}, &Session{User: *u})
 }

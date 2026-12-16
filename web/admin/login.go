@@ -79,7 +79,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusUnauthorized, d)
 		return
 	}
-	if err := a.Sessions.Start(w, &acct.User); err != nil {
+	if err := a.Sessions.Start(w, r, &acct.User); err != nil {
 		if a.Log != nil {
 			a.Log.Error("admin sign-in", "err", err)
 		}
@@ -90,9 +90,11 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	httpx.Redirect(w, r, firstNonEmpty(d.Next, "/admin"), http.StatusSeeOther)
 }
 
-// logout serves POST /admin/logout.
+// logout serves POST /admin/logout: the session is deleted, so the cookie is worth nothing even if a copy is kept.
 func (a *Admin) logout(w http.ResponseWriter, r *http.Request) {
-	a.Sessions.End(w)
+	if err := a.Sessions.End(w, r); err != nil && a.Log != nil {
+		a.Log.Error("admin sign-out", "err", err)
+	}
 	a.redirect(w, r, "/admin/login")
 }
 

@@ -8,7 +8,7 @@ Staff have one of four roles: `owner`, `office`, `writer` or `crew`. Until each 
 
 - Sign in at `/admin/login`, sign out with `POST /admin/logout`.
 - Sign-in is limited to 10 tries per 15 minutes for each IP address and for each email address. A wrong password, a disabled account and one without admin access get the same message.
-- The session is a signed cookie (`token`, HttpOnly, Secure outside development). The user is loaded again on every request, so a removed or disabled account stops working at once.
+- A sign-in is a random key in the `qw_admin` cookie (HttpOnly, SameSite=Lax, sent only to `/admin`, Secure outside development), and the `sessions` table keeps only the key's SHA-256. Every request looks the session up, so signing out, or a removed or disabled account, ends it at once. A sign-in lasts 12 hours.
 - CSRF protection is the server-wide `http.CrossOriginProtection`: no tokens in forms.
 
 Make an owner account, or make an existing account an owner again (enabled, unlocked, new password), with:

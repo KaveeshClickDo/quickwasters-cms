@@ -48,7 +48,7 @@ const (
 	ownerName     = "Dev Owner"
 
 	// sessionKeyFile keeps JWT_SECRET between runs, so a restart doesn't
-	// sign you out. workspace/ is ignored by git.
+	// refuse a form opened before it. workspace/ is ignored by git.
 	sessionKeyFile = "workspace/dev-session-key"
 	uploadsDir     = "workspace/uploads"
 )
