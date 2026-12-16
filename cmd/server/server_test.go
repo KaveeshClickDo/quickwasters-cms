@@ -28,18 +28,40 @@ type fakeDB struct{ err error }
 
 func (f fakeDB) Ping(context.Context) error { return f.err }
 
-// fakeAdmin serves the dashboard and the sidebar's count; the admin package
-// tests the rest.
-type fakeAdmin struct{ admin.Store }
+// fakeAdmin serves the dashboard and the sidebar's count, and keeps the
+// change log; the admin package tests the rest.
+type fakeAdmin struct {
+	admin.Store
+	mu      sync.Mutex
+	changes []repository.AuditEntry
+}
 
-func (fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
+func (*fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
 	return repository.AdminCounts{Blogs: 2, BlogCategories: 1, Users: 2, NewEnquiries: 1}, nil
 }
 
-func (fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
+func (*fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
 
-func (fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
+func (*fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
 	return repository.AdminEnquiryPage{}, nil
+}
+
+func (f *fakeAdmin) AdminRecordAudit(_ context.Context, e repository.AuditEntry) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, e)
+	return nil
+}
+
+// log is the change log so far, one change a line: the action, by whom, from where, and what it says.
+func (f *fakeAdmin) log() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var lines []string
+	for _, c := range f.changes {
+		lines = append(lines, strings.Join([]string{c.Action, c.UserID, c.SubjectType, c.SubjectID, c.IP, c.Summary}, " "))
+	}
+	return strings.Join(lines, "\n")
 }
 
 var day = time.Date(2026, 5, 6, 14, 3, 42, 0, time.UTC)
@@ -68,6 +90,7 @@ type env struct {
 	h         http.Handler
 	logs      *bytes.Buffer
 	accounts  *fake.Accounts
+	admin     *fakeAdmin
 	enquiries *fake.Enquiries
 	boroughs  *fakeBoroughs
 	private   string // the folder customers' files are kept in
@@ -107,7 +130,7 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 		t.Fatal(err)
 	}
 	hash, _ := auth.HashPassword("correct horse")
-	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), enquiries: &fake.Enquiries{}, private: t.TempDir(),
+	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), admin: &fakeAdmin{}, enquiries: &fake.Enquiries{}, private: t.TempDir(),
 		boroughs: &fakeBoroughs{known: map[string]string{"N12 9PY": "Barnet"}},
 		accounts: &fake.Accounts{Users: []repository.Account{
 			{User: auth.User{ID: "u1", Name: "Ann Other", Email: "ann@example.com", Role: auth.RoleCrew}, PasswordHash: hash},
@@ -116,7 +139,7 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 			{User: auth.User{ID: "u4", Name: "Wren Writer", Email: "wren@example.com", Role: auth.RoleWriter}, PasswordHash: hash},
 		}}}
 	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Enquiries: e.enquiries, Accounts: e.accounts,
-		AdminStore: fakeAdmin{}, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
+		AdminStore: e.admin, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
 		Store:   storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
 		Private: storage.Private{Root: e.private}, Boroughs: e.boroughs, Now: func() time.Time { return e.now }})
 	return e
@@ -349,6 +372,10 @@ func TestAdminLogin(t *testing.T) {
 	out := post(e.h, "/admin/logout", nil, withCookie(c))
 	if out.Code != http.StatusSeeOther || !strings.Contains(out.Header().Get("Set-Cookie"), "Max-Age=0") || e.accounts.Sessions() != 0 {
 		t.Fatalf("logout: %d %q, %d sessions left", out.Code, out.Header().Get("Set-Cookie"), e.accounts.Sessions())
+	}
+	// Signing in and out are in the change log, with the address; the wrong passwords before aren't.
+	if got, want := e.admin.log(), "session.start u2 user u2 192.0.2.1 Signed in\nsession.end u2 user u2 192.0.2.1 Signed out"; got != want {
+		t.Fatalf("change log:\n%s\nwant:\n%s", got, want)
 	}
 	// The session is gone, so a copy of the cookie kept from before is worth nothing.
 	if rec := get(e.h, "/admin", withCookie(c)); rec.Header().Get("Location") != "/admin/login?next=%2Fadmin" || !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {

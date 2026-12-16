@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -283,12 +284,12 @@ func TestAccounts(t *testing.T) {
 	p, tx := testRepo(t)
 	const email = "Repo.Test.Admin@Example.com"
 
-	created, err := p.MakeAdmin(ctx, "Ada Admin", email, "$2a$10$first")
-	if err != nil || !created {
-		t.Fatalf("MakeAdmin (new): %v, %v", created, err)
+	id, created, err := p.MakeAdmin(ctx, "Ada Admin", email, "$2a$10$first")
+	if err != nil || !created || !validID(id) {
+		t.Fatalf("MakeAdmin (new): %q, %v, %v", id, created, err)
 	}
 	acct, err := p.AccountByEmail(ctx, "  repo.test.admin@example.COM ")
-	if err != nil || acct.Email != email || acct.Role != auth.RoleOwner || acct.Name != "Ada Admin" || acct.PasswordHash != "$2a$10$first" {
+	if err != nil || acct.ID != id || acct.Email != email || acct.Role != auth.RoleOwner || acct.Name != "Ada Admin" || acct.PasswordHash != "$2a$10$first" {
 		t.Fatalf("AccountByEmail: %+v, %v", acct, err)
 	}
 	// The database refuses a second account with the same email in other letter case.
@@ -309,8 +310,8 @@ func TestAccounts(t *testing.T) {
 	if _, err := p.UserByID(ctx, acct.ID); !errors.Is(err, auth.ErrNoUser) {
 		t.Fatalf("disabled account keeps its session: %v", err)
 	}
-	if created, err := p.MakeAdmin(ctx, "", "repo.test.admin@example.com", "$2a$10$second"); err != nil || created {
-		t.Fatalf("MakeAdmin (existing): %v, %v", created, err)
+	if same, created, err := p.MakeAdmin(ctx, "", "repo.test.admin@example.com", "$2a$10$second"); err != nil || created || same != id {
+		t.Fatalf("MakeAdmin (existing): %q, %v, %v", same, created, err)
 	}
 	// create-admin also enables the account again.
 	if again, err := p.AccountByEmail(ctx, email); err != nil || again.ID != acct.ID || again.PasswordHash != "$2a$10$second" {
@@ -329,12 +330,114 @@ func TestAccounts(t *testing.T) {
 	}
 }
 
+// The change log: each change with who made it and from where, newest first, by person and by kind, a page at a
+// time, with the person's name while their account is there.
+func TestAuditLog(t *testing.T) {
+	ctx := context.Background()
+	p, tx := testRepo(t)
+	ann, _, err := p.MakeAdmin(ctx, "Ann Audit", "repo.test.audit.ann@example.com", "$2a$10$x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, _, err := p.MakeAdmin(ctx, "", "repo.test.audit.bob@example.com", "$2a$10$x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []AuditEntry{
+		{UserID: ann, Action: "session.start", SubjectType: "user", SubjectID: ann, Summary: "Signed in", IP: "203.0.113.7"},
+		{UserID: ann, Action: "enquiry.status", SubjectType: "enquiry", SubjectID: "42", Summary: "Moved enquiry 42 to Booked", IP: "2001:db8::1"},
+		{UserID: bob, Action: "post.create", SubjectType: "post", SubjectID: "p1", Summary: "Created the post", IP: "not an address"},
+		{Action: "user.create", SubjectType: "user", SubjectID: bob, Summary: "Created the owner account, from the command line"},
+		// An ID that isn't an account's is kept as no one, not refused.
+		{UserID: "u1", Action: "post.delete", SubjectType: "post", SubjectID: "p1", Summary: "repo.test.audit: no account"},
+	} {
+		if err := p.AdminRecordAudit(ctx, e); err != nil {
+			t.Fatalf("%s: %v", e.Action, err)
+		}
+	}
+	log := func(f AuditFilter) AuditPage {
+		t.Helper()
+		page, err := p.AdminAuditLog(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	// One transaction's rows have the same time, so the newest is the last added.
+	got := log(AuditFilter{UserID: ann})
+	if got.Total != 2 || len(got.Rows) != 2 || got.Rows[0].Action != "enquiry.status" || got.Rows[1].Action != "session.start" {
+		t.Fatalf("Ann's changes: %+v", got)
+	}
+	if r := got.Rows[0]; r.UserID != ann || r.UserName != "Ann Audit" || r.UserEmail != "repo.test.audit.ann@example.com" ||
+		r.SubjectType != "enquiry" || r.SubjectID != "42" || r.Summary != "Moved enquiry 42 to Booked" || r.IP != "2001:db8::1" || r.Kind() != "enquiry" {
+		t.Fatalf("a change: %+v", r)
+	}
+	if r := got.Rows[1]; r.IP != "203.0.113.7" || r.At.IsZero() {
+		t.Fatalf("a sign-in: %+v", r)
+	}
+	if got := log(AuditFilter{UserID: ann, Kind: "session"}); got.Total != 1 || got.Rows[0].Summary != "Signed in" {
+		t.Fatalf("Ann's sign-ins: %+v", got)
+	}
+	if got := log(AuditFilter{UserID: bob}); got.Total != 1 || got.Rows[0].UserName != "" || got.Rows[0].UserEmail != "repo.test.audit.bob@example.com" || got.Rows[0].IP != "" {
+		t.Fatalf("Bob's changes (no name, an address that didn't parse): %+v", got)
+	}
+	if got := log(AuditFilter{UserID: "not-an-id"}); got.Total != 0 || got.Rows == nil {
+		t.Fatalf("not an account: %+v", got)
+	}
+	found := func(rows []AuditRow, summary string) *AuditRow {
+		for i := range rows {
+			if rows[i].Summary == summary {
+				return &rows[i]
+			}
+		}
+		return nil
+	}
+	if r := found(log(AuditFilter{Kind: "user"}).Rows, "Created the owner account, from the command line"); r == nil || r.UserID != "" || r.SubjectID != bob {
+		t.Fatalf("a change no one signed in made: %+v", r)
+	}
+	if r := found(log(AuditFilter{Kind: "post"}).Rows, "repo.test.audit: no account"); r == nil || r.UserID != "" {
+		t.Fatalf("a change by an ID that isn't an account's: %+v", r)
+	}
+
+	// A page holds AuditPageSize changes.
+	for i := range AuditPageSize + 5 {
+		if err := p.AdminRecordAudit(ctx, AuditEntry{UserID: ann, Action: "post.update", Summary: "Saved " + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := log(AuditFilter{UserID: ann}), log(AuditFilter{UserID: ann, Page: 2})
+	if first.Total != AuditPageSize+7 || len(first.Rows) != AuditPageSize || len(second.Rows) != 7 ||
+		first.Rows[0].Summary != "Saved "+strconv.Itoa(AuditPageSize+4) || second.Rows[6].Summary != "Signed in" {
+		t.Fatalf("pages: %d, %d and %d rows", first.Total, len(first.Rows), len(second.Rows))
+	}
+
+	// The staff, disabled ones too, by name or by email when there's none.
+	exec(t, tx, "update users set disabled_at = now() where id = $1", bob)
+	staff, err := p.AdminStaff(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := map[string]int{}
+	for i, s := range staff {
+		at[s.ID] = i
+	}
+	if a, b := staff[at[ann]], staff[at[bob]]; a.Label() != "Ann Audit" || a.Disabled || b.Label() != "repo.test.audit.bob@example.com" || !b.Disabled || at[ann] > at[bob] {
+		t.Fatalf("staff: %+v", staff)
+	}
+
+	// A removed account's changes stay, without a name.
+	exec(t, tx, "delete from users where id = $1", ann)
+	if r := found(log(AuditFilter{Kind: "enquiry"}).Rows, "Moved enquiry 42 to Booked"); r == nil || r.UserID != "" || r.UserName != "" {
+		t.Fatalf("a removed account's change: %+v", r)
+	}
+}
+
 // Sessions: stored by the key's hash, found while they last and the account isn't disabled, and deleted one by
 // one, all but one, or once expired.
 func TestSessions(t *testing.T) {
 	ctx := context.Background()
 	p, tx := testRepo(t)
-	if _, err := p.MakeAdmin(ctx, "Sam Session", "repo.test.sessions@example.com", "$2a$10$x"); err != nil {
+	if _, _, err := p.MakeAdmin(ctx, "Sam Session", "repo.test.sessions@example.com", "$2a$10$x"); err != nil {
 		t.Fatal(err)
 	}
 	acct, err := p.AccountByEmail(ctx, "repo.test.sessions@example.com")

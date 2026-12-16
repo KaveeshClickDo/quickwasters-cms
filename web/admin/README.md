@@ -8,7 +8,7 @@ Staff have one of four roles, and every admin address names the roles that may u
 
 | Role | Uses |
 |---|---|
-| `owner` | everything, with the enquiries' CSV export and deleting an enquiry |
+| `owner` | everything, with the enquiries' CSV export, deleting an enquiry and the change log |
 | `office` | the dashboard and the enquiry inbox: statuses, notes, price emails, the customers' photos |
 | `writer` | the dashboard and the blog: posts and categories |
 | `crew` | the dashboard only, until the gallery gives them photo uploads |
@@ -26,6 +26,8 @@ Make an owner account, or make an existing account an owner again (enabled, unlo
 go run . create-admin        # asks for email, name and password (never an argument)
 ```
 
+The change log records it, with no account as who made it.
+
 In development, `go run ./tools/dev` sets up the owner login `owner@example.test` / `dev-owner-password` in the development
 database at every start (see the main README).
 
@@ -40,10 +42,12 @@ database at every start (see the main README).
 | `/admin/enquiries/export` | The CSV export of every enquiry the inbox's filter and search match, not only one page, for Excel: UTF-8 with a byte-order mark, London times, every answer, the number of files and any price sent. A cell a customer starts with `=`, `+`, `-`, `@`, a tab or a return gets a `'` first, so it can't run as a formula. The inbox's Export CSV link carries its filter |
 | `/admin/enquiries/{number}` | An enquiry, by the reference people use for it: the customer's details with call and email links, every answer in the form's order, and the page it was sent from. One press moves it to another status (New, Price emailed, Booked, Done or Spam), and the change is noted with who made it. Notes are for the office: each keeps who wrote it and when, oldest first, and stays when that account goes. **Email price** (not on data requests) opens a ready reply: the office types the price in pounds and can change the words, the customer gets it by email (`services.SendPrice`, replies to the office's address), and the price, when it went and a note of who sent it are kept. A new enquiry moves to Price emailed; a booked or done one keeps its status. When the email can't be sent, nothing changes |
 | `/admin/enquiries/{number}/files/{id}`, `…/preview` | A photo or video the customer sent, from `PRIVATE_DIR`, for signed-in staff only: never cached, with a security policy that keeps the browser from running anything in it, and ranges so videos play from any point. `?download=1` downloads it; iPhones' HEIC photos, which browsers can't show, always download. A photo's preview is an upright WebP at most 1280 px wide without its metadata, made the first time it's opened (one at a time) and kept beside the photo |
+| `/admin/change-log` | The change log, for the owner: who changed what and who signed in, newest first, 50 to a page, with the time, the person and the address it came from. Filters by person (every account, disabled ones too) and by kind: sign-ins and sign-outs, staff accounts, enquiries, blog posts, blog categories. A change links to what it was made to, unless it was deleted. On phones each change is a card |
 | `/admin/enquiries/{number}/delete`, `DELETE /admin/enquiries/{number}` | Deletes an enquiry, for spam and tests, after asking: its files and their previews first, then its rows (notes and emails go with them). A file that can't be deleted keeps the whole enquiry |
 
 ## Conventions
 
+- **Every change goes in the change log** once it has happened (`a.record` in `changelog.go`, the `audit_log` table): signing in and out; creating, saving, renaming and deleting posts and categories, a post's cover image and SEO fields; an enquiry's status, notes, emailed prices, exports and deleting. An enquiry is named by its number only, and an export's search words, which can be a customer's name, are left out. A change that couldn't be recorded is in the server log, and the change stands.
 - **Every write empties the public page cache** (`a.changed()`). Every save cleans rich text (bluemonday, `richtext`) before storing it, and the public pages clean it again when printing.
 - **Images** go through `services.ImageUploader`: checked by content, turned upright, metadata removed, WebP variants written first. Replacing or deleting an image deletes the stored file and its variants (`storage.DeleteWithVariants`), only for addresses in our own storage.
 - **Modal pages** use the generic `resource[M, D]` in `crud.go`. The DTO's `json` tags are the form field names, and `binding` tags validate them (`forms.go`). Editor tabs use `decodeTab`.

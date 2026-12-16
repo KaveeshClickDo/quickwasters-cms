@@ -42,6 +42,8 @@ func TestSignedOutAndRefused(t *testing.T) {
 		{"office, the export", office, false, "GET", "/admin/enquiries/export?status=new", http.StatusForbidden, ""},
 		{"office, deleting an enquiry", office, true, "DELETE", "/admin/enquiries/12", http.StatusForbidden, ""},
 		{"office, the delete dialog", office, true, "GET", "/admin/enquiries/12/delete", http.StatusForbidden, ""},
+		{"office, the change log", office, false, "GET", "/admin/change-log", http.StatusForbidden, ""},
+		{"writer, the change log", writer, false, "GET", "/admin/change-log?who=u1", http.StatusForbidden, ""},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if tc.user != nil {
@@ -119,6 +121,9 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/enquiries/export":          auth.OwnerOnly,
 		"GET /admin/enquiries/{number}/delete": auth.OwnerOnly,
 		"DELETE /admin/enquiries/{number}":     auth.OwnerOnly,
+
+		// Who did what: the owner's.
+		"GET /admin/change-log": auth.OwnerOnly,
 	}
 	for p, got := range a.routeAccess {
 		w, ok := want[p]
@@ -153,7 +158,7 @@ func TestNavFollowsTheRole(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	for role, want := range map[string]string{
-		auth.RoleOwner:  "Overview/Dashboard, Office/Enquiries, Content/Blog posts, Content/Blog categories",
+		auth.RoleOwner:  "Overview/Dashboard, Office/Enquiries, Content/Blog posts, Content/Blog categories, Staff/Change log",
 		auth.RoleOffice: "Overview/Dashboard, Office/Enquiries",
 		auth.RoleWriter: "Overview/Dashboard, Content/Blog posts, Content/Blog categories",
 		auth.RoleCrew:   "Overview/Dashboard",

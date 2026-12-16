@@ -24,6 +24,7 @@ func (a *Admin) routes(t *routeTable) {
 
 	a.blogRoutes(t)
 	a.enquiryRoutes(t)
+	a.changeLogRoutes(t)
 	t.handle("/admin/", auth.AnyStaff, func(w http.ResponseWriter, r *http.Request) {
 		a.page(w, r, "Not found", views.EmptyStateNotFound())
 	})
@@ -108,10 +109,28 @@ func (a *Admin) blogCategoryResource() categoryResource {
 				}
 			},
 			save: func(r *http.Request, id string, d *categoryDTO) error {
-				_, err := s.AdminSaveBlogCategory(r.Context(), id, repository.CategoryInput{Name: d.Name, Slug: d.Slug, Description: d.Description})
-				return err
+				saved, err := s.AdminSaveBlogCategory(r.Context(), id, repository.CategoryInput{Name: d.Name, Slug: d.Slug, Description: d.Description})
+				if err != nil {
+					return err
+				}
+				if id == "" {
+					a.record(r, "category.create", "category", saved, "Created the blog category "+quoted(d.Name))
+				} else {
+					a.record(r, "category.update", "category", id, "Saved the blog category "+quoted(d.Name))
+				}
+				return nil
 			},
-			remove: func(r *http.Request, id string) error { return s.AdminDeleteBlogCategory(r.Context(), id) },
+			remove: func(r *http.Request, id string) error {
+				c, err := s.AdminBlogCategory(r.Context(), id)
+				if err != nil {
+					return err
+				}
+				if err := s.AdminDeleteBlogCategory(r.Context(), id); err != nil {
+					return err
+				}
+				a.record(r, "category.delete", "category", id, "Deleted the blog category "+quoted(c.Name))
+				return nil
+			},
 			confirm: func(c repository.AdminCategory) (string, string) {
 				return "Delete " + c.Name + "?", "This cannot be undone."
 			},

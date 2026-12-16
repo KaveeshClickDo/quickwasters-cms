@@ -1883,6 +1883,58 @@ a.file-view:focus-visible {
   .enquiry-status { grid-area: status; }
   .enquiry-summary { min-width: 0; max-width: none; }
 }
+/* The change log. On phones each change is a card: who and when, then what,
+   then the address it came from. */
+.change-what a {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.change-from {
+  color: var(--text-3);
+}
+@media (max-width: 780px) {
+  .change-table {
+    min-width: 0;
+  }
+  .change-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .change-table tbody,
+  .change-table td {
+    display: block;
+  }
+  .change-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "who when"
+      "what what"
+      "from from";
+    gap: 4px 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .change-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .change-table td {
+    padding: 0;
+    border: 0;
+  }
+  .change-table td:empty {
+    display: none;
+  }
+  .change-who { grid-area: who; font-weight: 600; }
+  .change-when { grid-area: when; text-align: right; }
+  .change-when small { display: inline; margin-left: 4px; }
+  .change-what { grid-area: what; }
+  .change-from { grid-area: from; }
+}
 .money-field {
   position: relative;
   display: block;

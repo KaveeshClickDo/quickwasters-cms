@@ -90,4 +90,31 @@ func (a *Admin) exportEnquiries(w http.ResponseWriter, r *http.Request) {
 	if err := out.Error(); err != nil {
 		a.log(slog.LevelWarn, "admin: enquiry export", "err", err)
 	}
+	a.record(r, "enquiry.export", "enquiry", "", exportSummary(len(res.Rows), f))
+}
+
+// exportSummary is how the log names an export: how many enquiries, and the filter without the search's words,
+// which can be a customer's name.
+func exportSummary(n int, f repository.EnquiryFilter) string {
+	s := "Exported " + strconv.Itoa(n) + " enquiries to a CSV file"
+	if n == 1 {
+		s = "Exported 1 enquiry to a CSV file"
+	}
+	var by []string
+	if f.Status != "" {
+		by = append(by, "status "+repository.StatusLabel(f.Status))
+	}
+	if f.Kind != "" {
+		by = append(by, "form "+views.KindLabel(f.Kind))
+	}
+	if f.Borough != "" {
+		by = append(by, "borough "+f.Borough)
+	}
+	if f.Query != "" {
+		by = append(by, "a search")
+	}
+	if len(by) > 0 {
+		s += " (" + strings.Join(by, ", ") + ")"
+	}
+	return s
 }

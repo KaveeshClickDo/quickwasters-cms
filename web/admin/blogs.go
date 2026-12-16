@@ -150,6 +150,7 @@ func (a *Admin) createBlog(w http.ResponseWriter, r *http.Request) {
 	if a.tabSaveFailed(w, r, err, f, render) {
 		return
 	}
+	a.record(r, "post.create", "post", id, "Created the post "+quoted(d.Title))
 	a.changed()
 	a.flash(w, "success", "Post created. Now add a cover image and the SEO fields.")
 	a.redirect(w, r, "/admin/blogs/"+id+"?tab=image")
@@ -177,6 +178,11 @@ func (a *Admin) saveBlogDetails(w http.ResponseWriter, r *http.Request) {
 	if a.tabSaveFailed(w, r, err, f, render) {
 		return
 	}
+	summary := "Saved the post " + quoted(d.Title)
+	if d.Title != b.Title {
+		summary += ", renamed from " + quoted(b.Title)
+	}
+	a.record(r, "post.update", "post", id, summary)
 	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
 		return
@@ -204,6 +210,11 @@ func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		return
 	}
+	b, err := a.Store.AdminBlog(r.Context(), id)
+	if err != nil {
+		a.serviceError(w, "save the image", err)
+		return
+	}
 	urls, err := a.upload(r, "public/images/blogs/"+id, files)
 	if err != nil {
 		a.uploadError(w, err)
@@ -215,9 +226,9 @@ func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "save the image", err)
 		return
 	}
+	a.record(r, "post.image", "post", id, "Changed the cover image of "+quoted(b.Title))
 	a.removeFiles(r.Context(), old)
-	b, err := a.Store.AdminBlog(r.Context(), id)
-	if err != nil {
+	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
 		return
 	}
@@ -226,6 +237,11 @@ func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 
 func (a *Admin) saveBlogSEO(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	b, err := a.Store.AdminBlog(r.Context(), id)
+	if err != nil {
+		a.serviceError(w, "save the SEO settings", err)
+		return
+	}
 	var d seoDTO
 	render := func(f views.Form) templ.Component { return views.SEOForm("/admin/blogs/"+id+"/seo", f) }
 	if _, ok := decodeTab(a, w, r, &d, checkSEO, render); !ok {
@@ -235,8 +251,8 @@ func (a *Admin) saveBlogSEO(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "save the SEO settings", err)
 		return
 	}
-	b, err := a.Store.AdminBlog(r.Context(), id)
-	if err != nil {
+	a.record(r, "post.seo", "post", id, "Saved the SEO fields of "+quoted(b.Title))
+	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
 		return
 	}
@@ -256,11 +272,18 @@ func (a *Admin) confirmDeleteBlog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) deleteBlog(w http.ResponseWriter, r *http.Request) {
-	img, err := a.Store.AdminDeleteBlog(r.Context(), r.PathValue("id"))
+	id := r.PathValue("id")
+	b, err := a.Store.AdminBlog(r.Context(), id)
 	if err != nil {
 		a.serviceError(w, "delete this post", err)
 		return
 	}
+	img, err := a.Store.AdminDeleteBlog(r.Context(), id)
+	if err != nil {
+		a.serviceError(w, "delete this post", err)
+		return
+	}
+	a.record(r, "post.delete", "post", id, "Deleted the post "+quoted(b.Title))
 	a.removeFiles(r.Context(), img)
 	a.changed()
 	saved(w, "Post deleted")

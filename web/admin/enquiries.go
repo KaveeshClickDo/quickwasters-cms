@@ -161,6 +161,9 @@ func (a *Admin) setEnquiryStatus(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "change the status", err)
 		return
 	}
+	if changed {
+		a.record(r, "enquiry.status", "enquiry", strconv.FormatInt(number, 10), "Moved "+enquiryName(number)+" to "+repository.StatusLabel(status))
+	}
 	e, err := a.enquiry(r)
 	if err != nil {
 		a.serviceError(w, "show the change", err)
@@ -201,6 +204,7 @@ func (a *Admin) addEnquiryNote(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "add the note", err)
 		return
 	}
+	a.record(r, "enquiry.note", "enquiry", strconv.FormatInt(e.Number, 10), "Added a note to "+enquiryName(e.Number))
 	if e, err = a.enquiry(r); err != nil {
 		a.serviceError(w, "show the note", err)
 		return
@@ -311,15 +315,18 @@ func (a *Admin) sendPrice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	price := services.Pounds(pence)
+	summary := "Emailed a price of " + price + " for " + enquiryName(e.Number)
 	if _, err := a.Store.AdminRecordPrice(r.Context(), e.Number, int32(pence), staffID(r), "Emailed a price of "+price+" to "+e.Email+"."); err != nil {
 		// The customer has the email: close the pop-up, so it isn't sent twice.
 		if a.Log != nil {
 			a.Log.Error("admin: price emailed but not kept", "enquiry", e.Number, "err", err)
 		}
+		a.record(r, "enquiry.price", "enquiry", strconv.FormatInt(e.Number, 10), summary+", but it couldn't be kept with the enquiry")
 		a.flash(w, "error", "The price of "+price+" was emailed, but it couldn't be kept here. Add a note with the price.")
 		a.redirect(w, r, views.EnquiryURL(e.Number))
 		return
 	}
+	a.record(r, "enquiry.price", "enquiry", strconv.FormatInt(e.Number, 10), summary)
 	a.flash(w, "success", "Price of "+price+" emailed to "+e.Email+".")
 	a.redirect(w, r, views.EnquiryURL(e.Number))
 }

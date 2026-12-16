@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"time"
 
 	"quickwasters-cms/auth"
@@ -16,11 +15,7 @@ var _ auth.Store = (*Postgres)(nil)
 
 // CreateSession stores a sign-in. An address that doesn't parse is left out.
 func (p *Postgres) CreateSession(ctx context.Context, s auth.NewSession) error {
-	var ip *netip.Addr
-	if a, err := netip.ParseAddr(s.IP); err == nil {
-		ip = &a
-	}
-	return p.q.CreateSession(ctx, sqlc.CreateSessionParams{IDHash: s.IDHash, UserID: s.UserID, ExpiresAt: s.ExpiresAt, Ip: ip, UserAgent: s.UserAgent})
+	return p.q.CreateSession(ctx, sqlc.CreateSessionParams{IDHash: s.IDHash, UserID: s.UserID, ExpiresAt: s.ExpiresAt, Ip: parseIP(s.IP), UserAgent: s.UserAgent})
 }
 
 // SessionByHash returns the session and its account while the session lasts and the account isn't disabled, or

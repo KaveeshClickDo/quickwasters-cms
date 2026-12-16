@@ -215,6 +215,15 @@ func (a *Admin) deleteEnquiry(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "delete this enquiry", err)
 		return
 	}
+	summary := "Deleted " + enquiryName(e.Number) + " (" + views.KindLabel(e.Kind) + ")"
+	switch n := len(e.Files); n {
+	case 0:
+	case 1:
+		summary += " and its file"
+	default:
+		summary += " and its " + strconv.Itoa(n) + " files"
+	}
+	a.record(r, "enquiry.delete", "enquiry", strconv.FormatInt(e.Number, 10), summary)
 	a.flash(w, "success", views.EnquiryTitle(e.Kind, e.Number)+" deleted.")
 	a.redirect(w, r, "/admin/enquiries")
 }

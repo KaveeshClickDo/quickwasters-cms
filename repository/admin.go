@@ -265,21 +265,22 @@ func (p *Postgres) AdminDeleteBlog(ctx context.Context, id string) (string, erro
 // ---- Staff accounts --------------------------------------------------------------
 
 // MakeAdmin makes the account with this email an owner with the given bcrypt
-// hash, enabled and unlocked, or creates it. The create-admin command uses it
-// (it's how the first owner gets in), and so does the development command for
-// its owner login.
-func (p *Postgres) MakeAdmin(ctx context.Context, name, email, hash string) (created bool, err error) {
+// hash, enabled and unlocked, or creates it, and gives its ID. The
+// create-admin command uses it (it's how the first owner gets in), and so
+// does the development command for its owner login.
+func (p *Postgres) MakeAdmin(ctx context.Context, name, email, hash string) (id string, created bool, err error) {
 	err = p.inTx(ctx, func(q *sqlc.Queries) error {
 		u, err := q.GetUserByEmail(ctx, email)
 		if err == nil {
+			id = u.ID
 			return rows(q.AdminPromoteUser(ctx, sqlc.AdminPromoteUserParams{ID: u.ID, PasswordHash: hash}))
 		}
 		if !errors.Is(notFound(err), ErrNotFound) {
 			return err
 		}
 		created = true
-		_, err = q.AdminCreateOwner(ctx, sqlc.AdminCreateOwnerParams{Name: strings.TrimSpace(name), Email: email, PasswordHash: hash})
+		id, err = q.AdminCreateOwner(ctx, sqlc.AdminCreateOwnerParams{Name: strings.TrimSpace(name), Email: email, PasswordHash: hash})
 		return err
 	})
-	return created, err
+	return id, created, err
 }

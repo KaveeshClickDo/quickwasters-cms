@@ -58,6 +58,9 @@ var Nav = []NavGroup{
 		{"/admin/blogs", "Blog posts", "book-open", "", auth.Blog},
 		{"/admin/blog-categories", "Blog categories", "folder", "", auth.Blog},
 	}},
+	{"Staff", []NavItem{
+		{"/admin/change-log", "Change log", "clock-3", "", auth.OwnerOnly},
+	}},
 }
 
 // NavFor is the side navigation u sees: the links their role may use, in the groups that have any.
