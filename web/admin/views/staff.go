@@ -89,10 +89,12 @@ type InviteLinkData struct {
 // AccountData is the account page.
 type AccountData struct {
 	User     *auth.User
+	TwoStep  repository.TwoStep
 	Devices  []repository.Device
 	Current  []byte // the hash of this device's session
 	NameForm Form
 	PassForm Form
+	CodeForm Form // new recovery codes
 }
 
 // ThisDevice reports whether a device is the one the page was opened on.

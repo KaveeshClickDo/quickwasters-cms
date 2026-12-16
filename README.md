@@ -86,7 +86,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
 | `db/` | Connecting, migrations and the start-up checks. `migrations/` creates the tables, `queries/` holds the SQL, `sqlc/` the Go generated from both, `devdata/` the made-up sample blog for development |
-| `auth/` | Passwords and sign-ins: a random key in a cookie only the admin gets, its hash in the `sessions` table, and the signed-in user |
+| `auth/` | Passwords and sign-ins: a random key in a cookie only the admin gets, its hash in the `sessions` table, and the signed-in user; roles; two-step login (TOTP codes, the secrets sealed with AES-GCM, recovery codes) |
 | `services/` | Enquiry emails and image uploads |
 | `mail/`, `storage/`, `images/` | Sending email (Resend), storing files (Google Cloud Storage, or a folder in development), image sizes (WebP) |
 | `postcodes/` | A postcode's borough, from postcodes.io |

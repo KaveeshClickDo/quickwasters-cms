@@ -15,13 +15,13 @@ select id, name, email, password_hash, role, disabled_at, locked_until
 -- name: AdminListStaff :many
 -- Every account, disabled ones too, by name (or email when there's no name).
 select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
-       u.locked_until
+       u.locked_until, u.totp_enabled_at
   from users u
  order by lower(coalesce(nullif(u.name, ''), u.email)), lower(u.email);
 
 -- name: AdminGetStaff :one
 select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
-       u.locked_until
+       u.locked_until, u.totp_enabled_at
   from users u
  where u.id = $1;
 

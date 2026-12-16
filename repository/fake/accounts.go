@@ -22,6 +22,7 @@ type Accounts struct {
 type fakeSession struct {
 	auth.NewSession
 	lastSeen time.Time
+	mfaAt    *time.Time
 }
 
 var _ repository.Accounts = (*Accounts)(nil)
@@ -72,7 +73,7 @@ func (a *Accounts) SessionByHash(_ context.Context, h []byte, now time.Time) (*a
 	}
 	for _, u := range a.Users {
 		if u.ID == s.UserID {
-			return &auth.Session{User: u.User, IDHash: h, LastSeen: s.lastSeen}, nil
+			return &auth.Session{User: u.User, IDHash: h, LastSeen: s.lastSeen, MFAAt: s.mfaAt}, nil
 		}
 	}
 	return nil, auth.ErrNoSession
@@ -137,6 +138,16 @@ func (a *Accounts) RecordFailedLogin(_ context.Context, id string, max int, lock
 		}
 	}
 	return nil, repository.ErrNotFound
+}
+
+// PassSecondStep marks a session as past two-step login, as the admin's second step does.
+func (a *Accounts) PassSecondStep(h []byte, at time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if s, ok := a.sessions[string(h)]; ok {
+		s.mfaAt = &at
+		a.sessions[string(h)] = s
+	}
 }
 
 // Sessions says how many sessions are stored.

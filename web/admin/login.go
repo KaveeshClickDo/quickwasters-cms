@@ -51,7 +51,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusUnprocessableEntity, d)
 		return
 	}
-	if !a.LoginLimit.Allow(a.clientIP(r)) || !a.LoginLimit.Allow("email:"+strings.ToLower(email)) {
+	if a.LoginLimit != nil && (!a.LoginLimit.Allow(a.clientIP(r)) || !a.LoginLimit.Allow("email:"+strings.ToLower(email))) {
 		d.Error = "Too many sign-in attempts. Please wait a few minutes and try again."
 		a.loginPage(w, r, http.StatusTooManyRequests, d)
 		return
@@ -76,7 +76,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		if acct != nil && !right && !acct.Locked(now) {
 			a.failedLogin(r, acct, now)
 		}
-		d.Error = "Wrong email address or password. After 5 wrong tries in a row, an account is locked for 15 minutes."
+		d.Error = wrongPassword
 		a.loginPage(w, r, http.StatusUnauthorized, d)
 		return
 	}
@@ -88,8 +88,8 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		a.loginPage(w, r, http.StatusInternalServerError, d)
 		return
 	}
-	a.recordAs(r, repository.AuditEntry{UserID: acct.ID, Action: "session.start", SubjectType: "user", SubjectID: acct.ID, Summary: "Signed in"})
-	httpx.Redirect(w, r, firstNonEmpty(d.Next, "/admin"), http.StatusSeeOther)
+	// The password opens only the second step; it records the sign-in.
+	httpx.Redirect(w, r, twoStepURL(d.Next), http.StatusSeeOther)
 }
 
 // logout serves POST /admin/logout: the session is deleted, so the cookie is worth nothing even if a copy is kept.

@@ -70,7 +70,7 @@ func TestPasswordReset(t *testing.T) {
 	expect(t, "the page", e.signedOut("GET", "/admin/reset", nil, link), 200, "Choose a new password", "Choose a new password for "+e.admin.Email)
 	expect(t, "an invite's page refuses it", e.signedOut("GET", "/admin/invite", nil, &http.Cookie{Name: "qw_link", Value: token}), 404, "This link has ended")
 	w = e.signedOut("POST", "/admin/reset", url.Values{"password": {"ada's new password"}, "repeat": {"ada's new password"}}, link)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin" || cookieNamed(w, auth.CookieName) == nil {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin/two-step" || cookieNamed(w, auth.CookieName) == nil {
 		t.Fatalf("setting the password: %d %q", w.Code, w.Header().Get("Location"))
 	}
 	acct, err := e.store.AccountByEmail(ctx, e.admin.Email)
@@ -80,7 +80,7 @@ func TestPasswordReset(t *testing.T) {
 	if _, err := e.store.SessionByHash(ctx, auth.Hash("ada-laptop"), time.Now()); err == nil {
 		t.Fatal("the reset kept the other device signed in")
 	}
-	if got := e.lastChange(e.admin.ID); got != "session.start: Signed in" {
+	if got := e.lastChange(e.admin.ID); got != "user.reset: Set a new password from a reset link" {
 		t.Errorf("change log: %s", got)
 	}
 	expect(t, "used twice", e.signedOut("GET", "/admin/reset/"+token, nil), 404, "This link has ended")

@@ -39,7 +39,7 @@ func TestSetEnv(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_BUCKET", "bucket")
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "key.json")
 
-	removed := setEnv("k0123456789abcdef0123456789abcdef")
+	removed := setEnv("k0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if len(removed) != 3 {
 		t.Errorf("removed %v, want the three settings that reach real services", removed)
 	}
@@ -49,7 +49,7 @@ func TestSetEnv(t *testing.T) {
 	}
 	// SITE_URL is the website's nginx, which sits in front of the CMS.
 	if !cfg.IsDev() || cfg.DatabaseURL != databaseURL || cfg.SiteURL != "http://localhost:8080" || cfg.TemplateDir != "web/templates" ||
-		cfg.Auth.JWTSecret != "k0123456789abcdef0123456789abcdef" || !cfg.PageCache ||
+		cfg.Auth.JWTSecret != "k0123456789abcdef0123456789abcdef" || len(cfg.Auth.TOTPKeyBytes()) != 32 || !cfg.PageCache ||
 		cfg.Contact.ToEmail != "office@example.test" || cfg.Contact.FromEmail != "website@example.test" ||
 		cfg.Mail.ResendAPIKey != "" || cfg.Storage.Bucket != "" || cfg.Storage.CredentialsFile != "" || cfg.SiteDir != "" {
 		t.Fatalf("settings: %+v", cfg)
@@ -63,7 +63,7 @@ func TestSetEnv(t *testing.T) {
 		}
 	}
 	t.Chdir(filepath.Join(root, "quickwasters-cms"))
-	setEnv("k0123456789abcdef0123456789abcdef")
+	setEnv("k0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if cfg, err := config.Load(); err != nil || cfg.SiteDir != websiteSite {
 		t.Fatalf("SITE_DIR next to the website: %+v %v", cfg, err)
 	}

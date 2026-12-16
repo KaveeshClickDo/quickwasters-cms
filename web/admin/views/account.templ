@@ -38,6 +38,27 @@ templ AccountPage(d AccountData) {
 					@SaveActions("Change password")
 				</form>
 			</section>
+			<section class="card">
+				<div class="card-header">
+					<div>
+						<h2>Two-step login</h2>
+						if d.TwoStep.EnabledAt != nil {
+							<p>On since { Day(*d.TwoStep.EnabledAt) }. { itoa(d.TwoStep.RecoveryLeft) } recovery codes left.</p>
+						} else {
+							<p>Not set up yet: it's set up at your next sign-in.</p>
+						}
+					</div>
+				</div>
+				if d.TwoStep.EnabledAt != nil {
+					<form class="form-grid card-body" method="post" action="/admin/account/recovery-codes">
+						@FormError(d.CodeForm.Error)
+						<p class="field-note full">New recovery codes replace the old ones, which stop working. Your password first:</p>
+						<input type="email" name="username" value={ d.User.Email } autocomplete="username" hidden readonly/>
+						@PasswordField("full", "Your password", "password_now", "current-password")
+						@SaveActions("Make new recovery codes")
+					</form>
+				}
+			</section>
 			<section class="card account-devices">
 				<div class="card-header">
 					<div>

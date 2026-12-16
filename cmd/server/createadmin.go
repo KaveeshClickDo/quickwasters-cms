@@ -20,7 +20,9 @@ import (
 // CreateAdmin is `go run . create-admin`: it asks for an email, a name and a
 // password (never taken as an argument, so it stays out of shell history) and
 // creates an owner account, or makes the account with that email an owner
-// with the new password, enabled and unlocked. It's how the first owner gets in.
+// with the new password, enabled and unlocked, and two-step login to set up
+// again. It's how the first owner gets in, and the way back for one who has
+// lost their phone and their recovery codes.
 func CreateAdmin(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -74,12 +76,12 @@ func CreateAdmin(ctx context.Context) error {
 	}
 	defer pool.Close()
 	repo := repository.NewPostgres(pool)
-	id, created, err := repo.MakeAdmin(ctx, name, email, hash)
+	id, created, err := repo.MakeAdmin(ctx, name, email, hash, true)
 	if err != nil {
 		return err
 	}
 	entry := repository.AuditEntry{Action: "user.owner", SubjectType: "user", SubjectID: id,
-		Summary: "Made " + email + " an owner with a new password, from the server's command line"}
+		Summary: "Made " + email + " an owner with a new password and two-step login to set up again, from the server's command line"}
 	if created {
 		entry.Action, entry.Summary = "user.create", "Created the owner account "+email+", from the server's command line"
 		fmt.Fprintln(os.Stderr, "Created owner account", email)

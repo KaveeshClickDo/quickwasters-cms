@@ -47,6 +47,7 @@ type Deps struct {
 	Cache      *cache.Cache // nil: no page cache
 	Log        *slog.Logger
 	Secret     []byte            // signs the forms' time stamps (JWT_SECRET)
+	TOTPKey    []byte            // seals the staff's two-step secrets (TOTP_KEY); nil: a random one (tests)
 	Mail       mail.Sender       // enquiry emails
 	Store      storage.Store     // nil: image uploads unavailable
 	Private    storage.Private   // customers' photos and videos
@@ -138,10 +139,19 @@ func NewHandler(d Deps) http.Handler {
 
 	// Development sends no email (mail.Log), so the owner is shown an invite's link instead.
 	_, emailOff := d.Mail.(mail.Log)
+	totpKey := d.TOTPKey
+	if len(totpKey) != 32 {
+		totpKey = make([]byte, 32)
+		_, _ = rand.Read(totpKey)
+	}
+	twoStepBox, err := auth.NewSecretBox(totpKey)
+	if err != nil {
+		panic(err) // a 32-byte key always makes one
+	}
 	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
 		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now,
-		ResetLimit: httpx.NewLimiter(5, time.Hour)}
+		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)
 	mux.Handle("/admin/", adminHandler)
@@ -218,6 +228,10 @@ func Run(ctx context.Context) error {
 		_, _ = rand.Read(secret)
 		log.Warn("JWT_SECRET not set: using a random one; forms opened before a restart are refused")
 	}
+	totpKey := cfg.Auth.TOTPKeyBytes()
+	if totpKey == nil { // dev only: config requires TOTP_KEY in production
+		log.Warn("TOTP_KEY not set: using a random one; two-step login set up before a restart has to be set up again")
+	}
 	var sender mail.Sender = mail.Log{Logger: log}
 	if cfg.Mail.ResendAPIKey != "" {
 		sender = &mail.Resend{APIKey: cfg.Mail.ResendAPIKey}
@@ -247,7 +261,7 @@ func Run(ctx context.Context) error {
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Enquiries: repo, Accounts: repo, AdminStore: repo,
-			Cache: pageCache, Log: log, Secret: secret, Mail: sender, Store: store, Private: private, Boroughs: boroughs}),
+			Cache: pageCache, Log: log, Secret: secret, TOTPKey: totpKey, Mail: sender, Store: store, Private: private, Boroughs: boroughs}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute, // image uploads from phones
 		WriteTimeout:      30 * time.Second,

@@ -1545,6 +1545,19 @@ form.htmx-request .when-idle {
 .login-heading p { margin: 0; color: var(--text-2); line-height: 1.5; }
 .login-card > .btn { justify-self: start; }
 .login-link { justify-self: center; color: var(--accent-text); font-size: 13px; font-weight: 600; }
+.link-button { padding: 0; border: 0; color: var(--accent-text); background: none; font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+
+/* Two-step login: the app's QR code stays black on white in either theme, with its quiet zone. */
+.two-step-card { max-width: 460px; }
+.two-step-steps { display: grid; gap: 14px; margin: 0; padding-left: 20px; color: var(--text-2); line-height: 1.5; }
+.qr-frame { width: 200px; max-width: 100%; margin: 10px 0 8px; padding: 0; border-radius: var(--radius-md); background: #ffffff; }
+.qr-code { display: block; width: 100%; height: auto; }
+.two-step-key-label { display: block; font-size: 12.5px; color: var(--text-3); }
+.two-step-key { display: inline-block; margin-top: 4px; padding: 6px 8px; border-radius: var(--radius-sm, 6px); background: var(--surface-2); color: var(--text); font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.04em; overflow-wrap: anywhere; user-select: all; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; margin: 0; padding: 14px 18px 14px 36px; border: 1px dashed var(--border); border-radius: var(--radius-md); font-size: 14px; }
+.recovery-card { display: grid; gap: 18px; max-width: 560px; padding: 22px; }
+.recovery-card .login-heading h2 { margin: 0 0 6px; font-size: 17px; }
+.recovery-card > .btn, .two-step-card > .btn { justify-self: start; }
 
 /* ==========================================================================
    Password fields: an eye button shows and hides what was typed

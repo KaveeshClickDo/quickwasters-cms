@@ -284,7 +284,7 @@ func TestAccounts(t *testing.T) {
 	p, tx := testRepo(t)
 	const email = "Repo.Test.Admin@Example.com"
 
-	id, created, err := p.MakeAdmin(ctx, "Ada Admin", email, "$2a$10$first")
+	id, created, err := p.MakeAdmin(ctx, "Ada Admin", email, "$2a$10$first", false)
 	if err != nil || !created || !validID(id) {
 		t.Fatalf("MakeAdmin (new): %q, %v, %v", id, created, err)
 	}
@@ -310,7 +310,7 @@ func TestAccounts(t *testing.T) {
 	if _, err := p.UserByID(ctx, acct.ID); !errors.Is(err, auth.ErrNoUser) {
 		t.Fatalf("disabled account keeps its session: %v", err)
 	}
-	if same, created, err := p.MakeAdmin(ctx, "", "repo.test.admin@example.com", "$2a$10$second"); err != nil || created || same != id {
+	if same, created, err := p.MakeAdmin(ctx, "", "repo.test.admin@example.com", "$2a$10$second", true); err != nil || created || same != id {
 		t.Fatalf("MakeAdmin (existing): %q, %v, %v", same, created, err)
 	}
 	// create-admin also enables the account again.
@@ -336,7 +336,7 @@ func TestStaff(t *testing.T) {
 	ctx := context.Background()
 	p, tx := testRepo(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	owner, _, err := p.MakeAdmin(ctx, "Owen Owner", "repo.test.staff.owner@example.com", "$2a$10$x")
+	owner, _, err := p.MakeAdmin(ctx, "Owen Owner", "repo.test.staff.owner@example.com", "$2a$10$x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,10 +398,14 @@ func TestStaff(t *testing.T) {
 		t.Fatalf("after the invite: %+v", m)
 	}
 
-	// Signing in is the last sign-in.
+	// The password alone isn't the last sign-in; the second step is.
 	if err := p.CreateSession(ctx, auth.NewSession{IDHash: auth.Hash("ivy-new"), UserID: id, ExpiresAt: now.Add(time.Hour), IP: "203.0.113.9", UserAgent: "Firefox"}); err != nil {
 		t.Fatal(err)
 	}
+	if m, _ := p.AdminStaffMember(ctx, id); m.LastLogin != nil {
+		t.Fatal("a last sign-in with the password alone")
+	}
+	passSecondStep(t, p, id, auth.Hash("ivy-new"), now)
 	if m, _ := p.AdminStaffMember(ctx, id); m.LastLogin == nil {
 		t.Fatal("no last sign-in")
 	}
@@ -482,7 +486,7 @@ func TestStaff(t *testing.T) {
 func TestLockOut(t *testing.T) {
 	ctx := context.Background()
 	p, tx := testRepo(t)
-	id, _, err := p.MakeAdmin(ctx, "Lou Locked", "repo.test.lock@example.com", "$2a$10$x")
+	id, _, err := p.MakeAdmin(ctx, "Lou Locked", "repo.test.lock@example.com", "$2a$10$x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,8 +528,137 @@ func TestLockOut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := p.CreateSession(ctx, auth.NewSession{IDHash: auth.Hash("lou"), UserID: id, ExpiresAt: now.Add(time.Hour)}); err != nil || failed() != 0 {
-		t.Fatalf("signing in kept %d wrong tries: %v", failed(), err)
+	if err := p.CreateSession(ctx, auth.NewSession{IDHash: auth.Hash("lou"), UserID: id, ExpiresAt: now.Add(time.Hour)}); err != nil || failed() != 3 {
+		t.Fatalf("the password alone forgot the wrong tries (%d): %v", failed(), err)
+	}
+	passSecondStep(t, p, id, auth.Hash("lou"), now)
+	if failed() != 0 {
+		t.Fatalf("signing in kept %d wrong tries", failed())
+	}
+}
+
+// passSecondStep completes a sign-in as a first code from the app does: two-step login turned on.
+func passSecondStep(t *testing.T, p *Postgres, userID string, sessionHash []byte, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	if err := p.AdminSetPendingSecret(ctx, userID, "v1:sealed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AdminEnableTwoStep(ctx, userID, auth.TOTPStep(now), nil, sessionHash, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two-step login's store: a pending secret until it's on; turned on once; a code's step and a recovery code each
+// once, each completing the session's sign-in; new recovery codes replace the old; a reset (the owner's, or
+// create-admin's) clears it all and signs the account out.
+func TestTwoStepStore(t *testing.T) {
+	ctx := context.Background()
+	p, _ := testRepo(t)
+	id, _, err := p.MakeAdmin(ctx, "Tess Two", "repo.test.twostep@example.com", "$2a$10$x", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	step := auth.TOTPStep(now)
+	mfa := func(h []byte) *time.Time {
+		t.Helper()
+		s, err := p.SessionByHash(ctx, h, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.MFAAt
+	}
+	session := func(name string) []byte {
+		t.Helper()
+		h := auth.Hash(name)
+		if err := p.CreateSession(ctx, auth.NewSession{IDHash: h, UserID: id, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+
+	if ts, err := p.AdminTwoStep(ctx, id); err != nil || ts.Secret != "" || ts.EnabledAt != nil || ts.RecoveryLeft != 0 {
+		t.Fatalf("before: %+v %v", ts, err)
+	}
+	if err := p.AdminSetPendingSecret(ctx, id, "v1:first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AdminSetPendingSecret(ctx, id, "v1:second"); err != nil {
+		t.Fatal("a pending secret can be replaced:", err)
+	}
+	one := session("tess-one")
+	if mfa(one) != nil {
+		t.Fatal("past the second step with the password alone")
+	}
+	codes := [][]byte{auth.RecoveryHash("AAAAA-11111"), auth.RecoveryHash("BBBBB-22222")}
+	if err := p.AdminEnableTwoStep(ctx, id, step, codes, one, now); err != nil {
+		t.Fatal(err)
+	}
+	if mfa(one) == nil {
+		t.Fatal("turning it on didn't complete the sign-in")
+	}
+	if err := p.AdminEnableTwoStep(ctx, id, step, nil, one, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("turned on twice: %v", err)
+	}
+	if err := p.AdminSetPendingSecret(ctx, id, "v1:third"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("its secret replaced while on: %v", err)
+	}
+	ts, err := p.AdminTwoStep(ctx, id)
+	if err != nil || ts.Secret != "v1:second" || ts.EnabledAt == nil || ts.LastStep != step || ts.RecoveryLeft != 2 {
+		t.Fatalf("on: %+v %v", ts, err)
+	}
+
+	// A step once; a later one after it.
+	two := session("tess-two")
+	if ok, err := p.AdminPassWithCode(ctx, id, step, two, now); err != nil || ok || mfa(two) != nil {
+		t.Fatalf("the setup's step again: %v %v", ok, err)
+	}
+	if ok, err := p.AdminPassWithCode(ctx, id, step+1, two, now); err != nil || !ok || mfa(two) == nil {
+		t.Fatalf("the next step: %v %v", ok, err)
+	}
+	// A recovery code once.
+	three := session("tess-three")
+	if ok, err := p.AdminPassWithRecoveryCode(ctx, id, auth.RecoveryHash("aaaaa 11111"), three, now); err != nil || !ok || mfa(three) == nil {
+		t.Fatalf("a recovery code: %v %v", ok, err)
+	}
+	four := session("tess-four")
+	if ok, err := p.AdminPassWithRecoveryCode(ctx, id, auth.RecoveryHash("AAAAA-11111"), four, now); err != nil || ok || mfa(four) != nil {
+		t.Fatalf("a recovery code twice: %v %v", ok, err)
+	}
+	if ts, _ := p.AdminTwoStep(ctx, id); ts.RecoveryLeft != 1 {
+		t.Fatalf("%d codes left", ts.RecoveryLeft)
+	}
+	if err := p.AdminNewRecoveryCodes(ctx, id, [][]byte{auth.RecoveryHash("CCCCC-33333")}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := p.AdminPassWithRecoveryCode(ctx, id, auth.RecoveryHash("BBBBB-22222"), four, now); ok {
+		t.Fatal("an old recovery code still works")
+	}
+
+	// The reset: everything goes, and every session.
+	if err := p.AdminResetTwoStep(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := p.AdminTwoStep(ctx, id); ts.Secret != "" || ts.EnabledAt != nil || ts.LastStep != 0 || ts.RecoveryLeft != 0 {
+		t.Fatalf("after the reset: %+v", ts)
+	}
+	if _, err := p.SessionByHash(ctx, one, now); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("still signed in after the reset: %v", err)
+	}
+	// create-admin resets it too, when asked.
+	passSecondStep(t, p, id, session("tess-five"), now)
+	if _, _, err := p.MakeAdmin(ctx, "", "repo.test.twostep@example.com", "$2a$10$y", false); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := p.AdminTwoStep(ctx, id); ts.EnabledAt == nil {
+		t.Fatal("the development owner's two-step login was reset")
+	}
+	if _, _, err := p.MakeAdmin(ctx, "", "repo.test.twostep@example.com", "$2a$10$z", true); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := p.AdminTwoStep(ctx, id); ts.EnabledAt != nil {
+		t.Fatal("create-admin didn't reset two-step login")
 	}
 }
 
@@ -534,11 +667,11 @@ func TestLockOut(t *testing.T) {
 func TestAuditLog(t *testing.T) {
 	ctx := context.Background()
 	p, tx := testRepo(t)
-	ann, _, err := p.MakeAdmin(ctx, "Ann Audit", "repo.test.audit.ann@example.com", "$2a$10$x")
+	ann, _, err := p.MakeAdmin(ctx, "Ann Audit", "repo.test.audit.ann@example.com", "$2a$10$x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bob, _, err := p.MakeAdmin(ctx, "", "repo.test.audit.bob@example.com", "$2a$10$x")
+	bob, _, err := p.MakeAdmin(ctx, "", "repo.test.audit.bob@example.com", "$2a$10$x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +769,7 @@ func TestAuditLog(t *testing.T) {
 func TestSessions(t *testing.T) {
 	ctx := context.Background()
 	p, tx := testRepo(t)
-	if _, _, err := p.MakeAdmin(ctx, "Sam Session", "repo.test.sessions@example.com", "$2a$10$x"); err != nil {
+	if _, _, err := p.MakeAdmin(ctx, "Sam Session", "repo.test.sessions@example.com", "$2a$10$x", false); err != nil {
 		t.Fatal(err)
 	}
 	acct, err := p.AccountByEmail(ctx, "repo.test.sessions@example.com")

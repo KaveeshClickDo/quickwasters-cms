@@ -1,0 +1,97 @@
+package views
+
+// ---- The second step of signing in ------------------------------------------------
+
+// TwoStepPage sets up an authenticator app, or asks for a code from it.
+templ TwoStepPage(d TwoStepData) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head("Two-step login", d.AssetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card two-step-card">
+					@loginBrand()
+					if d.Setup {
+						<div class="login-heading">
+							<h1>Set up two-step login</h1>
+							<p>Every account signs in with a password and a code from a phone, so a password alone can't open the admin.</p>
+						</div>
+						<ol class="two-step-steps">
+							<li>On your phone, open an authenticator app, or install one from your app store (any app for "authenticator" codes).</li>
+							<li>
+								In the app, add an account and scan this code:
+								<div class="qr-frame">
+									@d.QR
+								</div>
+								<span class="two-step-key-label">Or type this key instead:</span>
+								<code class="two-step-key">{ d.Key }</code>
+							</li>
+							<li>Type the 6-digit code the app shows.</li>
+						</ol>
+					} else {
+						<div class="login-heading">
+							<h1>Two-step login</h1>
+							<p>Type the 6-digit code your authenticator app shows for { d.Email }.</p>
+						</div>
+					}
+					<form class="form-grid" method="post" action="/admin/two-step">
+						@FormError(d.Error)
+						<input type="hidden" name="next" value={ d.Next }/>
+						@FieldSpan("full", "Code", ternary(d.Setup, "", "Lost your phone? Type one of your recovery codes instead."), "") {
+							<input name="code" required autocomplete="one-time-code" autofocus spellcheck="false" autocapitalize="characters"
+								inputmode={ ternary(d.Setup, "numeric", "text") } maxlength="20"/>
+						}
+						@SaveActions(ternary(d.Setup, "Turn on two-step login", "Continue"))
+					</form>
+					<form method="post" action="/admin/logout" class="login-link">
+						<button type="submit" class="link-button">Sign out</button>
+					</form>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+// RecoveryCodesPage shows new recovery codes once, right after two-step login is set up.
+templ RecoveryCodesPage(d RecoveryCodesData) {
+	<!DOCTYPE html>
+	<html lang="en-GB">
+		<head>
+			@head("Your recovery codes", d.AssetVersion)
+		</head>
+		<body>
+			<main class="page login-page">
+				<section class="data-card login-card two-step-card">
+					@loginBrand()
+					@recoveryCodes(d.Codes)
+					<a class="btn btn-primary" href={ templ.SafeURL(d.Next) }>I've kept them: continue</a>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+// AccountRecoveryCodes shows new recovery codes once, inside the admin.
+templ AccountRecoveryCodes(codes []string) {
+	<div class="page">
+		@PageHeader("Overview", "Your recovery codes", "Your old codes no longer work.", nil)
+		<section class="card recovery-card">
+			@recoveryCodes(codes)
+			<a class="btn btn-primary" href="/admin/account">I've kept them: back to your account</a>
+		</section>
+	</div>
+}
+
+templ recoveryCodes(codes []string) {
+	<div class="login-heading">
+		<h2>Keep these recovery codes</h2>
+		<p>If you lose your phone, each one signs you in once instead of a code from the app. Keep them somewhere safe, such as a password manager: they won't be shown again.</p>
+	</div>
+	<ol class="recovery-codes mono">
+		for _, c := range codes {
+			<li>{ c }</li>
+		}
+	</ol>
+}

@@ -17,16 +17,22 @@ func (a *Admin) accountRoutes(t *routeTable) {
 	t.handle("POST /admin/account/name", auth.AnyStaff, a.saveOwnName)
 	t.handle("POST /admin/account/password", auth.AnyStaff, a.changeOwnPassword)
 	t.handle("POST /admin/account/sign-out-others", auth.AnyStaff, a.signOutOthers)
+	t.handle("POST /admin/account/recovery-codes", auth.AnyStaff, a.newRecoveryCodes)
 }
 
 // accountPage draws the page, with a form's errors when one was refused.
 func (a *Admin) accountPage(w http.ResponseWriter, r *http.Request) {
-	a.drawAccount(w, r, http.StatusOK, views.Form{}, views.Form{})
+	a.drawAccount(w, r, http.StatusOK, views.Form{}, views.Form{}, views.Form{})
 }
 
-func (a *Admin) drawAccount(w http.ResponseWriter, r *http.Request, status int, name, pass views.Form) {
+func (a *Admin) drawAccount(w http.ResponseWriter, r *http.Request, status int, name, pass, codes views.Form) {
 	u := auth.FromContext(r.Context())
 	devices, err := a.Store.AdminDevices(r.Context(), u.ID, a.now())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	ts, err := a.Store.AdminTwoStep(r.Context(), u.ID)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -34,7 +40,7 @@ func (a *Admin) drawAccount(w http.ResponseWriter, r *http.Request, status int, 
 	if name.Values == nil {
 		name.Values = url.Values{"name": {u.Name}}
 	}
-	d := views.AccountData{User: u, Devices: devices, NameForm: name, PassForm: pass}
+	d := views.AccountData{User: u, TwoStep: ts, Devices: devices, NameForm: name, PassForm: pass, CodeForm: codes}
 	if s := auth.SessionFromContext(r.Context()); s != nil {
 		d.Current = s.IDHash
 	}
@@ -56,7 +62,7 @@ func (a *Admin) saveOwnName(w http.ResponseWriter, r *http.Request) {
 		f.Errors["name"] = "Keep it to 120 characters."
 	}
 	if f.Errors.Any() {
-		a.drawAccount(w, r, http.StatusUnprocessableEntity, f, views.Form{})
+		a.drawAccount(w, r, http.StatusUnprocessableEntity, f, views.Form{}, views.Form{})
 		return
 	}
 	if name != u.Name {
@@ -78,7 +84,7 @@ func (a *Admin) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.FromContext(r.Context())
 	refuse := func(problem string) {
-		a.drawAccount(w, r, http.StatusUnprocessableEntity, views.Form{}, views.Form{Error: problem})
+		a.drawAccount(w, r, http.StatusUnprocessableEntity, views.Form{}, views.Form{Error: problem}, views.Form{})
 	}
 	if a.LoginLimit != nil && !a.LoginLimit.Allow("password:"+u.ID) {
 		refuse("Too many tries. Please wait a few minutes and try again.")
@@ -136,4 +142,39 @@ func (a *Admin) signOutOthers(w http.ResponseWriter, r *http.Request) {
 	a.record(r, "session.end_others", "user", u.ID, "Signed out their other devices")
 	a.flash(w, "success", "You're signed out on your other devices.")
 	a.redirect(w, r, "/admin/account")
+}
+
+// newRecoveryCodes replaces the person's recovery codes, after their password, and shows the new ones once.
+func (a *Admin) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	if !readSmallForm(w, r) {
+		return
+	}
+	u := auth.FromContext(r.Context())
+	refuse := func(problem string) {
+		a.drawAccount(w, r, http.StatusUnprocessableEntity, views.Form{}, views.Form{}, views.Form{Error: problem})
+	}
+	if a.LoginLimit != nil && !a.LoginLimit.Allow("password:"+u.ID) {
+		refuse("Too many tries. Please wait a few minutes and try again.")
+		return
+	}
+	hash, err := a.Store.AdminPasswordHash(r.Context(), u.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !auth.CheckPassword(hash, r.PostFormValue("password_now")) {
+		refuse("Your password is wrong.")
+		return
+	}
+	codes := auth.NewRecoveryCodes()
+	hashes := make([][]byte, len(codes))
+	for i, c := range codes {
+		hashes[i] = auth.RecoveryHash(c)
+	}
+	if err := a.Store.AdminNewRecoveryCodes(r.Context(), u.ID, hashes); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.record(r, "user.recovery_codes", "user", u.ID, "Made new recovery codes")
+	a.page(w, r, "Your recovery codes", views.AccountRecoveryCodes(codes))
 }

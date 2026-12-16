@@ -59,20 +59,21 @@ func (q *Queries) AdminEnableStaff(ctx context.Context, id string) (int64, error
 
 const adminGetStaff = `-- name: AdminGetStaff :one
 select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
-       u.locked_until
+       u.locked_until, u.totp_enabled_at
   from users u
  where u.id = $1
 `
 
 type AdminGetStaffRow struct {
-	ID          string
-	Name        string
-	Email       string
-	Role        string
-	DisabledAt  *time.Time
-	LastLoginAt *time.Time
-	HasPassword bool
-	LockedUntil *time.Time
+	ID            string
+	Name          string
+	Email         string
+	Role          string
+	DisabledAt    *time.Time
+	LastLoginAt   *time.Time
+	HasPassword   bool
+	LockedUntil   *time.Time
+	TotpEnabledAt *time.Time
 }
 
 func (q *Queries) AdminGetStaff(ctx context.Context, id string) (AdminGetStaffRow, error) {
@@ -87,26 +88,28 @@ func (q *Queries) AdminGetStaff(ctx context.Context, id string) (AdminGetStaffRo
 		&i.LastLoginAt,
 		&i.HasPassword,
 		&i.LockedUntil,
+		&i.TotpEnabledAt,
 	)
 	return i, err
 }
 
 const adminListStaff = `-- name: AdminListStaff :many
 select u.id, u.name, u.email, u.role, u.disabled_at, u.last_login_at, (u.password_hash <> '')::bool as has_password,
-       u.locked_until
+       u.locked_until, u.totp_enabled_at
   from users u
  order by lower(coalesce(nullif(u.name, ''), u.email)), lower(u.email)
 `
 
 type AdminListStaffRow struct {
-	ID          string
-	Name        string
-	Email       string
-	Role        string
-	DisabledAt  *time.Time
-	LastLoginAt *time.Time
-	HasPassword bool
-	LockedUntil *time.Time
+	ID            string
+	Name          string
+	Email         string
+	Role          string
+	DisabledAt    *time.Time
+	LastLoginAt   *time.Time
+	HasPassword   bool
+	LockedUntil   *time.Time
+	TotpEnabledAt *time.Time
 }
 
 // Every account, disabled ones too, by name (or email when there's no name).
@@ -128,6 +131,7 @@ func (q *Queries) AdminListStaff(ctx context.Context) ([]AdminListStaffRow, erro
 			&i.LastLoginAt,
 			&i.HasPassword,
 			&i.LockedUntil,
+			&i.TotpEnabledAt,
 		); err != nil {
 			return nil, err
 		}
