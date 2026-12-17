@@ -123,10 +123,14 @@ that a boundary splits counts in the area of its centre. The data is the ONS Pos
 OpenData licence: Contains OS data © Crown copyright and database right; Contains Royal Mail data © Royal Mail
 copyright and database right; Contains National Statistics data © Crown copyright and database right.
 
-Against spam: a hidden field that people leave empty (`website`), a limit of 5 forms per 10 minutes from one
-address, and a time stamp the CMS signs: a form sent back sooner than 3 seconds after its page was drawn, or later than
-a day, is refused. The pages are static files, so nginx writes the stamp into each form as it sends the page: the
-website's forms include `GET /api/forms/stamp` (server-side includes).
+Against spam: a limit of 5 forms per 10 minutes from one address, a time stamp the CMS signs (a form sent back sooner
+than 3 seconds after its page was drawn, or later than a day, is refused), and a trap: a field people leave empty and
+bots fill in, `qw-extra`, which the website keeps out of the page's layout so that autofill doesn't fill it either. A
+form that fills the trap and passes the other checks is kept with the status Spam and its reason, and no email goes
+out for it, to the office or to the address in the form. Its visitor sees what any visitor sees, reference included,
+and one log line names the form and the reference. The office finds it under the inbox's Spam filter and can move it
+to New. The pages are static files, so nginx writes the stamp into each form as it sends the page: the website's forms
+include `GET /api/forms/stamp` (server-side includes).
 
 ## The public pages
 The blog, its 404 page and the form replies are in the new design (its blog pages): a photo banner under the header,

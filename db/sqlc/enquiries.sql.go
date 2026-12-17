@@ -436,14 +436,16 @@ func (q *Queries) AdminSetEnquiryStatus(ctx context.Context, arg AdminSetEnquiry
 }
 
 const createEnquiry = `-- name: CreateEnquiry :one
-insert into enquiries (kind, name, email, phone, postcode, borough, address, message, answers, source_page)
+insert into enquiries (kind, status, spam_reason, name, email, phone, postcode, borough, address, message, answers, source_page)
 values ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10)
+        $8, $9, $10, $11, $12)
 returning id, number
 `
 
 type CreateEnquiryParams struct {
 	Kind       string
+	Status     string
+	SpamReason string
 	Name       string
 	Email      string
 	Phone      string
@@ -462,10 +464,14 @@ type CreateEnquiryRow struct {
 
 // A message from one of the website's forms, kept before any email about it is
 // sent, so nothing a visitor sends is lost if sending fails. The borough is
-// the postcode's, when postcodes.io found it; otherwise ”.
+// the postcode's, when postcodes.io found it; otherwise ”. Its status is
+// 'new', or 'spam' with the reason when the form filled the spam trap: kept,
+// so a person caught by mistake can be found.
 func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (CreateEnquiryRow, error) {
 	row := q.db.QueryRow(ctx, createEnquiry,
 		arg.Kind,
+		arg.Status,
+		arg.SpamReason,
 		arg.Name,
 		arg.Email,
 		arg.Phone,

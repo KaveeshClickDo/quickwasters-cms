@@ -147,7 +147,8 @@ templ EnquiryPage(d EnquiryData) {
 }
 
 // EnquiryStatus shows an enquiry's status, with a button for each other
-// status: one press moves it there, and the change is noted.
+// status: one press moves it there, and the change is noted. While it's spam,
+// it also says why, when the form gave a reason (its spam trap filled).
 templ EnquiryStatus(e *repository.AdminEnquiry) {
 	<section class="card" id="enquiry-status-card" aria-labelledby="enquiry-status">
 		<header class="card-header">
@@ -155,6 +156,9 @@ templ EnquiryStatus(e *repository.AdminEnquiry) {
 			@StatusBadge(StatusOf(e.Status))
 		</header>
 		<form class="card-body status-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/status") } hx-post={ EnquiryURL(e.Number) + "/status" } hx-target="#enquiry-status-card" hx-swap="outerHTML">
+			if e.Status == repository.StatusSpam && e.SpamReason != "" {
+				<p class="spam-reason"><strong>Why it's spam:</strong> { e.SpamReason }</p>
+			}
 			<p class="muted">Move it to:</p>
 			<div class="status-buttons">
 				for _, s := range EnquiryStatuses {
@@ -279,9 +283,6 @@ templ enquiryDetails(e *repository.AdminEnquiry, canDelete bool) {
 				@detailValue("Price emailed", services.Pounds(int64(*e.PricePence))+" on "+DateTime(*e.PriceSentAt))
 			}
 			@detailValue("Photos and videos", ternary(len(e.Files) == 0, "None", itoa(len(e.Files))))
-			if e.SpamReason != "" {
-				@detailValue("Why it's spam", e.SpamReason)
-			}
 		</dl>
 		if canDelete {
 			<div class="card-footer">

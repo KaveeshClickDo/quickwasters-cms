@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"quickwasters-cms/db/sqlc"
 )
@@ -33,6 +34,8 @@ type EnquiryFile struct {
 // EnquiryInput is a checked message from one of the website's forms.
 type EnquiryInput struct {
 	Kind                                           string // KindQuote, KindContact or KindDataRequest
+	Status                                         string // StatusNew (also when ""), or StatusSpam with SpamReason
+	SpamReason                                     string // why it's spam, for the office
 	Name, Email, Phone, Postcode, Address, Message string
 	Borough                                        string   // the postcode's borough, when it was found
 	Answers                                        []Answer // every other answer, in the form's order
@@ -49,8 +52,19 @@ type Enquiries interface {
 
 var _ Enquiries = (*Postgres)(nil)
 
-// CreateEnquiry keeps the enquiry and its files' rows in one transaction.
+// CreateEnquiry keeps the enquiry and its files' rows in one transaction. A
+// form's enquiry is new, or spam with its reason.
 func (p *Postgres) CreateEnquiry(ctx context.Context, in EnquiryInput) (int64, error) {
+	status := in.Status
+	if status == "" {
+		status = StatusNew
+	}
+	if status != StatusNew && status != StatusSpam {
+		return 0, fmt.Errorf("repository: a form's enquiry can't start as %q", status)
+	}
+	if (status == StatusSpam) != (in.SpamReason != "") {
+		return 0, errors.New("repository: spam needs its reason, and only spam has one")
+	}
 	answers := in.Answers
 	if answers == nil {
 		answers = []Answer{}
@@ -62,7 +76,8 @@ func (p *Postgres) CreateEnquiry(ctx context.Context, in EnquiryInput) (int64, e
 	var number int64
 	err = p.inTx(ctx, func(q *sqlc.Queries) error {
 		row, err := q.CreateEnquiry(ctx, sqlc.CreateEnquiryParams{
-			Kind: in.Kind, Name: in.Name, Email: in.Email, Phone: in.Phone, Postcode: in.Postcode, Borough: in.Borough,
+			Kind: in.Kind, Status: status, SpamReason: in.SpamReason,
+			Name: in.Name, Email: in.Email, Phone: in.Phone, Postcode: in.Postcode, Borough: in.Borough,
 			Address: in.Address, Message: in.Message, Answers: raw, SourcePage: in.SourcePage,
 		})
 		if err != nil {

@@ -274,6 +274,39 @@ func TestEnquiryStatusAndNotes(t *testing.T) {
 	expect(t, "former staff", e.get(page), 200, "Former staff", "Called back")
 }
 
+// A form that filled the spam trap arrives as spam: out of the inbox but under
+// its filter, its status saying why, until the office moves it out of spam.
+func TestSpamFromTheTrap(t *testing.T) {
+	e := setup(t)
+	reason := "The form's hidden spam trap was filled in."
+	n := e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "Caught Bymistake", Email: "real@example.com",
+		Message: "Please call me back", SourcePage: "/contact-us/", Status: repository.StatusSpam, SpamReason: reason})
+	page := "/admin/enquiries/" + strconv.FormatInt(n, 10)
+	if strings.Contains(e.get("/admin/enquiries").Body.String(), "Caught Bymistake") {
+		t.Error("spam from the trap is in the inbox")
+	}
+	expect(t, "spam filter", e.get("/admin/enquiries?status=spam"), 200, "Caught Bymistake", "1 enquiry")
+	if c, err := e.store.AdminCountNewEnquiries(context.Background()); err != nil || c != 0 {
+		t.Errorf("new enquiries = %d (%v): spam counts as new", c, err)
+	}
+	w := e.get(page)
+	expect(t, "while spam", w, 200, ">Spam<", "Why it", "spam trap was filled in.")
+	if strings.Index(w.Body.String(), "spam trap was filled in.") > strings.Index(w.Body.String(), "Move it to:") {
+		t.Error("the reason isn't with the status")
+	}
+
+	// Moved to New: the reason goes with the status, in the answer HTMX swaps in and on the page, and it's in the inbox.
+	w = e.do("POST", page+"/status", url.Values{"status": {"new"}})
+	expect(t, "to new", w, 200, "Moved to New.", ">New<", "Status changed from Spam to New.")
+	if strings.Contains(w.Body.String(), "spam trap") {
+		t.Error("the status card still says why it's spam")
+	}
+	if strings.Contains(e.get(page).Body.String(), "spam trap") {
+		t.Error("the page still says why it's spam")
+	}
+	expect(t, "in the inbox", e.get("/admin/enquiries"), 200, "Caught Bymistake")
+}
+
 // flashOf is the toast a response leaves for the next page.
 func flashOf(t *testing.T, w *httptest.ResponseRecorder) views.Flash {
 	t.Helper()
