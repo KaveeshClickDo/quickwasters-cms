@@ -131,11 +131,39 @@ func TestBlogPages(t *testing.T) {
 		t.Fatalf("LatestBlogs: %+v, %v", latest, err)
 	}
 
+	// The search: every word, in the title, summary or text (not its tags), of
+	// published posts only, newest first; the words' own wildcards are plain.
+	for _, c := range []struct {
+		query string
+		total int
+		first string
+	}{
+		{"garden", 1, "garden-waste"},
+		{"POST  old", 2, "old-bed"},
+		{"text.", 3, "garden-waste"},
+		{"about old-sofa.", 1, "old-sofa"},
+		{"<p>", 0, ""},
+		{"%", 0, ""},
+		{"draft-post", 0, ""},
+		{"next-week", 0, ""},
+		{"   ", 0, ""},
+	} {
+		found, total, err := p.SearchBlogs(ctx, c.query, 10, 0)
+		if err != nil || total != c.total || len(found) != c.total || (c.total > 0 && found[0].Slug != c.first) {
+			t.Fatalf("SearchBlogs(%q): %+v, %d, %v", c.query, found, total, err)
+		}
+	}
+	if found, total, err := p.SearchBlogs(ctx, "text", 1, 1); err != nil || total != 3 || len(found) != 1 || found[0].Slug != "old-bed" {
+		t.Fatalf("SearchBlogs page 2: %+v, %d, %v", found, total, err)
+	}
+
 	// Only categories with a published post: not Empty, nor one whose only post is a draft.
 	draftsOnly := addCategory(t, p, "Drafts only", "drafts-only")
 	exec(t, tx, "update blog_posts set category_id = $2 where id = $1", draft, draftsOnly)
 	cats, err := p.BlogCategories(ctx)
-	if err != nil || len(cats) != 2 || cats[0].Slug != "furniture" || cats[0].Description != "Furniture removal." || cats[1].Slug != "garden" {
+	// Most posts first, with how many (garden-waste counts in Furniture too).
+	if err != nil || len(cats) != 2 || cats[0].Slug != "furniture" || cats[0].Description != "Furniture removal." || cats[0].PostCount != 3 ||
+		cats[1].Slug != "garden" || cats[1].PostCount != 1 {
 		t.Fatalf("BlogCategories: %+v, %v", cats, err)
 	}
 	exec(t, tx, "update blog_categories set seo_title = 'Garden waste tips', meta_description = 'Garden posts.' where id = $1", garden)

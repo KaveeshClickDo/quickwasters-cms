@@ -25,6 +25,28 @@ select count(*)
         or exists (select 1 from blog_post_categories pc
                     where pc.post_id = b.id and pc.category_id = sqlc.narg('category_id')::uuid));
 
+-- name: SearchBlogs :many
+-- The blog's search (/blog/?s=): published posts whose title, summary or text
+-- (without its tags) holds every word. patterns are lower-case "%word%", with
+-- the words' own wildcards escaped. Newest first.
+select b.id, b.title, b.slug, b.summary, b.cover_image_url,
+       coalesce(b.published_at, b.created_at) as published_at,
+       c.id as category_id, c.name as category_name, c.slug as category_slug
+  from blog_posts b
+  join blog_categories c on c.id = b.category_id
+ where b.status = 'published' and b.published_at <= now()
+   and lower(b.title || ' ' || b.summary || ' ' || regexp_replace(b.content, '<[^>]*>', ' ', 'g'))
+       like all (sqlc.arg('patterns')::text[])
+ order by b.published_at desc, b.id
+ limit sqlc.arg('limit')::int offset sqlc.arg('offset')::int;
+
+-- name: CountSearchBlogs :one
+select count(*)
+  from blog_posts b
+ where b.status = 'published' and b.published_at <= now()
+   and lower(b.title || ' ' || b.summary || ' ' || regexp_replace(b.content, '<[^>]*>', ' ', 'g'))
+       like all (sqlc.arg('patterns')::text[]);
+
 -- name: GetBlogBySlug :one
 select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
