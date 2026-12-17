@@ -1365,10 +1365,9 @@ tr.is-clickable {
     color: #fff;
     background: transparent;
   }
-  .mobile-header .brand-mark {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+  .mobile-header .brand-logo img {
+    width: auto;
+    height: 38px;
   }
   .mobile-theme-toggle {
     width: 36px;

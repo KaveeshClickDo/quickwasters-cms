@@ -139,10 +139,9 @@ templ Page(shell Shell, collapsed bool) {
 						<button type="button" data-nav-open aria-label="Open navigation">
 							@Icon("menu", 20)
 						</button>
-						<div class="brand-mark">
-							@Icon("trash-2", 15)
+						<div class="brand-logo">
+							<img src={ "/admin/static/images/logo.webp?v=" + shell.AssetVersion } alt="Quick Wasters admin" width="219" height="76"/>
 						</div>
-						<span>Quick Wasters admin</span>
 						<button class="mobile-theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark mode">
 							@themeIcons()
 						</button>
