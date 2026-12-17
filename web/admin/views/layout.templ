@@ -73,9 +73,8 @@ templ Page(shell Shell, collapsed bool) {
 						<div class="brand-mark">
 							@Icon("trash-2", 18)
 						</div>
-						<div class="brand-copy">
-							<strong>Quick Wasters</strong>
-							<span>Content admin</span>
+						<div class="brand-logo">
+							<img src={ "/admin/static/images/logo.webp?v=" + shell.AssetVersion } alt="Quick Wasters" width="219" height="76"/>
 						</div>
 						<button class="mobile-close" type="button" data-nav-close aria-label="Close navigation">
 							@Icon("x", 18)

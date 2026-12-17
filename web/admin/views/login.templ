@@ -15,7 +15,7 @@ templ LoginPage(d LoginData) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card">
-					@loginBrand()
+					@loginBrand(d.AssetVersion)
 					<form class="form-grid" method="post" action="/admin/login">
 						@FormError(d.Error)
 						<input type="hidden" name="next" value={ d.Next }/>

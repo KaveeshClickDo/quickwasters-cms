@@ -2,14 +2,13 @@ package views
 
 // ---- The pages an emailed link opens ---------------------------------------------
 
-templ loginBrand() {
+templ loginBrand(assetVersion string) {
 	<div class="brand">
 		<div class="brand-mark">
 			@Icon("trash-2", 18)
 		</div>
-		<div class="brand-copy">
-			<strong>Quick Wasters</strong>
-			<span>Content admin</span>
+		<div class="brand-logo">
+			<img src={ "/admin/static/images/logo.jpg?v=" + assetVersion } alt="Quick Wasters" width="219" height="76"/>
 		</div>
 	</div>
 }
@@ -24,7 +23,7 @@ templ SetPasswordPage(d SetPasswordData) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card">
-					@loginBrand()
+					@loginBrand(d.AssetVersion)
 					<div class="login-heading">
 						<h1>{ d.Title }</h1>
 						<p>{ d.Intro }</p>
@@ -53,7 +52,7 @@ templ LinkEndedPage(assetVersion, ask string) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card">
-					@loginBrand()
+					@loginBrand(assetVersion)
 					<div class="login-heading">
 						<h1>This link has ended</h1>
 						<p>A link from our emails works once, for a limited time. { ask }</p>
@@ -80,7 +79,7 @@ templ ForgotPage(d ForgotData) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card">
-					@loginBrand()
+					@loginBrand(d.AssetVersion)
 					<div class="login-heading">
 						<h1>Forgot your password?</h1>
 						<p>Write your email address and we'll send you a link to choose a new one.</p>
@@ -109,7 +108,7 @@ templ ForgotSentPage(assetVersion, email string) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card">
-					@loginBrand()
+					@loginBrand(assetVersion)
 					<div class="login-heading">
 						<h1>Check your email</h1>
 						<p>If an account has the address { email }, we've emailed it a link to choose a new password. The link works once, for an hour.</p>
