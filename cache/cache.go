@@ -156,7 +156,11 @@ func (c *Cache) Middleware(allow func(path string) bool) func(http.Handler) http
 			rec := &recorder{header: http.Header{}, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
 			ct := rec.header.Get("Content-Type")
+			// A page may keep itself out (Cache-Control: no-store or private), as
+			// the blog's search results do: each search would be an entry.
+			cc := strings.ToLower(rec.header.Get("Cache-Control"))
 			if rec.status != http.StatusOK || rec.header.Get("Set-Cookie") != "" ||
+				strings.Contains(cc, "no-store") || strings.Contains(cc, "private") ||
 				!(strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/xml")) {
 				rec.flush(w)
 				return

@@ -19,6 +19,9 @@ func page(calls *atomic.Int64) http.Handler {
 			w.WriteHeader(http.StatusNotFound)
 		case "/json":
 			w.Header().Set("Content-Type", "application/json")
+		case "/no-store", "/private":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", strings.TrimPrefix(r.URL.Path, "/"))
 		default:
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		}
@@ -71,6 +74,8 @@ func TestNeverCached(t *testing.T) {
 		{"not on the allow-list", "GET", "/contact-us/", nil},
 		{"error response", "GET", "/missing", nil},
 		{"not html or xml", "GET", "/json", nil},
+		{"Cache-Control: no-store", "GET", "/no-store", nil},
+		{"Cache-Control: private", "GET", "/private", nil},
 	} {
 		before := calls.Load()
 		do(h, tc.method, tc.target, tc.mod)
