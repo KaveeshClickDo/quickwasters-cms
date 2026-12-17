@@ -8,7 +8,12 @@ templ loginBrand(assetVersion string) {
 			@Icon("trash-2", 18)
 		</div>
 		<div class="brand-logo">
-			<img src={ "/admin/static/images/logo.jpg?v=" + assetVersion } alt="Quick Wasters" width="219" height="76"/>
+			<span class="when-light">
+				<img src={ "/admin/static/images/logo.jpg?v=" + assetVersion } alt="Quick Wasters" width="219" height="76"/>
+			</span>
+			<span class="when-dark">
+				<img src={ "/admin/static/images/logo.webp?v=" + assetVersion } alt="Quick Wasters" width="219" height="76"/>
+			</span>
 		</div>
 	</div>
 }
