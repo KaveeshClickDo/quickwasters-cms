@@ -47,14 +47,15 @@ func (h *Handlers) clientIP(r *http.Request) string {
 }
 
 // render fills the shared parts of PageData and draws a page. A page that
-// names no body class gets the theme's plain page's ("page").
+// names no body class is a plain page in the blog's look: a banner with its
+// heading, then its text (the 404, error and form result pages).
 func (h *Handlers) render(w http.ResponseWriter, r *http.Request, status int, page string, d PageData) {
 	d.Site = SiteFor(h.Config, r)
 	if d.Meta.Title == "" {
 		d.Meta = DefaultMeta(h.Config.SiteURL + r.URL.Path)
 	}
 	if d.BodyClass == "" {
-		d.BodyClass = "page"
+		d.BodyClass = "qw-blog qw-simple"
 	}
 	h.Views.Render(w, status, page, d)
 }

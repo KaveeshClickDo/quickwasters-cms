@@ -32,6 +32,7 @@ type BlogCard struct {
 type Content interface {
 	LatestBlogs(ctx context.Context, limit int) ([]BlogCard, error)
 	ListBlogs(ctx context.Context, categoryID *string, limit, offset int) ([]BlogCard, int, error)
+	SearchBlogs(ctx context.Context, query string, limit, offset int) ([]BlogCard, int, error)
 	BlogCategories(ctx context.Context) ([]BlogCategory, error)
 	BlogCategoryBySlug(ctx context.Context, slug string) (*BlogCategory, error)
 	BlogBySlug(ctx context.Context, slug string) (*Blog, error)

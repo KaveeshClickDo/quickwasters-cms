@@ -1,32 +1,64 @@
-{{/* Pieces the pages share, in the theme's markup. */}}
+{{/* Pieces the pages share, in the new design's markup (its blog pages). */}}
 
-{{/* The green band with the page's H1: a dict with Heading and, optionally, Intro. */}}
-{{define "page-header"}}<div class="page-header"><div class="container"><div class="row"><div class="col-md-12">
-<h1>{{.Heading}}</h1>
-{{with .Intro}}<p>{{.}}</p>
-{{end}}</div></div></div></div>
+{{/* A banner: the website's photo (parts/blog-banner.html) under a dark wash,
+     the content given, and the design's wave at the foot. */}}
+{{define "blog-wave"}}<svg class="qw-blog-hero-wave" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="qw-blog-wave-green" d="M0,48 C360,100 940,97 1440,6 L1440,100 L0,100 Z"/><path class="qw-blog-wave-white" d="M0,58 C360,108 940,105 1440,34 L1440,100 L0,100 Z"/></svg>
 {{end}}
 
-{{/* One post in a grid of cards: a dict with Card (a BlogCard) and Sub, set
-     when the cards sit under an H2 of their own. */}}
-{{define "blog-card"}}{{$c := .Card}}<div class="col-sm-6 col-md-4">
-<article class="blog-card">
-{{with $c.ImageURL}}<a class="blog-card-image" href="/{{$c.Slug}}/" tabindex="-1" aria-hidden="true"><img src="{{.}}" alt="" loading="lazy" decoding="async"></a>
-{{end}}<div class="blog-card-body">
-{{if .Sub}}<h3 class="blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h3>{{else}}<h2 class="blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h2>{{end}}
-<p class="blog-card-meta"><time datetime="{{localdate $c.PublishedAt "2006-01-02"}}">{{localdate $c.PublishedAt "2 January 2006"}}</time></p>
-<a class="blog-card-more" href="/{{$c.Slug}}/">Read More<span class="sr-only">: {{$c.Title}}</span></a>
+{{/* A plain page's banner, with its H1: a dict with Heading. */}}
+{{define "simple-hero"}}<section class="qw-blog-hero qw-simple-hero" aria-labelledby="qw-simple-title">
+{{include "/parts/blog-banner.html"}}
+<div class="qw-container qw-blog-hero-content">
+<h1 class="qw-blog-hero-title" id="qw-simple-title">{{.Heading}}</h1>
+</div>
+{{template "blog-wave"}}</section>
+{{end}}
+
+{{/* One post in a grid of cards: a dict with Card (a BlogCard), Badge (the
+     category to show, when not the post's own) and Sub, set when the cards sit
+     under an H2 of their own. */}}
+{{define "blog-card"}}{{$c := .Card}}<article class="qw-blog-card">
+<a class="qw-blog-card-media" href="/{{$c.Slug}}/" tabindex="-1" aria-hidden="true">{{with $c.ImageURL}}<img src="{{.}}" alt="" loading="lazy" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 560px) 92vw, (max-width: 999px) 46vw, 360px"{{end}}>{{end}}<span class="qw-blog-card-badge">{{or .Badge $c.CategoryName "Blog"}}</span></a>
+<div class="qw-blog-card-body">
+<div class="qw-blog-card-date">{{icon "calendar"}}<time datetime="{{localdate $c.PublishedAt "2006-01-02"}}">{{localdate $c.PublishedAt "02 Jan 2006"}}</time></div>
+{{if .Sub}}<h3 class="qw-blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h3>{{else}}<h2 class="qw-blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h2>{{end}}
+{{with $c.Summary}}<p class="qw-blog-card-excerpt">{{.}}</p>
+{{end}}<a class="qw-blog-card-link" href="/{{$c.Slug}}/" aria-label="Read more: {{$c.Title}}">Read More {{icon "arrowRight"}}</a>
 </div>
 </article>
-</div>
 {{end}}
 
-{{/* The numbered pages of a list: a Pager. */}}
-{{define "pager"}}{{if gt .Total 1}}<nav class="blog-pages" aria-label="Pages">
-{{with .PrevURL}}<a href="{{.}}" rel="prev">Previous</a>
-{{end}}{{range .Links}}{{if .Gap}}<span>…</span>
-{{else if eq .Number $.Current}}<span aria-current="page">{{.Number}}</span>
-{{else}}<a href="{{.URL}}">{{.Number}}</a>
-{{end}}{{end}}{{with .NextURL}}<a href="{{.}}" rel="next">Next</a>
+{{/* The numbered pages of a list: a Pager. Each page is a link of its own. */}}
+{{define "pager"}}{{if gt .Total 1}}<nav class="qw-blog-pagination" aria-label="Pages">
+{{with .PrevURL}}<a class="qw-blog-page" href="{{.}}" rel="prev" aria-label="Previous page">{{icon "chevronLeft"}}</a>
+{{else}}<span class="qw-blog-page qw-blog-page-off" aria-hidden="true">{{icon "chevronLeft"}}</span>
+{{end}}{{range .Links}}{{if .Gap}}<span class="qw-blog-page-gap" aria-hidden="true">…</span>
+{{else if eq .Number $.Current}}<span class="qw-blog-page" aria-current="page">{{.Number}}</span>
+{{else}}<a class="qw-blog-page" href="{{.URL}}" aria-label="Page {{.Number}}">{{.Number}}</a>
+{{end}}{{end}}{{with .NextURL}}<a class="qw-blog-page" href="{{.}}" rel="next" aria-label="Next page">{{icon "chevronRight"}}</a>
+{{else}}<span class="qw-blog-page qw-blog-page-off" aria-hidden="true">{{icon "chevronRight"}}</span>
 {{end}}</nav>
 {{end}}{{end}}
+
+{{/* The sidebar's categories: a dict with Categories (those with posts, most
+     first) and Current (the slug of the category on show, or ""). */}}
+{{define "blog-sidebar-categories"}}{{with .Categories}}<div class="qw-blog-sidebar-box">
+<h2>{{icon "book"}}Blog Categories</h2>
+<ul class="qw-blog-categories-list">
+{{range .}}<li><a href="/category/{{.Slug}}/"{{if eq .Slug $.Current}} aria-current="page"{{end}}><span class="qw-blog-category-name">{{caticon .Name}}{{.Name}}</span><span class="qw-blog-category-count">({{.PostCount}})</span></a></li>
+{{end}}</ul>
+</div>
+{{end}}{{end}}
+
+{{/* The sidebar's newest posts: a dict with Recent. */}}
+{{define "blog-sidebar-recent"}}{{with .Recent}}<div class="qw-blog-sidebar-box">
+<h2>{{icon "recent"}}Recent Posts</h2>
+<ul class="qw-blog-popular-list">
+{{range .}}<li><a href="/{{.Slug}}/">{{with .ImageURL}}<img src="{{.}}" alt="" loading="lazy" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="64px"{{end}}>{{else}}<span class="qw-blog-popular-placeholder" aria-hidden="true"></span>{{end}}<span>{{.Title}}</span>{{icon "chevronRight"}}</a></li>
+{{end}}</ul>
+</div>
+{{end}}{{end}}
+
+{{/* Back to the top of a long page (the website's qw-blog.js shows it). */}}
+{{define "blog-top"}}<button type="button" class="qw-scroll-top" aria-label="Back to top">{{icon "backToTop"}}</button>
+{{end}}

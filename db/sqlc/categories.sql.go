@@ -40,14 +40,17 @@ func (q *Queries) GetBlogCategoryBySlug(ctx context.Context, slug string) (GetBl
 }
 
 const listBlogCategories = `-- name: ListBlogCategories :many
-select c.id, c.name, c.slug, c.description
+select c.id, c.name, c.slug, c.description, n.posts::int as post_count
   from blog_categories c
- where exists (select 1 from blog_posts b
-                where b.status = 'published' and b.published_at <= now()
-                  and (b.category_id = c.id
-                       or exists (select 1 from blog_post_categories pc
-                                   where pc.post_id = b.id and pc.category_id = c.id)))
- order by c.name
+  cross join lateral (
+        select count(*) as posts
+          from blog_posts b
+         where b.status = 'published' and b.published_at <= now()
+           and (b.category_id = c.id
+                or exists (select 1 from blog_post_categories pc
+                            where pc.post_id = b.id and pc.category_id = c.id))) n
+ where n.posts > 0
+ order by n.posts desc, c.name
 `
 
 type ListBlogCategoriesRow struct {
@@ -55,10 +58,11 @@ type ListBlogCategoriesRow struct {
 	Name        string
 	Slug        string
 	Description string
+	PostCount   int32
 }
 
 // The categories the blog pages link to: those with a published post (as its
-// main category or one of its others), by name.
+// main category or one of its others), with how many, most posts first.
 func (q *Queries) ListBlogCategories(ctx context.Context) ([]ListBlogCategoriesRow, error) {
 	rows, err := q.db.Query(ctx, listBlogCategories)
 	if err != nil {
@@ -73,6 +77,7 @@ func (q *Queries) ListBlogCategories(ctx context.Context) ([]ListBlogCategoriesR
 			&i.Name,
 			&i.Slug,
 			&i.Description,
+			&i.PostCount,
 		); err != nil {
 			return nil, err
 		}

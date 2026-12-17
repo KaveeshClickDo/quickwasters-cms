@@ -1,9 +1,10 @@
-{{define "content"}}<div class="entry-content simple-page">
-{{if and .Page .Page.Gone}}{{template "page-header" (dict "Heading" "Page removed")}}<div class="container">
+{{define "content"}}{{if and .Page .Page.Gone}}{{template "simple-hero" (dict "Heading" "Page removed")}}<section class="qw-simple-body">
+<div class="qw-container">
 <p>The page that was at this address has been removed.</p>
-{{else}}{{template "page-header" (dict "Heading" "Page not found")}}<div class="container">
+{{else}}{{template "simple-hero" (dict "Heading" "Page not found")}}<section class="qw-simple-body">
+<div class="qw-container">
 <p>The page you were looking for isn't here. It may have moved.</p>
 {{end}}<p><a href="/">Go to the home page</a> or <a href="/blog/">read the blog</a>.</p>
 </div>
-</div>
+</section>
 {{end}}

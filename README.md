@@ -127,19 +127,27 @@ a day, is refused. The pages are static files, so nginx writes the stamp into ea
 website's forms include `GET /api/forms/stamp` (server-side includes).
 
 ## The public pages
-The blog, its 404 page and the form replies use the old site's theme markup, so they look like the website's pages.
-The layout (`web/templates/layout/layout.html`) prints include lines for the website's parts, which nginx fills in:
-`head.html` (the theme's stylesheets, the blog's own, and the header and footer's) and `schema.html` in the head,
-then `header.html`, the page in `<main id="qw-main">` (where the header's "Skip to main content" link goes), and
-`footer.html`. A post adds `blog-quote.html`, the quote box under it, and `blog-sidebar.html`, the picture in its
-sidebar. The parts are files of `quickwasters-website` and are edited there.
+The blog, its 404 page and the form replies are in the new design (its blog pages): a photo banner under the header,
+then on the blog the category buttons, the search, the post cards and page numbers, and a sidebar with the
+categories, a quote card and the newest posts. The layout (`web/templates/layout/layout.html`) prints include lines
+for the website's parts, which nginx fills in: `head.html` (the design's fonts and styles, and the blog's script)
+and `schema.html` in the head, then `header.html`, the page in `<main id="qw-main">` (where the header's "Skip to
+main content" link goes), and `footer.html`. The pages add `blog-banner.html`, the banner's photo; the blog's
+sidebar `blog-sidebar.html`, the quote card; and a post `blog-quote.html`, the quote box under it. The parts are
+files of `quickwasters-website` and are edited there, with the blog's styles (`site/assets/css/blog.css`). The
+icons are the design's, in `web/icons.go`.
+
+The blog's search is at `/blog/?s=words`, the address WordPress used: posts whose title, summary or text holds
+every word, newest first, with page numbers (`/blog/page/2/?s=words`). Its pages are kept out of search engines
+and out of the page cache.
 
 Each page writes its own search tags:
 - titles such as `Blog - Quick Wasters` and `Blog - Page 2 - Quick Wasters`; a post or category uses its own SEO title
   and description when it has one (a title ending in the old spelling, "- Quickwasters", is spelled the site's way);
 - `max-image-preview:large` for pages search engines may show, and `noindex` for posts marked "hide from Google",
-  categories with no posts, the 404 page and the form replies;
-- structured data (JSON-LD): BlogPosting on a post, CollectionPage on `/blog/` and the categories, and a
+  categories with no posts, searches, the 404 page and the form replies;
+- structured data (JSON-LD): BlogPosting on a post, CollectionPage on `/blog/` and the categories, SearchResultsPage
+  on a search, and a
   BreadcrumbList. They point to the business and the website by id (`https://www.quickwasters.co.uk/#organization`
   and `…/#website`), which the website's `schema.html` describes. Schema pasted into a post isn't printed.
 

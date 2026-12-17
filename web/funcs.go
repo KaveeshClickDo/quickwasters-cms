@@ -75,6 +75,9 @@ func Funcs(tz *time.Location, images ImageVariants) template.FuncMap {
 			return t.Format("January ") + ordinal(t.Day()) + t.Format(", 2006")
 		},
 		"imgset": images.Srcset,
+		// The blog's icons (icons.go): one by name, or a category's.
+		"icon":    func(name string) template.HTML { return blogIcons[name] },
+		"caticon": categoryIcon,
 	}
 }
 

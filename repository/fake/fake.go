@@ -46,6 +46,32 @@ func (f *Content) ListBlogs(_ context.Context, categoryID *string, limit, offset
 	return all, total, f.Err
 }
 
+// SearchBlogs keeps the posts whose title or summary holds every word.
+func (f *Content) SearchBlogs(_ context.Context, query string, limit, offset int) ([]repository.BlogCard, int, error) {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return nil, 0, f.Err
+	}
+	var all []repository.BlogCard
+	for _, b := range f.Blogs {
+		text := strings.ToLower(b.Title + " " + b.Summary)
+		ok := true
+		for _, w := range words {
+			ok = ok && strings.Contains(text, w)
+		}
+		if ok {
+			all = append(all, b.BlogCard)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].PublishedAt.After(all[j].PublishedAt) })
+	total := len(all)
+	all = all[min(offset, len(all)):]
+	if len(all) > limit {
+		all = all[:limit]
+	}
+	return all, total, f.Err
+}
+
 func (f *Content) BlogCategories(context.Context) ([]repository.BlogCategory, error) {
 	return f.BlogCats, f.Err
 }

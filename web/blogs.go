@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,10 +16,11 @@ import (
 )
 
 // The blog keeps the current site's addresses: /blog/ and /blog/page/2/ for
-// the list, /category/name/ (and /category/name/page/2/) for a category, and
-// /post-name/ for a post (served through Fallback). Its pages use the theme's
-// markup and the website's shared parts, so they look like the rest of the
-// site.
+// the list, /category/name/ (and /category/name/page/2/) for a category,
+// /blog/?s=words for a search (WordPress's own), and /post-name/ for a post
+// (served through Fallback). Its pages are the new design's (its blog pages),
+// drawn here from the database, with the website's shared parts: the header
+// and footer, the banner's photo, the quote box and the sidebar's quote card.
 
 // Posts a page. The old /blog/ showed 12 before its "Load More" button, and the
 // old category pages 10 a page, so each of their page addresses (/category/
@@ -38,17 +40,54 @@ func perPage(catID *string) int {
 }
 
 // blogDescription is the description of /blog/ (the old one was the page's
-// text run together).
-const blogDescription = "Tips and guides on rubbish removal, recycling and clearing homes and businesses in London, from Quick Wasters."
+// text run together); blogHeading and blogIntro are the design's banner text.
+const (
+	blogDescription = "Tips and guides on rubbish removal, recycling and clearing homes and businesses in London, from Quick Wasters."
+	blogHeading     = "Our Blog"
+	blogIntro       = "Helpful tips, waste clearance guides, recycling advice and the latest news from Quick Wasters."
+)
+
+// blogPills is how many categories the buttons above the cards offer: those
+// with most posts. The design has five, with short names of its own; four of
+// the site's longer ones fill its one row. The sidebar lists them all.
+const blogPills = 4
+
+// blogRecent is how many of the newest posts the sidebar shows.
+const blogRecent = 5
 
 // BlogsPage is the view model of pages/blog-list.html (the list and category pages).
 type BlogsPage struct {
-	Heading    string // the H1: "Blog", or the category's name
-	Intro      string // the category's description
+	Heading    string // the H1: "Our Blog", the category's name, or "Search results"
+	Intro      string // the line under it: the design's, or the category's description
 	Blogs      []repository.BlogCard
-	Categories []repository.BlogCategory // those with posts, for the links under the list
-	Category   *repository.BlogCategory  // nil on /blog/
+	Categories []repository.BlogCategory // those with posts, most posts first: the sidebar
+	Pills      []repository.BlogCategory // the first blogPills of them: the buttons above the cards
+	Category   *repository.BlogCategory  // nil on /blog/ and the search
+	Search     string                    // the words searched for, on /blog/?s=
+	Total      int                       // the posts the list or the search holds
+	Recent     []repository.BlogCard     // the newest posts, in the sidebar
 	Pager      Pager
+}
+
+// withQuery adds a search to every address of a pager.
+func (p Pager) withQuery(q string) Pager {
+	if q == "" {
+		return p
+	}
+	add := func(u string) string {
+		if u == "" {
+			return ""
+		}
+		return u + "?s=" + url.QueryEscape(q)
+	}
+	p.PrevURL, p.NextURL = add(p.PrevURL), add(p.NextURL)
+	links := make([]PageLink, len(p.Links))
+	for i, l := range p.Links {
+		l.URL = add(l.URL)
+		links[i] = l
+	}
+	p.Links = links
+	return p
 }
 
 // Pager is the numbered pagination.
@@ -129,8 +168,9 @@ func (h *Handlers) listPage(w http.ResponseWriter, r *http.Request, base string)
 	return n, true
 }
 
-// Blogs serves GET /blog/ and /blog/page/{n}/. The posts' first addresses
-// were /blog/?p=N: those go to the post, by the redirects table.
+// Blogs serves GET /blog/ and /blog/page/{n}/, and the search, /blog/?s=. The
+// posts' first addresses were /blog/?p=N: those go to the post, by the
+// redirects table.
 func (h *Handlers) Blogs(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("n") == "" && r.URL.Query().Get("p") != "" && h.redirectRule(w, r, ruleAddress(r.URL)) {
 		return
@@ -148,23 +188,29 @@ func (h *Handlers) BlogCategory(w http.ResponseWriter, r *http.Request) {
 	h.blogList(w, r, cat)
 }
 
-// blogList draws a page of /blog/ (cat is nil) or of a category. A category
-// without its own SEO title or description uses its name, and its description
-// or a sentence made from its name. A category with no posts is kept out of
-// search.
+// blogList draws a page of /blog/ (cat is nil), of a category, or of a search
+// (/blog/?s=). A category without its own SEO title or description uses its
+// name, and its description or a sentence made from its name. A category with
+// no posts, and every search, is kept out of search engines; a search is kept
+// out of the page cache too, as each would be an entry.
 func (h *Handlers) blogList(w http.ResponseWriter, r *http.Request, cat *repository.BlogCategory) {
 	base, title, desc := "/blog/", "Blog", blogDescription
-	view := BlogsPage{Heading: "Blog", Category: cat}
+	view := BlogsPage{Heading: blogHeading, Intro: blogIntro, Category: cat}
 	crumbs := []Crumb{{Name: "Blog", Href: base}}
-	bodyClass := "archive blog"
 	var catID *string
 	if cat != nil {
 		base, title = "/category/"+cat.Slug+"/", cmp.Or(cat.SEOTitle, cat.Name)
 		desc = cmp.Or(cat.MetaDescription, cat.Description, cat.Name+": articles and tips from the Quick Wasters blog.")
 		view.Heading, view.Intro = cat.Name, cat.Description
 		crumbs = append(crumbs, Crumb{Name: cat.Name, Href: base})
-		bodyClass = "archive category"
 		catID = &cat.ID
+	} else if q := strings.TrimSpace(r.URL.Query().Get("s")); q != "" {
+		if rs := []rune(q); len(rs) > repository.SearchQueryMax {
+			q = strings.TrimSpace(string(rs[:repository.SearchQueryMax]))
+		}
+		view.Search, view.Heading, view.Intro = q, "Search results", ""
+		title = "Search results for “" + q + "”"
+		crumbs = append(crumbs, Crumb{Name: "Search", Href: base + "?s=" + url.QueryEscape(q)})
 	}
 	page, ok := h.listPage(w, r, base)
 	if !ok {
@@ -172,7 +218,14 @@ func (h *Handlers) blogList(w http.ResponseWriter, r *http.Request, cat *reposit
 	}
 	ctx := r.Context()
 	n := perPage(catID)
-	blogs, total, err := h.Content.ListBlogs(ctx, catID, n, (page-1)*n)
+	var blogs []repository.BlogCard
+	var total int
+	var err error
+	if view.Search != "" {
+		blogs, total, err = h.Content.SearchBlogs(ctx, view.Search, n, (page-1)*n)
+	} else {
+		blogs, total, err = h.Content.ListBlogs(ctx, catID, n, (page-1)*n)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -182,31 +235,45 @@ func (h *Handlers) blogList(w http.ResponseWriter, r *http.Request, cat *reposit
 		h.NotFound(w, r)
 		return
 	}
-	view.Blogs, view.Pager = blogs, NewPager(page, pages, base)
+	view.Blogs, view.Total, view.Pager = blogs, total, NewPager(page, pages, base).withQuery(view.Search)
 	if view.Categories, err = h.Content.BlogCategories(ctx); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	view.Pills = view.Categories[:min(blogPills, len(view.Categories))]
+	if view.Recent, err = h.Content.LatestBlogs(ctx, blogRecent); err != nil {
 		h.fail(w, r, err)
 		return
 	}
 
 	site := h.Config.SiteURL
 	path := pageURL(base, page)
-	own := site + path
+	query := ""
+	if view.Search != "" {
+		query = "?s=" + url.QueryEscape(view.Search)
+	}
+	own := site + path + query
 	if page > 1 {
-		crumbs = append(crumbs, Crumb{Name: "Page " + strconv.Itoa(page), Href: path})
+		crumbs = append(crumbs, Crumb{Name: "Page " + strconv.Itoa(page), Href: path + query})
 	}
 	m := DefaultMeta(own)
 	m.Simple(listTitle(title, page), desc, own)
-	if total == 0 {
+	pageType := "CollectionPage"
+	switch {
+	case view.Search != "":
+		m.Robots, pageType = "noindex, follow", "SearchResultsPage"
+		w.Header().Set("Cache-Control", "no-store")
+	case total == 0:
 		m.Robots = "noindex"
 	}
 	m.JSONLD = []any{Graph(
 		map[string]any{
-			"@type": "CollectionPage", "@id": own + "#collectionpage", "url": own, "name": strings.TrimSuffix(m.Title, " - "+SiteName),
+			"@type": pageType, "@id": own + "#collectionpage", "url": own, "name": strings.TrimSuffix(m.Title, " - "+SiteName),
 			"description": desc, "isPartOf": ref(WebSiteID), "breadcrumb": ref(own + "#breadcrumb"), "inLanguage": Lang,
 		},
 		BreadcrumbJSONLD(site, own, crumbs),
 	)}
-	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: bodyClass, Page: view})
+	h.render(w, r, http.StatusOK, "blog-list.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: "qw-blog", Page: view})
 }
 
 // listTitle is the title of page n of a list: "Blog - Quick Wasters", then
@@ -226,12 +293,56 @@ type BlogPostPage struct {
 	ReadingTime int // minutes, 220 words a minute
 	URL         string
 	Related     []repository.BlogCard
-	Recent      []repository.BlogCard // the newest posts, in the sidebar
+	Recent      []repository.BlogCard     // the newest posts but this one, in the sidebar
+	Categories  []repository.BlogCategory // those with posts, most posts first, in the sidebar
+	Share       []ShareLink               // links that share the post
 }
 
-// coverSizes is how wide a post's cover is drawn: the page's main column
-// (blog-post.html gives the same sizes).
-const coverSizes = "(max-width: 991px) 100vw, 750px"
+// postRecent is how many of the newest posts a post's sidebar shows.
+const postRecent = 4
+
+// ShareLink is a link to a network's own share page: no outside script runs on
+// the page, and nothing is sent until the reader chooses to share.
+type ShareLink struct{ Name, Icon, URL string }
+
+// shareLinks are the design's share buttons as links, for a page and its title.
+func shareLinks(page, title string) []ShareLink {
+	q := func(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+	return []ShareLink{
+		{"Facebook", "facebook", "https://www.facebook.com/sharer/sharer.php?u=" + q(page)},
+		{"X", "x", "https://twitter.com/intent/tweet?url=" + q(page) + "&text=" + q(title)},
+		{"WhatsApp", "whatsapp", "https://wa.me/?text=" + q(title+" "+page)},
+		{"LinkedIn", "linkedin", "https://www.linkedin.com/sharing/share-offsite/?url=" + q(page)},
+	}
+}
+
+// categoryIcon is the design's icon for a category, by the words in its name.
+func categoryIcon(name string) template.HTML {
+	n := strings.ToLower(name)
+	has := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(n, w) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("recycl", "upcycl"):
+		return blogIcons["recycling"]
+	case has("garden"):
+		return blogIcons["leaf"]
+	case has("commercial", "office", "business"):
+		return blogIcons["building"]
+	case has("house", "home", "residential"):
+		return blogIcons["home"]
+	case has("management"):
+		return blogIcons["list"]
+	case has("tips", "facts", "special", "uncategorized"):
+		return blogIcons["guide"]
+	}
+	return blogIcons["waste"]
+}
 
 var tagRE = regexp.MustCompile(`<[^>]*>`)
 
@@ -250,7 +361,18 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 		h.fail(w, r, err)
 		return
 	}
-	recent, err := h.Content.LatestBlogs(r.Context(), 5)
+	latest, err := h.Content.LatestBlogs(r.Context(), postRecent+1)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	recent := make([]repository.BlogCard, 0, postRecent)
+	for _, b := range latest {
+		if b.ID != blog.ID && len(recent) < postRecent {
+			recent = append(recent, b)
+		}
+	}
+	cats, err := h.Content.BlogCategories(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -258,7 +380,8 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 	site := h.Config.SiteURL
 	path := "/" + blog.Slug + "/"
 	own := site + path
-	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own, Related: related, Recent: recent}
+	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own,
+		Related: related, Recent: recent, Categories: cats, Share: shareLinks(own, blog.Title)}
 
 	m := DefaultMeta(own)
 	title, desc := OwnTitle(blog.SEOTitle), blog.MetaDescription
@@ -295,22 +418,12 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 		}
 		m.OG.Images = []OGImage{{URL: img}}
 		m.Twitter.Card, m.Twitter.Image = "summary_large_image", img
-		m.Preloads = []Preload{h.imagePreload(blog.ImageURL, coverSizes)}
 		post["image"] = []string{img}
 	}
 	m.Article = &Article{PublishedTime: published, ModifiedTime: modified, Section: blog.CategoryName}
 	crumbs := []Crumb{{Name: "Blog", Href: "/blog/"}, {Name: blog.Title, Href: path}}
 	m.JSONLD = []any{Graph(post, BreadcrumbJSONLD(site, own, crumbs))}
-	h.render(w, r, http.StatusOK, "blog-post.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: "single single-post", Page: view})
-}
-
-// imagePreload is the preload hint for a page's largest image.
-func (h *Handlers) imagePreload(url, sizes string) Preload {
-	p := Preload{Href: url}
-	if set := h.Images.Srcset(url); set != "" {
-		p.ImageSrcset, p.ImageSizes = set, sizes
-	}
-	return p
+	h.render(w, r, http.StatusOK, "blog-post.html", PageData{Meta: m, Crumbs: crumbs, BodyClass: "qw-blog qw-blog-post", Page: view})
 }
 
 // relatedBlogs: up to three posts from the same category (newest of the

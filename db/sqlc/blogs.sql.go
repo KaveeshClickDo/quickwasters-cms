@@ -28,6 +28,21 @@ func (q *Queries) CountBlogs(ctx context.Context, categoryID *string) (int64, er
 	return count, err
 }
 
+const countSearchBlogs = `-- name: CountSearchBlogs :one
+select count(*)
+  from blog_posts b
+ where b.status = 'published' and b.published_at <= now()
+   and lower(b.title || ' ' || b.summary || ' ' || regexp_replace(b.content, '<[^>]*>', ' ', 'g'))
+       like all ($1::text[])
+`
+
+func (q *Queries) CountSearchBlogs(ctx context.Context, patterns []string) (int64, error) {
+	row := q.db.QueryRow(ctx, countSearchBlogs, patterns)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getBlogBySlug = `-- name: GetBlogBySlug :one
 select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
@@ -160,6 +175,70 @@ func (q *Queries) ListBlogs(ctx context.Context, arg ListBlogsParams) ([]ListBlo
 	items := []ListBlogsRow{}
 	for rows.Next() {
 		var i ListBlogsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Slug,
+			&i.Summary,
+			&i.CoverImageUrl,
+			&i.PublishedAt,
+			&i.CategoryID,
+			&i.CategoryName,
+			&i.CategorySlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchBlogs = `-- name: SearchBlogs :many
+select b.id, b.title, b.slug, b.summary, b.cover_image_url,
+       coalesce(b.published_at, b.created_at) as published_at,
+       c.id as category_id, c.name as category_name, c.slug as category_slug
+  from blog_posts b
+  join blog_categories c on c.id = b.category_id
+ where b.status = 'published' and b.published_at <= now()
+   and lower(b.title || ' ' || b.summary || ' ' || regexp_replace(b.content, '<[^>]*>', ' ', 'g'))
+       like all ($1::text[])
+ order by b.published_at desc, b.id
+ limit $3::int offset $2::int
+`
+
+type SearchBlogsParams struct {
+	Patterns []string
+	Offset   int32
+	Limit    int32
+}
+
+type SearchBlogsRow struct {
+	ID            string
+	Title         string
+	Slug          string
+	Summary       string
+	CoverImageUrl string
+	PublishedAt   time.Time
+	CategoryID    string
+	CategoryName  string
+	CategorySlug  string
+}
+
+// The blog's search (/blog/?s=): published posts whose title, summary or text
+// (without its tags) holds every word. patterns are lower-case "%word%", with
+// the words' own wildcards escaped. Newest first.
+func (q *Queries) SearchBlogs(ctx context.Context, arg SearchBlogsParams) ([]SearchBlogsRow, error) {
+	rows, err := q.db.Query(ctx, searchBlogs, arg.Patterns, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchBlogsRow{}
+	for rows.Next() {
+		var i SearchBlogsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,

@@ -1,15 +1,31 @@
-{{/* /blog/ and /category/name/: a BlogsPage. */}}
-{{define "content"}}<div class="entry-content blog-list">
-{{template "page-header" (dict "Heading" .Page.Heading "Intro" .Page.Intro)}}<div class="container">
-{{template "crumbs" .Crumbs}}{{with .Page.Blogs}}<div class="row blog-cards">
-{{range .}}{{template "blog-card" (dict "Card" .)}}{{end}}</div>
-{{else}}<p>No posts yet.</p>
-{{end}}{{template "pager" .Page.Pager}}{{with .Page.Categories}}<nav class="blog-categories" aria-labelledby="blog-categories-title">
-<h2 id="blog-categories-title">Categories</h2>
-<ul>
-{{range .}}<li><a href="/category/{{.Slug}}/"{{if and $.Page.Category (eq .Slug $.Page.Category.Slug)}} aria-current="page"{{end}}>{{.Name}}</a></li>
-{{end}}</ul>
-</nav>
+{{/* /blog/, /category/name/ and the search, /blog/?s=: a BlogsPage. The banner's
+     photo and the sidebar's quote card are website parts. */}}
+{{define "content"}}<section class="qw-blog-hero" aria-labelledby="qw-blog-title">
+{{include "/parts/blog-banner.html"}}
+<div class="qw-container qw-blog-hero-content">
+{{template "crumbs" .Crumbs}}<h1 class="qw-blog-hero-title" id="qw-blog-title">{{.Page.Heading}}</h1>
+{{with .Page.Intro}}<p class="qw-blog-hero-subtitle">{{.}}</p>
 {{end}}</div>
+{{template "blog-wave"}}</section>
+<section class="qw-blog-body">
+<div class="qw-container qw-blog-layout">
+<nav class="qw-blog-filter-pills" aria-label="Blog categories">
+<a href="/blog/"{{if not (or .Page.Category .Page.Search)}} aria-current="page"{{end}}>All Articles</a>
+{{range .Page.Pills}}<a href="/category/{{.Slug}}/"{{if and $.Page.Category (eq .Slug $.Page.Category.Slug)}} aria-current="page"{{end}}>{{caticon .Name}}{{.Name}}</a>
+{{end}}</nav>
+<form class="qw-blog-search" action="/blog/" method="get" role="search">
+<input type="search" name="s" value="{{.Page.Search}}" maxlength="100" placeholder="Search blog articles..." aria-label="Search blog articles">
+<button type="submit" aria-label="Search">{{icon "search"}}</button>
+</form>
+<div class="qw-blog-main">
+{{with .Page.Search}}<p class="qw-blog-results" role="status">{{$.Page.Total}} {{plural $.Page.Total "article" "articles"}} found for “{{.}}”</p>
+{{end}}{{$badge := ""}}{{with .Page.Category}}{{$badge = .Name}}{{end}}{{with .Page.Blogs}}<div class="qw-blog-grid">
+{{range .}}{{template "blog-card" (dict "Card" . "Badge" $badge)}}{{end}}</div>
+{{else}}<p class="qw-blog-empty">{{if .Page.Search}}No articles found. Try other words or a category.{{else}}No posts yet.{{end}}</p>
+{{end}}{{template "pager" .Page.Pager}}</div>
+<aside class="qw-blog-sidebar" aria-label="Blog resources">
+{{$current := ""}}{{with .Page.Category}}{{$current = .Slug}}{{end}}{{template "blog-sidebar-categories" (dict "Categories" .Page.Categories "Current" $current)}}{{include "/parts/blog-sidebar.html"}}
+{{template "blog-sidebar-recent" (dict "Recent" .Page.Recent)}}</aside>
 </div>
-{{end}}
+</section>
+{{template "blog-top"}}{{end}}
