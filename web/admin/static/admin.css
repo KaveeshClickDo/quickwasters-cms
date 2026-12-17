@@ -2108,6 +2108,11 @@ a.file-view:focus-visible {
   gap: 18px;
   align-items: start;
 }
+.account-col {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
 .account-devices {
   grid-column: 1 / -1;
 }

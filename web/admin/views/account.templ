@@ -6,21 +6,44 @@ templ AccountPage(d AccountData) {
 	<div class="page">
 		@PageHeader("Overview", "Your account", "Your name, your password and the devices you're signed in on.", nil)
 		<div class="account-grid">
-			<section class="card">
-				<div class="card-header">
-					<div>
-						<h2>Your details</h2>
-						<p>{ d.User.Email }, with the { RoleLabel(d.User.Role) } role</p>
+			<div class="account-col">
+				<section class="card">
+					<div class="card-header">
+						<div>
+							<h2>Your details</h2>
+							<p>{ d.User.Email }, with the { RoleLabel(d.User.Role) } role</p>
+						</div>
 					</div>
-				</div>
-				<form class="form-grid card-body" method="post" action="/admin/account/name">
-					@FormError(d.NameForm.Error)
-					@FieldSpan("full", "Name", "The other staff see it, and so does the change log.", d.NameForm.Err("name")) {
-						<input name="name" value={ d.NameForm.Value("name") } required maxlength="120" autocomplete="name"/>
+					<form class="form-grid card-body" method="post" action="/admin/account/name">
+						@FormError(d.NameForm.Error)
+						@FieldSpan("full", "Name", "The other staff see it, and so does the change log.", d.NameForm.Err("name")) {
+							<input name="name" value={ d.NameForm.Value("name") } required maxlength="120" autocomplete="name"/>
+						}
+						@SaveActions("Save name")
+					</form>
+				</section>
+				<section class="card">
+					<div class="card-header">
+						<div>
+							<h2>Two-step login</h2>
+							if d.TwoStep.EnabledAt != nil {
+								<p>On since { Day(*d.TwoStep.EnabledAt) }. { itoa(d.TwoStep.RecoveryLeft) } recovery codes left.</p>
+							} else {
+								<p>Not set up yet: it's set up at your next sign-in.</p>
+							}
+						</div>
+					</div>
+					if d.TwoStep.EnabledAt != nil {
+						<form class="form-grid card-body" method="post" action="/admin/account/recovery-codes">
+							@FormError(d.CodeForm.Error)
+							<p class="field-note full">New recovery codes replace the old ones, which stop working. Your password first:</p>
+							<input type="email" name="username" value={ d.User.Email } autocomplete="username" hidden readonly/>
+							@PasswordField("full", "Your password", "password_now", "current-password")
+							@SaveActions("Make new recovery codes")
+						</form>
 					}
-					@SaveActions("Save name")
-				</form>
-			</section>
+				</section>
+			</div>
 			<section class="card">
 				<div class="card-header">
 					<div>
@@ -37,27 +60,6 @@ templ AccountPage(d AccountData) {
 					<p class="field-note full">At least 12 characters. A few unrelated words make a strong one.</p>
 					@SaveActions("Change password")
 				</form>
-			</section>
-			<section class="card">
-				<div class="card-header">
-					<div>
-						<h2>Two-step login</h2>
-						if d.TwoStep.EnabledAt != nil {
-							<p>On since { Day(*d.TwoStep.EnabledAt) }. { itoa(d.TwoStep.RecoveryLeft) } recovery codes left.</p>
-						} else {
-							<p>Not set up yet: it's set up at your next sign-in.</p>
-						}
-					</div>
-				</div>
-				if d.TwoStep.EnabledAt != nil {
-					<form class="form-grid card-body" method="post" action="/admin/account/recovery-codes">
-						@FormError(d.CodeForm.Error)
-						<p class="field-note full">New recovery codes replace the old ones, which stop working. Your password first:</p>
-						<input type="email" name="username" value={ d.User.Email } autocomplete="username" hidden readonly/>
-						@PasswordField("full", "Your password", "password_now", "current-password")
-						@SaveActions("Make new recovery codes")
-					</form>
-				}
 			</section>
 			<section class="card account-devices">
 				<div class="card-header">
