@@ -1,0 +1,31 @@
+# The CMS as a systemd service (/etc/systemd/system/quickwasters-cms.service). It runs as its own user, reads its
+# settings and secrets from /etc/quickwasters/cms.env (root:qwcms, mode 0640), listens on 127.0.0.1:8090 for nginx,
+# may write only in /srv/qw/data (uploads and customers' files), and starts again if it stops. deploy/deploy.sh
+# moves /srv/qw/cms/current to each new release and restarts it. Its log: journalctl -u quickwasters-cms.
+[Unit]
+Description=Quick Wasters CMS
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=qwcms
+Group=qwcms
+EnvironmentFile=/etc/quickwasters/cms.env
+ExecStart=/srv/qw/cms/current/quickwasters-cms
+WorkingDirectory=/srv/qw/data
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+ReadWritePaths=/srv/qw/data
+
+[Install]
+WantedBy=multi-user.target

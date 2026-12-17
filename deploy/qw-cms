@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs one of the CMS's own commands on the server, with the service's settings and as its user
+# (/usr/local/sbin/qw-cms, owned by root, mode 0755):
+#   qw-cms migrate | qw-cms migrate status | qw-cms create-admin
+set -eu
+set -a
+. /etc/quickwasters/cms.env
+set +a
+exec runuser -u qwcms -- /srv/qw/cms/current/quickwasters-cms "$@"
