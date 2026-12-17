@@ -69,7 +69,7 @@ func cachedPaths(path string) bool {
 
 // Templates loads the public page templates with the application's functions.
 func Templates(cfg *config.Config, log *slog.Logger) (*web.Views, error) {
-	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()}
+	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()}
 	return web.NewViews(cfg.TemplateDir, web.Funcs(cfg.Timezone, images), log)
 }
 
@@ -86,7 +86,7 @@ func NewHandler(d Deps) http.Handler {
 	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
-		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.Storage.PublicPrefix()},
+		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()},
 		Secret: d.Secret, ClientIP: clientIP,
 		Enquiries:    enquiryMail,
 		EnquiryStore: d.Enquiries, Private: d.Private, Boroughs: d.Boroughs,
@@ -132,9 +132,9 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/forms/stamp", h.FormStamp)
 	mux.HandleFunc("POST /api/forms/{form}", h.FormSubmit)
 
-	if dir, ok := d.Store.(storage.Dir); ok && cfg.IsDev() {
-		// Development uploads (production writes to the storage bucket).
-		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(dir.Root))))
+	if dir, ok := d.Store.(storage.Dir); ok {
+		// Images uploaded in the admin, kept on this server (UPLOADS_DIR, or development's folder).
+		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", dir.Handler()))
 	}
 
 	// Development sends no email (mail.Log), so the owner is shown an invite's link instead.
@@ -242,8 +242,10 @@ func Run(ctx context.Context) error {
 		if store, err = storage.NewGCS(cfg.Storage.Bucket, cfg.Storage.CredentialsFile); err != nil {
 			return fmt.Errorf("image storage: %w", err)
 		}
+	case cfg.Storage.UploadsDir != "":
+		store = storage.Dir{Root: cfg.Storage.UploadsDir, BaseURL: cfg.UploadsURL()}
 	case cfg.IsDev():
-		store = storage.Dir{Root: "workspace/uploads", BaseURL: strings.TrimRight(cfg.SiteURL, "/") + "/uploads"}
+		store = storage.Dir{Root: "workspace/uploads", BaseURL: cfg.UploadsURL()}
 	}
 	private := storage.Private{Root: cfg.PrivateDir}
 	if private.Root == "" { // dev only: config requires PRIVATE_DIR in production
@@ -256,7 +258,7 @@ func Run(ctx context.Context) error {
 	}
 	repo := repository.NewPostgres(pool)
 	log.Info("starting", "env", cfg.Env, "addr", cfg.ListenAddr, "templates", len(views.Names()),
-		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache, "borough_lookup", boroughs != nil)
+		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache, "borough_lookup", boroughs != nil, "uploads", uploadsWhere(store))
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
@@ -284,4 +286,15 @@ func Run(ctx context.Context) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// uploadsWhere names where the admin's image uploads go, for the start-up log.
+func uploadsWhere(s storage.Store) string {
+	switch s := s.(type) {
+	case storage.Dir:
+		return "folder " + s.Root
+	case nil:
+		return "off"
+	}
+	return "bucket"
 }

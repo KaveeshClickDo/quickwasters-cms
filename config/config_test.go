@@ -14,7 +14,7 @@ func prodEnv() map[string]string {
 	return map[string]string{
 		"DATABASE_URL": "postgres://x", "SITE_URL": "https://www.example.test/", "JWT_SECRET": strings.Repeat("s", 32),
 		"CONTACT_TO_EMAIL": "office@example.test", "CONTACT_FROM_EMAIL": "website@example.test", "RESEND_API_KEY": "re_x",
-		"GOOGLE_CLOUD_BUCKET": "bucket", "GOOGLE_APPLICATION_CREDENTIALS": "/etc/x.json", "SITE_DIR": ".",
+		"UPLOADS_DIR": ".", "SITE_DIR": ".",
 		"PRIVATE_DIR": "/var/lib/quickwasters/private", "TOTP_KEY": strings.Repeat("ab", 32),
 	}
 }
@@ -51,7 +51,7 @@ func TestNoDefaultsThatPointAnywhere(t *testing.T) {
 }
 
 func TestProductionNeedsEverySecret(t *testing.T) {
-	for _, key := range []string{"JWT_SECRET", "TOTP_KEY", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "RESEND_API_KEY", "GOOGLE_CLOUD_BUCKET", "GOOGLE_APPLICATION_CREDENTIALS", "SITE_URL", "SITE_DIR", "PRIVATE_DIR"} {
+	for _, key := range []string{"JWT_SECRET", "TOTP_KEY", "CONTACT_TO_EMAIL", "CONTACT_FROM_EMAIL", "RESEND_API_KEY", "UPLOADS_DIR", "SITE_URL", "SITE_DIR", "PRIVATE_DIR"} {
 		e := prodEnv()
 		delete(e, key)
 		if _, err := load(env(e)); err == nil || !strings.Contains(err.Error(), key) {
@@ -73,7 +73,9 @@ func TestLoadValidates(t *testing.T) {
 		"short two-step key":   {map[string]string{"TOTP_KEY": "abcd"}, "TOTP_KEY must be 64 hex digits"},
 		"two-step key not hex": {map[string]string{"TOTP_KEY": strings.Repeat("zz", 32)}, "TOTP_KEY must be 64 hex digits"},
 		"named address":        {map[string]string{"CONTACT_TO_EMAIL": "Office <office@example.test>"}, "plain email address"},
-		"half storage":         {map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": ""}, "go together"},
+		"half storage":         {map[string]string{"UPLOADS_DIR": "", "GOOGLE_CLOUD_BUCKET": "bucket"}, "go together"},
+		"uploads not a folder": {map[string]string{"UPLOADS_DIR": "no-such-folder"}, "UPLOADS_DIR must be a folder"},
+		"uploads and a bucket": {map[string]string{"GOOGLE_CLOUD_BUCKET": "bucket", "GOOGLE_APPLICATION_CREDENTIALS": "/etc/x.json"}, "set one, not both"},
 		"templates in prod":    {map[string]string{"TEMPLATE_DIR": "web/templates"}, "development only"},
 		"no site folder":       {map[string]string{"SITE_DIR": "no-such-folder"}, "SITE_DIR must be"},
 		"bad timezone":         {map[string]string{"SITE_TIMEZONE": "Mars/Base"}, "SITE_TIMEZONE"},
@@ -104,5 +106,20 @@ func TestLoadValidates(t *testing.T) {
 		if cfg, err := load(env(e)); err != nil || cfg.PostcodesURL != want {
 			t.Errorf("POSTCODES_IO_URL %q: %v %v", in, cfg, err)
 		}
+	}
+}
+
+// Production keeps uploaded images in a folder on the server or in the bucket, and their addresses start with the
+// site's /uploads/ or the bucket's.
+func TestUploadsFolderOrBucket(t *testing.T) {
+	cfg, err := load(env(prodEnv()))
+	if err != nil || cfg.Storage.UploadsDir != "." || cfg.ImagePrefix() != "https://www.example.test/uploads/" || cfg.UploadsURL() != "https://www.example.test/uploads" {
+		t.Fatalf("folder: %v, %q", err, cfg.ImagePrefix())
+	}
+	e := prodEnv()
+	delete(e, "UPLOADS_DIR")
+	e["GOOGLE_CLOUD_BUCKET"], e["GOOGLE_APPLICATION_CREDENTIALS"] = "bucket", "/etc/x.json"
+	if cfg, err := load(env(e)); err != nil || cfg.ImagePrefix() != "https://storage.googleapis.com/bucket/" {
+		t.Fatalf("bucket: %v, %v", err, cfg)
 	}
 }

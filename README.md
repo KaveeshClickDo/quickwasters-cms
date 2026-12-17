@@ -70,8 +70,9 @@ The sample blog is in `db/devdata/`. Everything in it is made up. Customer data 
 ## Settings
 Every setting is an environment variable, listed with what it does in `.env.example` and checked in
 `config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
-to start without its form key (`JWT_SECRET`), email settings, image storage, the website's `site/` folder (`SITE_DIR`) and the
-folder for customers' photos (`PRIVATE_DIR`, outside the website's folder).
+to start without its form key (`JWT_SECRET`), email settings, a place for uploaded images (`UPLOADS_DIR`, a folder on the
+server that the CMS serves at `/uploads/`, or a Google Cloud Storage bucket), the website's `site/` folder (`SITE_DIR`)
+and the folder for customers' photos (`PRIVATE_DIR`, outside the website's folder).
 nginx sends a page from that folder before it asks the CMS, so the admin refuses a post address a page has, or one
 the site uses itself (`/blog/`, `/admin/`). In production, the first owner account is made with
 `quickwasters-cms create-admin`, which asks for an email, a name and a password.

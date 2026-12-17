@@ -1,6 +1,6 @@
-// Package storage writes public objects: the existing GCS bucket in
-// production (through the JSON API with a service-account key, no Cloud SDK),
-// or a local directory in development.
+// Package storage writes public objects: a folder on this server, which the CMS
+// serves (development's, and production's with UPLOADS_DIR), or a GCS bucket
+// (through the JSON API with a service-account key, no Cloud SDK).
 package storage
 
 import (
@@ -14,6 +14,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -138,7 +139,7 @@ func (g *GCS) Put(ctx context.Context, name, contentType, cacheControl string, d
 	return nil
 }
 
-// Dir writes under a local directory served at BaseURL (development).
+// Dir writes under a folder on this server, served at BaseURL by Handler.
 type Dir struct {
 	Root    string
 	BaseURL string // e.g. http://localhost:8090/uploads
@@ -166,4 +167,34 @@ func (d Dir) Put(_ context.Context, name, _, _ string, data []byte) error {
 		return err
 	}
 	return os.WriteFile(path, data, 0o644)
+}
+
+// Handler serves the folder's files, as the bucket would serve its objects: every
+// upload has a new name (a random ID), so browsers may keep a file for a year.
+// Folders aren't listed, names starting with a dot aren't served, and nothing
+// outside Root can be reached.
+func (d Dir) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		for _, part := range strings.Split(name, "/") {
+			if part == "" || strings.HasPrefix(part, ".") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		f, err := os.Open(filepath.Join(d.Root, filepath.FromSlash(name)))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || st.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+	})
 }

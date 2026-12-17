@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -99,6 +101,7 @@ type env struct {
 	enquiries *fake.Enquiries
 	boroughs  *fakeBoroughs
 	private   string // the folder customers' files are kept in
+	uploads   string // the folder the admin's image uploads are kept in
 	mail      *sentMail
 	now       time.Time
 }
@@ -135,7 +138,7 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 		t.Fatal(err)
 	}
 	hash, _ := auth.HashPassword("correct horse")
-	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), admin: &fakeAdmin{}, enquiries: &fake.Enquiries{}, private: t.TempDir(),
+	e := &env{logs: log, mail: &sentMail{}, now: time.Now(), admin: &fakeAdmin{}, enquiries: &fake.Enquiries{}, private: t.TempDir(), uploads: t.TempDir(),
 		boroughs: &fakeBoroughs{known: map[string]string{"N12 9PY": "Barnet"}},
 		accounts: &fake.Accounts{Users: []repository.Account{
 			{User: auth.User{ID: "u1", Name: "Ann Other", Email: "ann@example.com", Role: auth.RoleCrew}, PasswordHash: hash},
@@ -145,7 +148,7 @@ func newEnv(t *testing.T, dbErr error, c *cache.Cache, data *fake.Content, setti
 		}}}
 	e.h = NewHandler(Deps{Config: cfg, Views: views, DB: fakeDB{dbErr}, Content: data, Enquiries: e.enquiries, Accounts: e.accounts,
 		AdminStore: e.admin, Cache: c, Log: logger, Secret: testSecret, Mail: e.mail,
-		Store:   storage.Dir{Root: t.TempDir(), BaseURL: "https://www.example.test/uploads"},
+		Store:   storage.Dir{Root: e.uploads, BaseURL: "https://www.example.test/uploads"},
 		Private: storage.Private{Root: e.private}, Boroughs: e.boroughs, Now: func() time.Time { return e.now }})
 	return e
 }
@@ -532,5 +535,26 @@ func TestCrossSitePostsAreRejected(t *testing.T) {
 	e.h.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("cross-site admin delete = %d", w.Code)
+	}
+}
+
+// Images uploaded in the admin and kept on this server are served at /uploads/ in production too, as the bucket
+// would serve them; folders aren't listed.
+func TestUploadsServed(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	if err := os.MkdirAll(filepath.Join(e.uploads, "blog"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.uploads, "blog", "a.webp"), []byte("RIFF....WEBP"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := get(e.h, "/uploads/blog/a.webp")
+	if rec.Code != 200 || rec.Body.String() != "RIFF....WEBP" || rec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || rec.Header().Get("Content-Type") != "image/webp" {
+		t.Fatalf("an upload: %d %q %v", rec.Code, rec.Body, rec.Header())
+	}
+	for _, path := range []string{"/uploads/blog/", "/uploads/blog", "/uploads/missing.webp"} {
+		if rec := get(e.h, path); rec.Code != 404 {
+			t.Errorf("GET %s = %d, want 404", path, rec.Code)
+		}
 	}
 }

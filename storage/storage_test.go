@@ -75,3 +75,34 @@ func TestDeleteWithVariants(t *testing.T) {
 		t.Fatal("deleted a file for a URL outside the store")
 	}
 }
+
+// The folder's files are served with a year's caching; folders, names starting with a dot, missing files and
+// anything outside the folder aren't.
+func TestDirHandler(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "uploads")
+	for name, body := range map[string]string{"uploads/blog/a.jpg": "jpeg", "uploads/.hidden": "x", "outside.txt": "secret"} {
+		p := filepath.Join(parent, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := Dir{Root: root}.Handler()
+	serve := func(target string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		return w
+	}
+	if w := serve("/blog/a.jpg"); w.Code != 200 || w.Body.String() != "jpeg" || w.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
+		w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("a file: %d %q %v", w.Code, w.Body, w.Header())
+	}
+	for _, target := range []string{"/blog", "/blog/", "/", "/.hidden", "/../outside.txt", "/blog/../../outside.txt", "/missing.jpg"} {
+		if w := serve(target); w.Code != 404 {
+			t.Errorf("%s: %d, want 404", target, w.Code)
+		}
+	}
+}
