@@ -72,8 +72,11 @@ func (a AuthConfig) TOTPKeyBytes() []byte {
 	return b
 }
 
-// StorageConfig is the Google Cloud Storage bucket for uploaded images.
+// StorageConfig is where the images uploaded in the admin are kept: a folder on this server (UploadsDir), which the
+// CMS serves at /uploads/, or a Google Cloud Storage bucket. Production needs one of the two; development uses
+// workspace/uploads when neither is set.
 type StorageConfig struct {
+	UploadsDir      string
 	Bucket          string
 	CredentialsFile string
 	// ImageVariants turns on srcset for the WebP variants. Leave it off until
@@ -89,9 +92,23 @@ func (s StorageConfig) PublicPrefix() string {
 	return "https://storage.googleapis.com/" + s.Bucket + "/"
 }
 
-// MailConfig is Resend.
+// UploadsURL is the address of the uploads folder, when the images are kept on this server.
+func (c *Config) UploadsURL() string { return strings.TrimRight(c.SiteURL, "/") + "/uploads" }
+
+// ImagePrefix is the address every uploaded image starts with: the bucket's, or the site's /uploads/.
+func (c *Config) ImagePrefix() string {
+	if c.Storage.Bucket != "" {
+		return c.Storage.PublicPrefix()
+	}
+	return c.UploadsURL() + "/"
+}
+
+// MailConfig is how email goes out: through Resend, or nowhere. Off (MAIL_OFF=1) writes every email to the log
+// instead of sending it, in production too: for a test site, so a test quote, invite or reset reaches nobody. On the
+// real site it would leave the office without enquiry emails and put customers' details in the log.
 type MailConfig struct {
 	ResendAPIKey string
+	Off          bool
 }
 
 // IsDev reports whether the app runs in development mode.
@@ -122,11 +139,12 @@ func load(get func(string) string) (*Config, error) {
 		},
 		Auth: AuthConfig{JWTSecret: str("JWT_SECRET", ""), TOTPKey: str("TOTP_KEY", "")},
 		Storage: StorageConfig{
+			UploadsDir:      str("UPLOADS_DIR", ""),
 			Bucket:          str("GOOGLE_CLOUD_BUCKET", ""),
 			CredentialsFile: str("GOOGLE_APPLICATION_CREDENTIALS", ""),
 			ImageVariants:   str("IMAGE_VARIANTS", "") == "true",
 		},
-		Mail:         MailConfig{ResendAPIKey: str("RESEND_API_KEY", "")},
+		Mail:         MailConfig{ResendAPIKey: str("RESEND_API_KEY", ""), Off: on(str("MAIL_OFF", ""))},
 		PostcodesURL: strings.TrimRight(str("POSTCODES_IO_URL", ""), "/"),
 	}
 	switch str("PAGE_CACHE", "") {
@@ -180,6 +198,14 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("SITE_DIR must be the website's site folder, got %q", c.SiteDir))
 		}
 	}
+	if c.Storage.UploadsDir != "" {
+		if st, err := os.Stat(c.Storage.UploadsDir); err != nil || !st.IsDir() {
+			errs = append(errs, fmt.Errorf("UPLOADS_DIR must be a folder on this server, got %q", c.Storage.UploadsDir))
+		}
+		if c.Storage.Bucket != "" {
+			errs = append(errs, errors.New("UPLOADS_DIR and GOOGLE_CLOUD_BUCKET: set one, not both"))
+		}
+	}
 	if (c.Storage.Bucket == "") != (c.Storage.CredentialsFile == "") {
 		errs = append(errs, errors.New("GOOGLE_CLOUD_BUCKET and GOOGLE_APPLICATION_CREDENTIALS go together"))
 	}
@@ -200,15 +226,18 @@ func (c *Config) validate() error {
 			{"TOTP_KEY", c.Auth.TOTPKey},
 			{"CONTACT_TO_EMAIL", c.Contact.ToEmail},
 			{"CONTACT_FROM_EMAIL", c.Contact.FromEmail},
-			{"RESEND_API_KEY", c.Mail.ResendAPIKey},
-			{"GOOGLE_CLOUD_BUCKET", c.Storage.Bucket},
-			{"GOOGLE_APPLICATION_CREDENTIALS", c.Storage.CredentialsFile},
 			{"SITE_DIR", c.SiteDir},
 			{"PRIVATE_DIR", c.PrivateDir},
 		} {
 			if req.value == "" {
 				errs = append(errs, fmt.Errorf("%s is required in production", req.key))
 			}
+		}
+		if c.Mail.ResendAPIKey == "" && !c.Mail.Off {
+			errs = append(errs, errors.New("RESEND_API_KEY is required in production (or MAIL_OFF=1 on a test site, which sends no email)"))
+		}
+		if c.Storage.UploadsDir == "" && c.Storage.Bucket == "" {
+			errs = append(errs, errors.New("UPLOADS_DIR is required in production (or GOOGLE_CLOUD_BUCKET with GOOGLE_APPLICATION_CREDENTIALS)"))
 		}
 		if c.TemplateDir != "" {
 			errs = append(errs, errors.New("TEMPLATE_DIR is for development only"))
@@ -218,6 +247,12 @@ func (c *Config) validate() error {
 }
 
 // loopback reports whether host is this machine.
+// on reads a switch: 1 or true (any case) is on; anything else, or nothing, is off.
+func on(v string) bool {
+	v = strings.ToLower(strings.TrimSpace(v))
+	return v == "1" || v == "true"
+}
+
 func loopback(host string) bool {
 	if host == "localhost" {
 		return true

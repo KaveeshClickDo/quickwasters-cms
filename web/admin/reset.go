@@ -75,8 +75,8 @@ func (a *Admin) forgot(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, http.StatusOK, views.ForgotSentPage(a.assetVersion, email))
 }
 
-// sendReset emails the link when an enabled account with a password has the address. In development, where no
-// email is sent, the link goes to the log instead (production always sends: it needs RESEND_API_KEY).
+// sendReset emails the link when an enabled account with a password has the address. Where no email is sent
+// (development, or MAIL_OFF on a test site), the link goes to the log instead, for whoever runs the server.
 func (a *Admin) sendReset(ctx context.Context, email, ip string) {
 	defer a.background.Done()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -103,7 +103,7 @@ func (a *Admin) sendReset(ctx context.Context, email, ip string) {
 		a.log(slog.LevelError, "admin: change not recorded", "action", "user.reset_link", "err", err)
 	}
 	if a.EmailOff {
-		a.log(slog.LevelInfo, "development: a password reset link, as emails aren't sent here", "to", acct.Email, "link", a.StaffMail.ResetURL(token))
+		a.log(slog.LevelInfo, "emails are off: a password reset link, written here instead", "to", acct.Email, "link", a.StaffMail.ResetURL(token))
 	}
 	if err := a.StaffMail.SendReset(ctx, services.Reset{To: acct.Email, Name: acct.DisplayName(), Token: token, Ends: ends}); err != nil {
 		a.log(slog.LevelError, "admin: password reset email", "user", acct.ID, "err", err)
