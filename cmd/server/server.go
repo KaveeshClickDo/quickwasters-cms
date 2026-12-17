@@ -137,7 +137,8 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", dir.Handler()))
 	}
 
-	// Development sends no email (mail.Log), so the owner is shown an invite's link instead.
+	// With email off (development, or MAIL_OFF on a test site) nothing is sent (mail.Log), so the owner is shown an
+	// invite's link instead.
 	_, emailOff := d.Mail.(mail.Log)
 	totpKey := d.TOTPKey
 	if len(totpKey) != 32 {
@@ -232,10 +233,7 @@ func Run(ctx context.Context) error {
 	if totpKey == nil { // dev only: config requires TOTP_KEY in production
 		log.Warn("TOTP_KEY not set: using a random one; two-step login set up before a restart has to be set up again")
 	}
-	var sender mail.Sender = mail.Log{Logger: log}
-	if cfg.Mail.ResendAPIKey != "" {
-		sender = &mail.Resend{APIKey: cfg.Mail.ResendAPIKey}
-	}
+	sender := mailSender(cfg, log)
 	var store storage.Store
 	switch {
 	case cfg.Storage.CredentialsFile != "" && cfg.Storage.Bucket != "":
@@ -297,4 +295,16 @@ func uploadsWhere(s storage.Store) string {
 		return "off"
 	}
 	return "bucket"
+}
+
+// mailSender is how email goes out: through Resend when it has a key, or into the log when it hasn't (development)
+// or emails are switched off (MAIL_OFF, a test site), which a production server warns about at every start.
+func mailSender(cfg *config.Config, log *slog.Logger) mail.Sender {
+	if cfg.Mail.Off && !cfg.IsDev() {
+		log.Warn("emails are off (MAIL_OFF): each one is written to this log and nobody receives it; for a test site only")
+	}
+	if cfg.Mail.ResendAPIKey != "" && !cfg.Mail.Off {
+		return &mail.Resend{APIKey: cfg.Mail.ResendAPIKey}
+	}
+	return mail.Log{Logger: log}
 }

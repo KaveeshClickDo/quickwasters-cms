@@ -123,3 +123,19 @@ func TestUploadsFolderOrBucket(t *testing.T) {
 		t.Fatalf("bucket: %v, %v", err, cfg)
 	}
 }
+
+// MAIL_OFF lets production start without an email key, for a test site; only 1 or true (any case) switch it on.
+func TestMailOff(t *testing.T) {
+	for value, ok := range map[string]bool{"1": true, "true": true, " TRUE ": true, "yes": false, "0": false, "": false} {
+		e := prodEnv()
+		delete(e, "RESEND_API_KEY")
+		e["MAIL_OFF"] = value
+		cfg, err := load(env(e))
+		if ok != (err == nil) || (ok && !cfg.Mail.Off) {
+			t.Errorf("MAIL_OFF=%q without a key: %v", value, err)
+		}
+	}
+	if cfg, err := load(env(prodEnv())); err != nil || cfg.Mail.Off {
+		t.Fatalf("by default emails are on: %v", err)
+	}
+}

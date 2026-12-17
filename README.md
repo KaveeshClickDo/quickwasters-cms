@@ -72,7 +72,8 @@ Every setting is an environment variable, listed with what it does in `.env.exam
 `config/config.go`. None has a default that points at a real service. In production (`ENV=prod`) the CMS refuses
 to start without its form key (`JWT_SECRET`), email settings, a place for uploaded images (`UPLOADS_DIR`, a folder on the
 server that the CMS serves at `/uploads/`, or a Google Cloud Storage bucket), the website's `site/` folder (`SITE_DIR`)
-and the folder for customers' photos (`PRIVATE_DIR`, outside the website's folder).
+and the folder for customers' photos (`PRIVATE_DIR`, outside the website's folder). A test site can run with
+`MAIL_OFF=1` instead of an email key: it sends no email at all, and writes each one to its log (never on the real site).
 nginx sends a page from that folder before it asks the CMS, so the admin refuses a post address a page has, or one
 the site uses itself (`/blog/`, `/admin/`). In production, the first owner account is made with
 `quickwasters-cms create-admin`, which asks for an email, a name and a password.

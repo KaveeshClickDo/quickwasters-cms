@@ -558,3 +558,28 @@ func TestUploadsServed(t *testing.T) {
 		}
 	}
 }
+
+// Emails go through Resend when there's a key; into the log in development, or with MAIL_OFF even when there's a
+// key, which a production server warns about.
+func TestMailSender(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cfg    config.Config
+		resend bool
+		warn   bool
+	}{
+		{"a key", config.Config{Env: "prod", Mail: config.MailConfig{ResendAPIKey: "re_x"}}, true, false},
+		{"MAIL_OFF on a test site", config.Config{Env: "prod", Mail: config.MailConfig{ResendAPIKey: "re_x", Off: true}}, false, true},
+		{"development", config.Config{Env: "dev"}, false, false},
+	} {
+		var logs bytes.Buffer
+		s := mailSender(&tc.cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+		_, resend := s.(*mail.Resend)
+		if _, logged := s.(mail.Log); resend != tc.resend || logged == tc.resend {
+			t.Errorf("%s: sender %T", tc.name, s)
+		}
+		if warned := strings.Contains(logs.String(), "emails are off (MAIL_OFF)"); warned != tc.warn {
+			t.Errorf("%s: warned %v, want %v", tc.name, warned, tc.warn)
+		}
+	}
+}
