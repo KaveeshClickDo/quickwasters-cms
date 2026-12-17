@@ -1,9 +1,9 @@
 {{/* The answer to a form post: a FormResult. HTMX gets only "result". */}}
-{{define "content"}}<div class="entry-content simple-page">
-{{template "page-header" (dict "Heading" (print .Page.Title (ternary .Page.Sent " sent" " not sent")))}}<div class="container">
+{{define "content"}}{{template "simple-hero" (dict "Heading" (print .Page.Title (ternary .Page.Sent " sent" " not sent")))}}<section class="qw-simple-body">
+<div class="qw-container">
 {{template "result" .}}
 </div>
-</div>
+</section>
 {{end}}
 {{define "result"}}<div class="form-result" role="status">
 {{if .Page.Sent}}<p>{{.Page.Thanks}}</p>

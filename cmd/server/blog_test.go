@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"quickwasters-cms/cache"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/repository/fake"
 	"quickwasters-cms/web"
@@ -122,10 +123,10 @@ func TestBlogListPages(t *testing.T) {
 	}
 	e := newEnv(t, nil, nil, data)
 	for path, want := range map[string][]string{
-		"/blog/": {"<title>Blog - Quick Wasters</title>", `href="/post-11/"`, `<a href="/blog/page/2/" rel="next">`},
+		"/blog/": {"<title>Blog - Quick Wasters</title>", `href="/post-11/"`, `<a class="qw-blog-page" href="/blog/page/2/" rel="next"`},
 		"/blog/page/2/": {"<title>Blog - Page 2 - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/blog/page/2/">`,
-			`href="/post-12/"`, `<a href="/blog/" rel="prev">`, `<span aria-current="page">Page 2</span>`},
-		"/category/furniture/":        {"<title>Furniture tips - Quick Wasters</title>", "<h1>Furniture</h1>"},
+			`href="/post-12/"`, `<a class="qw-blog-page" href="/blog/" rel="prev"`, `<span aria-current="page">Page 2</span>`},
+		"/category/furniture/":        {"<title>Furniture tips - Quick Wasters</title>", `id="qw-blog-title">Furniture</h1>`},
 		"/category/furniture/page/2/": {"<title>Furniture tips - Page 2 - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/category/furniture/page/2/">`},
 	} {
 		body := get(e.h, path).Body.String()
@@ -138,7 +139,7 @@ func TestBlogListPages(t *testing.T) {
 	// /blog/ shows 12 posts a page, as the old one did; a category 10, as the
 	// old category pages did, so their page addresses keep their posts.
 	for path, want := range map[string]int{"/blog/": 12, "/blog/page/2/": 1, "/category/furniture/": 10, "/category/furniture/page/2/": 3} {
-		if got := strings.Count(get(e.h, path).Body.String(), `<h2 class="blog-card-title">`); got != want {
+		if got := strings.Count(get(e.h, path).Body.String(), `<h2 class="qw-blog-card-title">`); got != want {
 			t.Errorf("GET %s: %d posts, want %d", path, got, want)
 		}
 	}
@@ -148,5 +149,76 @@ func TestBlogListPages(t *testing.T) {
 	}
 	if got := crumbs(nodes["BreadcrumbList"]); got != "Home https://www.example.test/ | Blog https://www.example.test/blog/ | Page 2 https://www.example.test/blog/page/2/" {
 		t.Errorf("page 2 crumbs: %s", got)
+	}
+}
+
+// The new design's blog: the buttons above the cards (the four categories with
+// most posts), the sidebar's categories with their counts and its newest posts,
+// the search (kept out of search engines and the page cache, its page numbers
+// keeping the search), and a post's share links.
+func TestBlogLook(t *testing.T) {
+	data := &fake.Content{}
+	for i, n := range []int{9, 7, 5, 4, 3, 2} { // the first four are buttons
+		data.BlogCats = append(data.BlogCats, repository.BlogCategory{ID: fmt.Sprintf("c%d", i), Name: fmt.Sprintf("Cat %d", i), Slug: fmt.Sprintf("cat-%d", i), PostCount: n})
+	}
+	for i := range 13 {
+		slug := fmt.Sprintf("post-%02d", i)
+		title := "Post " + slug
+		if i == 3 {
+			title = "How to recycle a sofa"
+		}
+		data.Blogs = append(data.Blogs, repository.Blog{
+			BlogCard:   repository.BlogCard{ID: slug, Slug: slug, Title: title, Summary: "About " + slug, CategoryName: "Cat 0", CategorySlug: "cat-0", PublishedAt: day.Add(-time.Duration(i) * time.Hour)},
+			CategoryID: "c0", UpdatedAt: day, Content: "<p>Text</p>",
+		})
+	}
+	data.Blogs[5].CategoryID = "c2" // listed under Cat 2, its own category still Cat 0
+	e := newEnv(t, nil, cache.New(100, 1<<20), data)
+	has := func(path, body string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("GET %s: body lacks %q", path, w)
+			}
+		}
+	}
+
+	list := get(e.h, "/blog/").Body.String()
+	has("/blog/", list, `<a href="/blog/" aria-current="page">All Articles</a>`, "Blog Categories", "<span class=\"qw-blog-category-count\">(9)</span>",
+		"Recent Posts", `<form class="qw-blog-search" action="/blog/" method="get" role="search">`, `<span class="qw-blog-card-badge">Cat 0</span>`, ">About post-00</p>")
+	if n := strings.Count(list, `href="/category/cat-3/"`); n != 2 {
+		t.Errorf("/blog/: the fourth category is linked %d times, want 2 (its button and the sidebar)", n)
+	}
+	if n := strings.Count(list, `href="/category/cat-4/"`); n != 1 {
+		t.Errorf("/blog/: the fifth category is linked %d times, want 1 (the sidebar only)", n)
+	}
+	cat := get(e.h, "/category/cat-2/").Body.String()
+	has("/category/cat-2/", cat, `<a href="/category/cat-2/" aria-current="page">`, `<span class="qw-blog-card-badge">Cat 2</span>`)
+
+	for range 2 {
+		rec := get(e.h, "/blog/?s=sofa")
+		body := rec.Body.String()
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("X-Cache") == "HIT" {
+			t.Fatalf("search: %d, Cache-Control %q, X-Cache %q", rec.Code, rec.Header().Get("Cache-Control"), rec.Header().Get("X-Cache"))
+		}
+		has("/blog/?s=sofa", body, "<title>Search results for “sofa” - Quick Wasters</title>", `<meta name="robots" content="noindex, follow">`,
+			`"@type":"SearchResultsPage"`, "1 article found for “sofa”", `value="sofa"`, `<span aria-current="page">Search</span>`, `href="/post-03/"`)
+		if n := strings.Count(body, `<h2 class="qw-blog-card-title">`); n != 1 {
+			t.Errorf("search: %d cards, want 1", n)
+		}
+	}
+	has("/blog/?s=post", get(e.h, "/blog/?s=post").Body.String(), "13 articles found", `href="/blog/page/2/?s=post" rel="next"`)
+	has("/blog/page/2/?s=post", get(e.h, "/blog/page/2/?s=post").Body.String(), `href="/blog/?s=post" rel="prev"`, `<span aria-current="page">Page 2</span>`)
+	has("/blog/?s=nothing", get(e.h, "/blog/?s=nothing").Body.String(), "0 articles found", "No articles found.")
+	if body := get(e.h, "/blog/?s=+").Body.String(); strings.Contains(body, "noindex") || !strings.Contains(body, ">Our Blog</h1>") {
+		t.Error("an empty search isn't the blog")
+	}
+
+	post := get(e.h, "/post-01/").Body.String()
+	has("/post-01/", post, `href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fwww.example.test%2Fpost-01%2F"`,
+		`href="https://wa.me/?text=Post%20post-01%20https%3A%2F%2Fwww.example.test%2Fpost-01%2F"`, `data-qw-copy="https://www.example.test/post-01/"`,
+		"Related Articles", "Recent Posts", `<a href="/category/cat-0/">Cat 0</a>`, "1 min read", `<time datetime="2026-05-06">06 May 2026</time>`)
+	if strings.Contains(post, `href="/post-01/"`) {
+		t.Error("a post links to itself (its recent posts or related articles)")
 	}
 }

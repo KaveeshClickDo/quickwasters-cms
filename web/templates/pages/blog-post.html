@@ -1,32 +1,44 @@
-{{/* A post at /post-name/: a BlogPostPage. The quote box under it and the
-     sidebar's picture are website parts. */}}
-{{define "content"}}<div class="entry-content single-blog-post">
-<div class="container">
-<div class="row">
-<div class="col-md-8">
-{{template "crumbs" .Crumbs}}<article id="blogpost" class="post">
-{{with .Page.ImageURL}}<img src="{{.}}" alt="" fetchpriority="high"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 991px) 100vw, 750px"{{end}}>
-{{end}}<h1>{{.Page.Title}}</h1>
-<p class="post-meta"><time datetime="{{localdate .Page.PublishedAt "2006-01-02"}}">{{localdate .Page.PublishedAt "2 January 2006"}}</time> · {{.Page.ReadingTime}} min read{{if .Page.CategoryName}} · <a href="/category/{{.Page.CategorySlug}}/">{{.Page.CategoryName}}</a>{{end}}</p>
+{{/* A post at /post-name/: a BlogPostPage. The banner's photo, the quote box
+     under the post and the sidebar's quote card are website parts. */}}
+{{define "content"}}<section class="qw-blog-hero qw-post-hero" aria-labelledby="qw-post-title">
+{{include "/parts/blog-banner.html"}}
+<div class="qw-container qw-blog-hero-content">
+{{template "crumbs" .Crumbs}}<h1 class="qw-blog-hero-title qw-post-title" id="qw-post-title">{{.Page.Title}}</h1>
+<div class="qw-post-meta">
+<span class="qw-post-meta-item">{{icon "calendar"}}<time datetime="{{localdate .Page.PublishedAt "2006-01-02"}}">{{localdate .Page.PublishedAt "02 Jan 2006"}}</time></span>
+{{if .Page.CategoryName}}<span class="qw-post-meta-item">{{icon "folder"}}<a href="/category/{{.Page.CategorySlug}}/">{{.Page.CategoryName}}</a></span>
+{{end}}<span class="qw-post-meta-item">{{icon "clock"}}{{.Page.ReadingTime}} min read</span>
+</div>
+</div>
+{{template "blog-wave"}}</section>
+<section class="qw-post-body">
+<div class="qw-container qw-post-layout">
+<div class="qw-post-main">
+{{with .Page.ImageURL}}<figure class="qw-post-featured"><img src="{{.}}" alt="" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 999px) 92vw, 900px"{{end}}></figure>
+{{end}}<article class="qw-post-article" aria-labelledby="qw-post-title">
 {{.Page.ContentHTML}}
 </article>
+<div class="qw-post-share">
+<div class="qw-post-share-group">
+<span class="qw-post-share-label">Share this article:</span>
+<div class="qw-post-share-icons">
+{{range .Page.Share}}<a class="qw-post-share-btn" href="{{.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Share on {{.Name}}">{{icon .Icon}}</a>
+{{end}}<button type="button" class="qw-post-share-btn" data-qw-copy="{{.Page.URL}}" aria-label="Copy link" hidden>{{icon "link"}}</button>
+</div>
+</div>
+<span class="qw-post-share-status" role="status"></span>
+<a class="qw-post-back-link" href="/blog/">{{icon "arrowLeft"}}Back to all articles</a>
+</div>
 {{include "/parts/blog-quote.html"}}
-{{with .Page.Related}}<section class="blog-related" aria-labelledby="blog-related-title">
-<h2 id="blog-related-title">Related posts</h2>
-<div class="row blog-cards">
+{{with .Page.Related}}<section class="qw-post-related" aria-labelledby="qw-post-related-heading">
+<h2 class="qw-post-related-heading" id="qw-post-related-heading">Related Articles</h2>
+<div class="qw-blog-grid">
 {{range .}}{{template "blog-card" (dict "Card" . "Sub" true)}}{{end}}</div>
 </section>
 {{end}}</div>
-<div class="col-md-4">
-<aside id="secondary" class="widget-area">
-{{with .Page.Recent}}<section class="widget widget_block"><h2 class="wp-block-heading">Recent Posts</h2>
-<ul class="wp-block-latest-posts__list wp-block-latest-posts">
-{{range .}}<li><a class="wp-block-latest-posts__post-title" href="/{{.Slug}}/">{{.Title}}</a></li>
-{{end}}</ul></section>
-{{end}}{{include "/parts/blog-sidebar.html"}}
-</aside>
+<aside class="qw-blog-sidebar" aria-label="Blog resources">
+{{template "blog-sidebar-recent" (dict "Recent" .Page.Recent)}}{{include "/parts/blog-sidebar.html"}}
+{{template "blog-sidebar-categories" (dict "Categories" .Page.Categories "Current" .Page.CategorySlug)}}</aside>
 </div>
-</div>
-</div>
-</div>
-{{end}}
+</section>
+{{template "blog-top"}}{{end}}

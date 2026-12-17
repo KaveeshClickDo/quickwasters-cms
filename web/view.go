@@ -23,7 +23,7 @@ type PageData struct {
 	Site      Site
 	Meta      Meta
 	Crumbs    []Crumb // visible breadcrumb trail after "Home" (empty: none)
-	BodyClass string  // the theme's body classes for the page type ("single", "archive", "page")
+	BodyClass string  // the page type's body classes ("qw-blog", "qw-blog-post", "qw-simple")
 	Page      any     // the page's own view model
 }
 
