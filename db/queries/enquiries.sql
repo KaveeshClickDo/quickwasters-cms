@@ -1,10 +1,12 @@
 -- name: CreateEnquiry :one
 -- A message from one of the website's forms, kept before any email about it is
 -- sent, so nothing a visitor sends is lost if sending fails. The borough is
--- the postcode's, when postcodes.io found it; otherwise ''.
-insert into enquiries (kind, name, email, phone, postcode, borough, address, message, answers, source_page)
-values (sqlc.arg(kind), sqlc.arg(name), sqlc.arg(email), sqlc.arg(phone), sqlc.arg(postcode), sqlc.arg(borough), sqlc.arg(address),
-        sqlc.arg(message), sqlc.arg(answers), sqlc.arg(source_page))
+-- the postcode's, when postcodes.io found it; otherwise ''. Its status is
+-- 'new', or 'spam' with the reason when the form filled the spam trap: kept,
+-- so a person caught by mistake can be found.
+insert into enquiries (kind, status, spam_reason, name, email, phone, postcode, borough, address, message, answers, source_page)
+values (sqlc.arg(kind), sqlc.arg(status), sqlc.arg(spam_reason), sqlc.arg(name), sqlc.arg(email), sqlc.arg(phone), sqlc.arg(postcode),
+        sqlc.arg(borough), sqlc.arg(address), sqlc.arg(message), sqlc.arg(answers), sqlc.arg(source_page))
 returning id, number;
 
 -- name: AddEnquiryFile :exec

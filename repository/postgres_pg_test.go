@@ -980,6 +980,27 @@ func TestCreateEnquiry(t *testing.T) {
 	if err != nil || second <= first {
 		t.Fatalf("second = %d, %v", second, err)
 	}
+	// A form that filled the spam trap: kept as spam, with its reason; the others are new, with none.
+	spam, err := r.CreateEnquiry(ctx, EnquiryInput{Kind: KindContact, Name: "Bot", Status: StatusSpam, SpamReason: "The trap was filled in."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for number, want := range map[int64][2]string{first: {"new", ""}, second: {"new", ""}, spam: {"spam", "The trap was filled in."}} {
+		var status, reason string
+		if err := tx.QueryRow(ctx, `select status, spam_reason from enquiries where number = $1`, number).Scan(&status, &reason); err != nil || [2]string{status, reason} != want {
+			t.Errorf("enquiry %d kept as %q, %q (%v), want %q", number, status, reason, err, want)
+		}
+	}
+	// A form's enquiry starts new or spam, and only spam has a reason.
+	for _, bad := range []EnquiryInput{
+		{Kind: KindContact, Status: StatusBooked},
+		{Kind: KindContact, Status: StatusSpam},
+		{Kind: KindContact, SpamReason: "why?"},
+	} {
+		if _, err := r.CreateEnquiry(ctx, bad); err == nil {
+			t.Errorf("kept %+v", bad)
+		}
+	}
 	// The same storage key again: the file can't be kept, so neither is the enquiry.
 	var before int
 	_ = tx.QueryRow(ctx, `select count(*) from enquiries`).Scan(&before)

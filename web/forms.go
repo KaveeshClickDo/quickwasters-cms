@@ -27,11 +27,22 @@ import (
 // enquiry, and sent to the office by email with a copy to the visitor. A
 // quote's postcode is looked up for its borough before it's kept.
 //
-// Against spam: a hidden field people leave empty ("website"), a time stamp
-// the CMS signs, which a person can't send back sooner than minFillTime, and a
-// limit per address. The pages are static files, so the stamp comes from GET
-// /api/forms/stamp, which nginx writes into each form as it sends the page
-// (SSI).
+// Against spam: a time stamp the CMS signs, which a person can't send back
+// sooner than minFillTime, a limit per address, and a trap: a hidden field
+// people leave empty and bots fill in. The pages are static files, so the stamp
+// comes from GET /api/forms/stamp, which nginx writes into each form as it
+// sends the page (SSI). A form that fills the trap and passes the rest is kept
+// as spam, with no email to anyone, rather than thrown away: a browser's
+// autofill can fill the trap too, and the office can move a person's message
+// out of spam. Its visitor sees what any form's visitor sees.
+
+// trapField is the trap's name: the website writes it into each form
+// (TrapField in its internal/cleanup), out of the page's layout so that
+// autofill doesn't fill it, under a name no autofill uses.
+const trapField = "qw-extra"
+
+// trapReason is why a form that filled the trap is spam, as the office reads it.
+const trapReason = "The form's hidden spam trap was filled in. Bots do that, and so can a browser's autofill, so check it before you delete it."
 
 const (
 	minFillTime = 3 * time.Second
@@ -280,10 +291,6 @@ func (h *Handlers) submit(r *http.Request, w http.ResponseWriter, form siteForm,
 	now := h.now()
 	age, valid := h.stampAge(r.PostFormValue("t"), now)
 	switch {
-	case r.PostFormValue("website") != "":
-		// The hidden field is filled: a bot. Look sent, keep and send nothing.
-		res.Sent = true
-		return http.StatusOK
 	case !valid || age > maxFillTime:
 		res.Error = "This form expired. Please go back, reload the page and send it again."
 		return http.StatusUnprocessableEntity
@@ -302,6 +309,12 @@ func (h *Handlers) submit(r *http.Request, w http.ResponseWriter, form siteForm,
 		return http.StatusUnprocessableEntity
 	}
 
+	// The trap filled: spam, kept like any other form, with the same lookup and
+	// answer page, so a bot can't tell it was caught.
+	spam := r.PostFormValue(trapField) != ""
+	if spam {
+		in.Status, in.SpamReason = repository.StatusSpam, trapReason
+	}
 	in.SourcePage = form.Page
 	in.Borough = h.borough(r.Context(), in.Postcode)
 	saved, err := h.keepFiles(files, now)
@@ -321,6 +334,12 @@ func (h *Handlers) submit(r *http.Request, w http.ResponseWriter, form siteForm,
 		return http.StatusInternalServerError
 	}
 	res.Sent, res.Number = true, number
+	if spam {
+		// No email: the office finds it under Spam, and the address in the
+		// form, which a bot sets, gets nothing.
+		h.Log.Warn("form kept as spam: its trap was filled", "form", form.Kind, "enquiry", number)
+		return http.StatusOK
+	}
 	// Kept: a failed email loses nothing, so the visitor still sees it sent.
 	if err := h.Enquiries.Notify(r.Context(), services.Enquiry{
 		Number: number, Form: form.Title, Name: in.Name, Email: in.Email, Fields: fields,

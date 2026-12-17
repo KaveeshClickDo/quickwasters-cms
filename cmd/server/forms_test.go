@@ -106,9 +106,13 @@ func TestFormStamp(t *testing.T) {
 func TestContactForm(t *testing.T) {
 	e := newEnv(t, nil, nil, content())
 	s := stamp(e.now)
-	// Too fast: a bot.
-	if rec := post(e.h, "/api/forms/contact", contactForm(s)); rec.Code != 422 || len(e.mail.msgs) != 0 || len(e.enquiries.Saved) != 0 {
-		t.Fatalf("instant post: %d, %d mails", rec.Code, len(e.mail.msgs))
+	trap := contactForm(s)
+	trap.Set("qw-extra", "http://spam.example")
+	// Too fast: a bot, with the trap filled or not.
+	for _, form := range []url.Values{contactForm(s), trap} {
+		if rec := post(e.h, "/api/forms/contact", form); rec.Code != 422 || len(e.mail.msgs) != 0 || len(e.enquiries.Saved) != 0 {
+			t.Fatalf("instant post: %d, %d mails", rec.Code, len(e.mail.msgs))
+		}
 	}
 	// No stamp, or one the CMS didn't sign: expired.
 	for _, bad := range []string{"", strconv.FormatInt(e.now.Unix(), 10) + ".forged"} {
@@ -117,41 +121,53 @@ func TestContactForm(t *testing.T) {
 		}
 	}
 	e.now = e.now.Add(10 * time.Second)
-	// The hidden field filled: looks sent, keeps and sends nothing.
-	trap := contactForm(s)
-	trap.Set("website", "http://spam.example")
-	if rec := post(e.h, "/api/forms/contact", trap); !strings.Contains(rec.Body.String(), "Your message has been sent") || len(e.mail.msgs) != 0 || len(e.enquiries.Saved) != 0 {
-		t.Fatal("hidden field post was kept or sent")
+	// The trap filled, by a bot or by a browser's autofill: kept as spam with its reason, the page any form gets, no
+	// email to anyone, and a log line with the form and the reference only.
+	rec := post(e.h, "/api/forms/contact", trap)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your message has been sent") || !strings.Contains(rec.Body.String(), "Your reference is <strong>1001</strong>") {
+		t.Fatalf("trap: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := e.enquiries.Saved[0]; got.Status != repository.StatusSpam || !strings.Contains(got.SpamReason, "spam trap was filled in") ||
+		got.Name != "Eve <Visitor>" || got.Email != "eve@example.com" || got.SourcePage != "/contact-us/" {
+		t.Fatalf("trap kept %+v", got)
+	}
+	if len(e.mail.msgs) != 0 {
+		t.Fatalf("the trap sent %d emails", len(e.mail.msgs))
+	}
+	if logs := e.logs.String(); !strings.Contains(logs, "form kept as spam") || !strings.Contains(logs, "form=contact enquiry=1001") ||
+		strings.Contains(logs, "eve@example.com") || strings.Contains(logs, "Visitor") || strings.Contains(logs, "spam.example") {
+		t.Fatalf("log: %s", logs)
 	}
 	// Checks, in the form's order, in the HTMX block.
 	bad := contactForm(s)
 	bad.Del("name-1")
 	bad.Set("phone-1", "12345")
-	rec := post(e.h, "/api/forms/contact", bad, func(r *http.Request) { r.Header.Set("HX-Request", "true") })
+	rec = post(e.h, "/api/forms/contact", bad, func(r *http.Request) { r.Header.Set("HX-Request", "true") })
 	body := rec.Body.String()
 	if rec.Code != 200 || strings.Contains(body, "<html") || !strings.Contains(body, "Full name is required.") ||
 		!strings.Contains(body, "Phone number: please enter a UK phone number.") || strings.Index(body, "Full name") > strings.Index(body, "Phone number") {
 		t.Fatalf("checks block: %d %s", rec.Code, body)
 	}
-	// Sent: kept, the office told (reply goes to the visitor), the visitor's copy, input escaped.
+	// Sent: kept as new, the office told (reply goes to the visitor), the visitor's copy, input escaped.
 	rec = post(e.h, "/api/forms/contact", contactForm(s))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your message has been sent") || !strings.Contains(rec.Body.String(), "Your reference is <strong>1001</strong>") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your message has been sent") || !strings.Contains(rec.Body.String(), "Your reference is <strong>1002</strong>") {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
-	got := e.enquiries.Saved[0]
-	if got.Kind != repository.KindContact || got.Name != "Eve <Visitor>" || got.Email != "eve@example.com" || got.Phone != "020 3538 0765" ||
-		got.Message != "Hello, can you collect a sofa next week?\nIt's on the ground floor." || got.SourcePage != "/contact-us/" || len(got.Answers) != 0 {
+	got := e.enquiries.Saved[1]
+	if got.Kind != repository.KindContact || got.Status != "" || got.SpamReason != "" || got.Name != "Eve <Visitor>" || got.Email != "eve@example.com" ||
+		got.Phone != "020 3538 0765" || got.Message != "Hello, can you collect a sofa next week?\nIt's on the ground floor." || got.SourcePage != "/contact-us/" ||
+		len(got.Answers) != 0 {
 		t.Fatalf("kept %+v", got)
 	}
 	if len(e.mail.msgs) != 2 {
 		t.Fatalf("%d mails", len(e.mail.msgs))
 	}
 	office, copy := e.mail.msgs[0], e.mail.msgs[1]
-	if office.To[0] != "office@example.test" || office.ReplyTo != "eve@example.com" || office.Subject != "Contact message 1001 from Eve <Visitor>" ||
+	if office.To[0] != "office@example.test" || office.ReplyTo != "eve@example.com" || office.Subject != "Contact message 1002 from Eve <Visitor>" ||
 		strings.Contains(office.HTML, "<Visitor>") || !strings.Contains(office.HTML, "next week?<br>It&#39;s on the ground floor.") {
 		t.Fatalf("office email %+v", office)
 	}
-	if copy.To[0] != "eve@example.com" || !strings.Contains(copy.HTML, "Your reference is 1001") {
+	if copy.To[0] != "eve@example.com" || !strings.Contains(copy.HTML, "Your reference is 1002") {
 		t.Fatalf("visitor's copy %+v", copy)
 	}
 	// 5 forms per 10 minutes from one address.
@@ -234,6 +250,35 @@ func TestQuoteForm(t *testing.T) {
 	})
 	if n != 2 {
 		t.Fatalf("%d files kept, want the first quote's 2", n)
+	}
+}
+
+// A quote that fills the trap is kept as spam like any quote, its photo and
+// borough too, and nobody is emailed; one with mistakes is refused, as a
+// person's would be.
+func TestQuoteFormTrap(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	s := stamp(e.now)
+	e.now = e.now.Add(time.Minute)
+	form := quoteForm(s)
+	form.Set("qw-extra", "x")
+	bad := quoteForm(s)
+	bad.Set("qw-extra", "x")
+	bad.Set("text-1", "12345")
+	if rec := post(e.h, "/api/forms/quote", bad); rec.Code != 422 || !strings.Contains(rec.Body.String(), "please enter a UK postcode") || len(e.enquiries.Saved) != 0 {
+		t.Fatalf("trap with mistakes: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := postMultipart(e.h, "/api/forms/quote", form, map[string][][2]string{"upload-1[]": {{"sofa.jpg", jpegBytes}}})
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Your quote request has been sent") || !strings.Contains(rec.Body.String(), "Your reference is <strong>1001</strong>") {
+		t.Fatalf("trap: %d %s", rec.Code, rec.Body.String())
+	}
+	got := e.enquiries.Saved[0]
+	if got.Status != repository.StatusSpam || got.SpamReason == "" || got.Kind != repository.KindQuote || got.Postcode != "N12 9PY" ||
+		got.Borough != "Barnet" || len(got.Files) != 1 || len(got.Answers) != 2 {
+		t.Fatalf("trap kept %+v", got)
+	}
+	if len(e.mail.msgs) != 0 || !strings.Contains(e.logs.String(), "form=quote enquiry=1001") {
+		t.Fatalf("%d mails, log %s", len(e.mail.msgs), e.logs.String())
 	}
 }
 
