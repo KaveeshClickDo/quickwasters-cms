@@ -769,6 +769,77 @@ code {
   color: var(--text-3);
   background: var(--surface-2);
 }
+
+/* Custom select: a themed button and listbox (admin.js), over a real
+   <select> kept invisible in the DOM so its value and validation still work. */
+.custom-select {
+  position: relative;
+  min-width: 0;
+}
+.custom-select > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+.custom-select-trigger {
+  text-align: left;
+  cursor: pointer;
+}
+.custom-select-trigger:disabled {
+  color: var(--text-3);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+.custom-select-value {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.custom-select-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.custom-select-option {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.custom-select-option:hover,
+.custom-select-option.is-active {
+  background: var(--surface-2);
+}
+.custom-select-option.is-selected {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.custom-select-option:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--text-3);
