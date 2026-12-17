@@ -249,6 +249,30 @@ item is at an old address goes straight to where that address leads now. Anythin
 row already in the table is brought back to the map's address and keeps whether it is switched on and its hits;
 rows the map doesn't have are left as they are. The CMS answers old addresses from this table (above).
 
+## Deploying to the server
+`deploy/deploy.sh` builds the CMS for the server and deploys it, from this PC (Git Bash, with git, Go and ssh):
+
+```
+deploy/deploy.sh --dry-run          # build and print what would run on the server; nothing changes
+deploy/deploy.sh                    # build and deploy origin/main
+deploy/deploy.sh <commit>           # another commit
+deploy/deploy.sh --rollback         # go back to the release before
+```
+
+The SSH login is in `deploy/deploy.env`, which git leaves out (`deploy.env.example`). The program is built from a
+clean copy of the commit, as one static Linux file with its migrations and page templates inside, and copied to a new
+release folder on the server (`/srv/qw/cms/releases/`). The `current` link moves to it and its migrations run
+(`qw-cms migrate`); if they fail, the link moves back and the running CMS is never touched. Then the service restarts
+and `/healthz` must answer within 20 seconds, or the release before comes back. Migrations only go forward, so each
+is written to leave the release before working. The last 5 releases are kept.
+
+On the server: `deploy/quickwasters-cms.service` runs the CMS as its own user (`qwcms`), with its settings in
+`/etc/quickwasters/cms.env` and write access to `/srv/qw/data` only (uploads and customers' files);
+`deploy/qw-cms` runs the CMS's own commands with those settings (`qw-cms migrate`, `qw-cms create-admin`); and
+`deploy/qw-cms.sudoers` is all the deploy user may run as root: the migrations, and restarting the service. To try
+the script without the server, `DEPLOY_STANDIN=<container>` runs its server side in a local container instead of
+over ssh.
+
 ## Checks
 ```
 gofmt -l .

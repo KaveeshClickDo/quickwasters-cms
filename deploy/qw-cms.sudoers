@@ -1,0 +1,3 @@
+# What the deploy user may run as root for the CMS's deploys (/etc/sudoers.d/qw-cms, mode 0440, checked with
+# visudo -cf): the new release's migrations, and restarting the service. Nothing else.
+deploy ALL=(root) NOPASSWD: /usr/local/sbin/qw-cms migrate, /usr/bin/systemctl restart quickwasters-cms
