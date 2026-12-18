@@ -1500,6 +1500,7 @@ form.htmx-request .when-idle {
 .thumb-cell { width: 64px; }
 .table-thumb { width: 56px; height: 40px; object-fit: cover; border-radius: 6px; display: block; background: var(--surface-3); }
 .cover-preview { max-width: 100%; max-height: 360px; border-radius: var(--radius-md); margin: 8px 0 20px; display: block; }
+#blog-image > .callout { margin-bottom: 18px; }
 .thumb { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
 
@@ -1575,6 +1576,34 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
 .segmented input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .segmented label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The editor's tools (admin-quill.js). The card lets the toolbar stay in view
+   while a long post scrolls; the editing area is light in both themes, so its
+   headings are dark there too. */
+.data-card.editor-card { overflow: visible; }
+.rich-tools .ql-toolbar.ql-snow { position: sticky; top: 0; z-index: 4; }
+@media (max-width: 780px) { .rich-tools .ql-toolbar.ql-snow { top: 56px; } }
+.rich-editor .ql-editor :is(h1, h2, h3, h4, h5, h6) { color: #1b2420; font-family: inherit; letter-spacing: 0; }
+.rich-editor .ql-editor hr { margin: 18px 0; border: 0; border-top: 2px solid #d5dbd7; }
+.ql-snow.ql-toolbar button.ql-source { width: auto; padding: 3px 6px; }
+.qw-tool-text { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+.rich-tools.is-source .ql-toolbar button:not(.ql-source), .rich-tools.is-source .ql-toolbar .ql-picker { opacity: 0.35; pointer-events: none; }
+.rich-source { display: block; width: 100%; min-height: 320px; padding: 14px; border: 1px solid var(--border-strong); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); background: var(--surface-2); color: var(--text); font: 13px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
+.rich-source-note { margin: 0; padding: 8px 12px; border: 1px solid var(--border-strong); border-top: 0; background: var(--surface-3); color: var(--text-3); font-size: 12px; }
+.rich-tools.is-fullscreen { position: fixed; inset: 0; z-index: 95; display: flex; flex-direction: column; padding: 16px 24px; background: var(--surface); }
+.rich-tools.is-fullscreen .ql-toolbar.ql-snow { position: static; }
+.rich-tools.is-fullscreen .ql-container { flex: 1; min-height: 0; overflow: auto; }
+.rich-tools.is-fullscreen .rich-editor { min-height: 0; }
+.rich-tools.is-fullscreen .rich-source { flex: 1; height: auto !important; }
+.rich-status { margin: 8px 2px 0; color: var(--text-3); font-size: 12.5px; }
+.rich-checks { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.rich-checks .check { display: flex; align-items: baseline; gap: 8px; color: var(--text-2); }
+.rich-checks .check::before { flex: 0 0 auto; width: 16px; font-weight: 700; text-align: center; }
+.rich-checks .check-ok::before { content: "✓"; color: var(--accent-text); }
+.rich-checks .check-warn::before { content: "!"; color: var(--danger-text); }
+.rich-checks .check-warn { color: var(--text); }
+.rich-checks .check-tip::before { content: "i"; color: var(--text-3); font-style: italic; }
+.check-action { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.rich-tools.is-fullscreen .rich-checks, .rich-tools.is-fullscreen .rich-status { flex: 0 0 auto; }
 
 /* ==========================================================================
    Sign-in page
