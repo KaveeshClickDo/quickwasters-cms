@@ -43,6 +43,7 @@ var AllQueries = map[string]string{
 	"AdminPromoteUser":               adminPromoteUser,
 	"AdminRecordPrice":               adminRecordPrice,
 	"AdminSetBlogImage":              adminSetBlogImage,
+	"AdminSetBlogImageAlt":           adminSetBlogImageAlt,
 	"AdminSetEnquiryStatus":          adminSetEnquiryStatus,
 	"AdminUnlockStaff":               adminUnlockStaff,
 	"AdminUpdateBlog":                adminUpdateBlog,

@@ -52,7 +52,7 @@ select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.n
  order by b.created_at desc, b.id;
 
 -- name: AdminGetBlog :one
-select id, title, slug, category_id, summary, content, cover_image_url,
+select id, title, slug, category_id, summary, content, cover_image_url, cover_image_alt,
        seo_title, meta_description, canonical_url, structured_data, created_at, updated_at
   from blog_posts where id = $1;
 
@@ -70,10 +70,13 @@ update blog_posts set title = sqlc.arg('title'), slug = sqlc.arg('slug'), catego
 
 -- name: AdminSetBlogImage :one
 -- Returns the previous image so the caller can delete its file.
-update blog_posts b set cover_image_url = sqlc.arg('image_url'), updated_at = now()
+update blog_posts b set cover_image_url = sqlc.arg('image_url'), cover_image_alt = sqlc.arg('image_alt'), updated_at = now()
   from (select cover_image_url as old_url from blog_posts where id = sqlc.arg('id')) prev
  where b.id = sqlc.arg('id')
 returning prev.old_url;
+
+-- name: AdminSetBlogImageAlt :execrows
+update blog_posts set cover_image_alt = sqlc.arg('image_alt'), updated_at = now() where id = sqlc.arg('id');
 
 -- name: AdminUpdateBlogSEO :execrows
 update blog_posts set seo_title = sqlc.arg('seo_title'), meta_description = sqlc.arg('meta_description'),

@@ -42,7 +42,7 @@ func TestChangeLog(t *testing.T) {
 	post := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
 	expect(t, "details", e.do("POST", "/admin/blogs/"+post+"/details", url.Values{"title": {"Older sofas"}, "slug": {"old-sofas"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}}), 200)
 	expect(t, "seo", e.do("POST", "/admin/blogs/"+post+"/seo", url.Values{"seo_title": {"Old sofas - Quickwasters"}}), 200)
-	expect(t, "image", e.upload("/admin/blogs/"+post+"/image", nil, "image"), 200)
+	expect(t, "image", e.upload("/admin/blogs/"+post+"/image", map[string]string{"alt": "A sofa"}, "image"), 200)
 	expect(t, "delete post", e.do("DELETE", "/admin/blogs/"+post, nil), 204)
 	expect(t, "delete category", e.do("DELETE", "/admin/blog-categories/"+cat, nil), 204)
 

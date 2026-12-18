@@ -263,11 +263,17 @@ func TestAdminWrites(t *testing.T) {
 		t.Fatalf("deleting a category with posts: %v", err)
 	}
 
-	if old, err := p.AdminSetBlogImage(ctx, id, "https://cdn.example/1.jpg"); err != nil || old != "" {
+	if old, err := p.AdminSetBlogImage(ctx, id, "https://cdn.example/1.jpg", "An old sofa"); err != nil || old != "" {
 		t.Fatalf("first image: %q, %v", old, err)
 	}
-	if old, err := p.AdminSetBlogImage(ctx, id, "https://cdn.example/2.jpg"); err != nil || old != "https://cdn.example/1.jpg" {
+	if old, err := p.AdminSetBlogImage(ctx, id, "https://cdn.example/2.jpg", "Two old sofas"); err != nil || old != "https://cdn.example/1.jpg" {
 		t.Fatalf("second image returns the old one: %q, %v", old, err)
+	}
+	if err := p.AdminSetBlogImageAlt(ctx, id, "Two old sofas on a van"); err != nil {
+		t.Fatalf("AdminSetBlogImageAlt: %v", err)
+	}
+	if err := p.AdminSetBlogImageAlt(ctx, "00000000-0000-4000-8000-000000000000", "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("AdminSetBlogImageAlt on no post: %v", err)
 	}
 	seo := SEOInput{Title: "Old sofas - Quickwasters", Description: "Where old sofas go.", Canonical: "https://www.example.test/old-sofas/",
 		StructuredData: json.RawMessage(`{"@type": "BlogPosting"}`)}
@@ -275,7 +281,7 @@ func TestAdminWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := p.AdminBlog(ctx, id)
-	if err != nil || b.Slug != "old-sofas" || b.ImageURL != "https://cdn.example/2.jpg" || b.SEO.Title != seo.Title || b.SEO.Canonical != seo.Canonical || string(b.SEO.StructuredData) != `{"@type": "BlogPosting"}` {
+	if err != nil || b.Slug != "old-sofas" || b.ImageURL != "https://cdn.example/2.jpg" || b.ImageAlt != "Two old sofas on a van" || b.SEO.Title != seo.Title || b.SEO.Canonical != seo.Canonical || string(b.SEO.StructuredData) != `{"@type": "BlogPosting"}` {
 		t.Fatalf("AdminBlog: %+v, %v", b, err)
 	}
 	rows, err := p.AdminBlogs(ctx)
