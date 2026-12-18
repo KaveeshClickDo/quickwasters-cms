@@ -7,7 +7,9 @@
 // from the editor's palette. Removed: scripts, event handlers, every other
 // inline style (including black and white text, which is what pasting from
 // Google Docs leaves behind), javascript: URLs, forms and any other iframe.
-// Links are left as authored (no nofollow on internal links).
+// Links are left as authored (no nofollow on internal links): their rel may
+// hold the link types nofollow, sponsored and ugc, and noopener and
+// noreferrer; their target only a new tab.
 package richtext
 
 import (
@@ -37,7 +39,7 @@ func build() *bluemonday.Policy {
 		"table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "figure", "figcaption")
 	p.AllowAttrs("href", "title").OnElements("a")
 	p.AllowAttrs("target").Matching(regexp.MustCompile(`^_blank$`)).OnElements("a")
-	p.AllowAttrs("rel").Matching(regexp.MustCompile(`^[a-z ]+$`)).OnElements("a")
+	p.AllowAttrs("rel").Matching(regexp.MustCompile(`^\s*` + relWord + `(\s+` + relWord + `)*\s*$`)).OnElements("a")
 	p.AllowAttrs("src", "alt", "title").OnElements("img")
 	// Quill embeds pasted images as data: URIs (67 of 109 blogs today).
 	// Only base64 PNG, JPEG, GIF and WebP images pass, checked by bluemonday.
@@ -54,6 +56,11 @@ func build() *bluemonday.Policy {
 	p.AllowStyles("color").Matching(paletteColour).Globally()
 	return p
 }
+
+// relWord is one word a link's rel may hold: the link types the editor's link
+// box offers (nofollow, sponsored, ugc) and the two that come with links
+// opening in a new tab. A rel with any other word is removed whole.
+const relWord = `(nofollow|sponsored|ugc|noopener|noreferrer)`
 
 // className is one class the stored HTML may carry: Quill's, or one of those
 // WordPress places images and captions with (left, right, centred, captioned).

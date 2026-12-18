@@ -28,6 +28,7 @@ templ head(title, assetVersion string) {
 	<script src={ "/admin/static/admin.js?v=" + assetVersion } defer></script>
 	<link rel="stylesheet" href={ "/admin/static/vendor/quill-1.3.7/quill.snow.css?v=" + assetVersion }/>
 	<script src={ "/admin/static/vendor/quill-1.3.7/quill.min.js?v=" + assetVersion } defer></script>
+	<script src={ "/admin/static/admin-quill.js?v=" + assetVersion } defer></script>
 	<script src={ "/admin/static/admin-editor.js?v=" + assetVersion } defer></script>
 	{ children... }
 }
