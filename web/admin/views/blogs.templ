@@ -173,7 +173,7 @@ templ BlogImageTab(e BlogEditor) {
 				@FormError(e.Form.Error)
 				if e.CanUpload {
 					@FieldSpan("full", ternary(e.Blog.ImageURL == "", "Picture", "Replace with another picture"), ternary(e.Blog.ImageURL == "", "JPEG, PNG or WebP, up to 10 MB.", "JPEG, PNG or WebP, up to 10 MB. Leave empty to keep this one."), e.Form.Err("image")) {
-						<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required?={ e.Blog.ImageURL == "" }/>
+						<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required?={ e.Blog.ImageURL == "" } data-shrink/>
 					}
 				}
 				@FieldSpan("full", "Alt text", "What the picture shows, in a few words, such as \"Three sofas loaded in our van\". The file is named from it too.", e.Form.Err("alt")) {
