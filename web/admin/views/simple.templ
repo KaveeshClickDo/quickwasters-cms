@@ -209,15 +209,16 @@ func lowerFirst(s string) string {
 
 // RichText is a Quill editor posting HTML in a hidden input (admin-editor.js).
 // Its colour button offers only the colours the public site keeps
-// (richtext.Palette).
-templ RichText(name, label, value, err string) {
+// (richtext.Palette). Its pictures are uploaded to uploadURL; with none (a
+// post not created yet), the picture button says to create it first.
+templ RichText(name, label, value, err, uploadURL string) {
 	<div class={ "field", "full", templ.KV("has-error", err != "") }>
 		<span class="field-label">{ label }</span>
 		// One grid item, so the field's gap does not split Quill's toolbar
 		// (inserted before the editor) from the editing area.
 		<div class="rich-wrap">
 			<input type="hidden" name={ name } value={ value } data-rich-input/>
-			<div class="rich-editor" data-rich-editor data-colours={ strings.Join(richtext.Palette, " ") }></div>
+			<div class="rich-editor" data-rich-editor data-colours={ strings.Join(richtext.Palette, " ") } data-upload-url={ uploadURL }></div>
 		</div>
 		if err != "" {
 			<em>{ err }</em>

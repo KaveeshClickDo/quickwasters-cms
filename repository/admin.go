@@ -254,13 +254,40 @@ func (p *Postgres) AdminSaveBlogSEO(ctx context.Context, id string, in SEOInput)
 		CanonicalUrl: strings.TrimSpace(in.Canonical), StructuredData: data}))
 }
 
-// AdminDeleteBlog deletes a blog and returns its image URL.
-func (p *Postgres) AdminDeleteBlog(ctx context.Context, id string) (string, error) {
+// AdminDeleteBlog deletes a blog and its pictures' rows, and returns its cover
+// image's URL and its pictures' storage keys, for their files to go too.
+func (p *Postgres) AdminDeleteBlog(ctx context.Context, id string) (cover string, pictures []string, err error) {
 	if !validID(id) {
-		return "", ErrNotFound
+		return "", nil, ErrNotFound
 	}
-	url, err := p.q.AdminDeleteBlog(ctx, id)
-	return url, dbErr(err)
+	err = p.inTx(ctx, func(q *sqlc.Queries) error {
+		if pictures, err = q.AdminDeleteBlogMedia(ctx, &id); err != nil {
+			return err
+		}
+		cover, err = q.AdminDeleteBlog(ctx, id)
+		return err
+	})
+	if err != nil {
+		return "", nil, dbErr(err)
+	}
+	return cover, pictures, nil
+}
+
+// MediaInput is a picture uploaded for a post's text.
+type MediaInput struct {
+	Key, ContentType, Alt string
+	Bytes                 int64
+	Width, Height         int
+	PostID, UploadedBy    string // "" for none
+}
+
+// AdminAddMedia records a picture uploaded for a post.
+func (p *Postgres) AdminAddMedia(ctx context.Context, m MediaInput) error {
+	if m.PostID != "" && !validID(m.PostID) {
+		return ErrNotFound
+	}
+	return dbErr(p.q.AdminAddMedia(ctx, sqlc.AdminAddMediaParams{StorageKey: m.Key, ContentType: m.ContentType, Bytes: m.Bytes,
+		Width: int32(m.Width), Height: int32(m.Height), Alt: m.Alt, PostID: optionalID(m.PostID), UploadedBy: staffID(m.UploadedBy)}))
 }
 
 // ---- Staff accounts --------------------------------------------------------------

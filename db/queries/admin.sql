@@ -83,6 +83,16 @@ update blog_posts set seo_title = sqlc.arg('seo_title'), meta_description = sqlc
 -- name: AdminDeleteBlog :one
 delete from blog_posts where id = $1 returning cover_image_url;
 
+-- name: AdminAddMedia :exec
+-- A picture uploaded for a post's text, so deleting the post deletes it too.
+insert into media (storage_key, content_type, bytes, width, height, alt, post_id, uploaded_by)
+values (sqlc.arg('storage_key'), sqlc.arg('content_type'), sqlc.arg('bytes'), sqlc.arg('width'), sqlc.arg('height'),
+        sqlc.arg('alt'), sqlc.narg('post_id')::uuid, sqlc.narg('uploaded_by')::uuid);
+
+-- name: AdminDeleteBlogMedia :many
+-- A post's pictures, as the post goes: their files are deleted next.
+delete from media where post_id = $1 returning storage_key;
+
 -- name: AdminBlogSlugTaken :one
 select exists (select 1 from blog_posts
                 where slug = sqlc.arg('slug')

@@ -235,7 +235,7 @@ func TestAdminWrites(t *testing.T) {
 		if _, err := p.AdminBlog(ctx, id); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("post %q: %v", id, err)
 		}
-		if _, err := p.AdminDeleteBlog(ctx, id); !errors.Is(err, ErrNotFound) {
+		if _, _, err := p.AdminDeleteBlog(ctx, id); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("deleting post %q: %v", id, err)
 		}
 	}
@@ -293,11 +293,27 @@ func TestAdminWrites(t *testing.T) {
 		t.Fatalf("AdminCounts: %+v, %v", counts, err)
 	}
 
-	// Deleting the post takes its second-category link with it.
-	if img, err := p.AdminDeleteBlog(ctx, id); err != nil || img != "https://cdn.example/2.jpg" {
-		t.Fatalf("AdminDeleteBlog: %q, %v", img, err)
+	// A picture uploaded for the post's text, and one that belongs to no post.
+	if err := p.AdminAddMedia(ctx, MediaInput{Key: "public/images/blogs/" + id + "/old-sofa-a1b2c3.jpg", ContentType: "image/jpeg",
+		Bytes: 1000, Width: 800, Height: 600, Alt: "An old sofa", PostID: id, UploadedBy: "not-a-staff-id"}); err != nil {
+		t.Fatalf("AdminAddMedia: %v", err)
 	}
-	if _, err := p.AdminDeleteBlog(ctx, id); !errors.Is(err, ErrNotFound) {
+	if err := p.AdminAddMedia(ctx, MediaInput{Key: "public/images/other.jpg", ContentType: "image/jpeg", Bytes: 1, Width: 1, Height: 1}); err != nil {
+		t.Fatalf("AdminAddMedia without a post: %v", err)
+	}
+	if err := p.AdminAddMedia(ctx, MediaInput{Key: "public/images/x.jpg", PostID: "nope"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("AdminAddMedia with a malformed post: %v", err)
+	}
+
+	// Deleting the post takes its second-category link and its pictures' rows with it.
+	if img, pics, err := p.AdminDeleteBlog(ctx, id); err != nil || img != "https://cdn.example/2.jpg" || len(pics) != 1 || pics[0] != "public/images/blogs/"+id+"/old-sofa-a1b2c3.jpg" {
+		t.Fatalf("AdminDeleteBlog: %q, %v, %v", img, pics, err)
+	}
+	var left int
+	if err := tx.QueryRow(ctx, "select count(*) from media where storage_key = 'public/images/other.jpg'").Scan(&left); err != nil || left != 1 {
+		t.Fatalf("another picture went too: %d, %v", left, err)
+	}
+	if _, _, err := p.AdminDeleteBlog(ctx, id); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleting twice: %v", err)
 	}
 	for _, c := range []string{furniture, beds} {

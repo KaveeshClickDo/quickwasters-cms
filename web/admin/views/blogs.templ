@@ -114,6 +114,15 @@ templ blogActions(b *repository.AdminBlog) {
 	</a>
 }
 
+// pictureUploadURL is where the editor uploads a post's pictures: none until
+// the post exists.
+func pictureUploadURL(b *repository.AdminBlog) string {
+	if b == nil {
+		return ""
+	}
+	return "/admin/blogs/" + b.ID + "/pictures"
+}
+
 func blogDetailsAction(b *repository.AdminBlog) string {
 	if b == nil {
 		return "/admin/blogs"
@@ -138,7 +147,7 @@ templ BlogDetailsForm(b *repository.AdminBlog, f Form, categories []Option) {
 		@FieldSpan("full", "Summary", "Shown on blog cards and under the title.", f.Err("summary")) {
 			<textarea name="summary" rows="3" maxlength="1000" required>{ f.Value("summary") }</textarea>
 		}
-		@RichText("content", "Post", f.Value("content"), f.Err("content"))
+		@RichText("content", "Post", f.Value("content"), f.Err("content"), pictureUploadURL(b))
 		<div class="form-actions full sticky-actions">
 			<button type="submit" class="btn btn-primary">
 				<span class="when-idle">{ ternary(b == nil, "Create post", "Save post") }</span>

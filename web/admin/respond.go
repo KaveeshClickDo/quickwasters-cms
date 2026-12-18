@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -78,6 +79,27 @@ func (a *Admin) serviceError(w http.ResponseWriter, action string, err error) {
 		toast(w, "error", "Could not "+action+". Please try again.")
 		w.WriteHeader(http.StatusInternalServerError)
 	}
+}
+
+// jsonReply answers a script's request (the editor's picture box) with v as
+// JSON.
+func jsonReply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// jsonFail is serviceError for a script's request: the error is logged, and
+// the script gets a message to show.
+func (a *Admin) jsonFail(w http.ResponseWriter, action string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return // the browser left before the answer: nobody to tell
+	}
+	if a.Log != nil {
+		a.Log.Error("admin: "+action, "err", err)
+	}
+	jsonReply(w, http.StatusInternalServerError, map[string]string{"error": "Could not " + action + ". Please try again."})
 }
 
 // duplicateField maps a duplicate error to the form field it belongs to.

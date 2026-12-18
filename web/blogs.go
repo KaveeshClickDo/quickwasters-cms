@@ -380,7 +380,7 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 	site := h.Config.SiteURL
 	path := "/" + blog.Slug + "/"
 	own := site + path
-	view := BlogPostPage{Blog: blog, ContentHTML: richtext.Sanitize(blog.Content), ReadingTime: readingTime(blog.Content), URL: own,
+	view := BlogPostPage{Blog: blog, ContentHTML: h.Images.PostPictures(richtext.Sanitize(blog.Content), blog.ImageURL != ""), ReadingTime: readingTime(blog.Content), URL: own,
 		Related: related, Recent: recent, Categories: cats, Share: shareLinks(own, blog.Title)}
 
 	m := DefaultMeta(own)

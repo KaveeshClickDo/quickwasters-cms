@@ -11,6 +11,38 @@ import (
 	"time"
 )
 
+const adminAddMedia = `-- name: AdminAddMedia :exec
+insert into media (storage_key, content_type, bytes, width, height, alt, post_id, uploaded_by)
+values ($1, $2, $3, $4, $5,
+        $6, $7::uuid, $8::uuid)
+`
+
+type AdminAddMediaParams struct {
+	StorageKey  string
+	ContentType string
+	Bytes       int64
+	Width       int32
+	Height      int32
+	Alt         string
+	PostID      *string
+	UploadedBy  *string
+}
+
+// A picture uploaded for a post's text, so deleting the post deletes it too.
+func (q *Queries) AdminAddMedia(ctx context.Context, arg AdminAddMediaParams) error {
+	_, err := q.db.Exec(ctx, adminAddMedia,
+		arg.StorageKey,
+		arg.ContentType,
+		arg.Bytes,
+		arg.Width,
+		arg.Height,
+		arg.Alt,
+		arg.PostID,
+		arg.UploadedBy,
+	)
+	return err
+}
+
 const adminBlogCategorySlugTaken = `-- name: AdminBlogCategorySlugTaken :one
 select exists (select 1 from blog_categories
                 where slug = $1
@@ -177,6 +209,31 @@ func (q *Queries) AdminDeleteBlogCategory(ctx context.Context, id string) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const adminDeleteBlogMedia = `-- name: AdminDeleteBlogMedia :many
+delete from media where post_id = $1 returning storage_key
+`
+
+// A post's pictures, as the post goes: their files are deleted next.
+func (q *Queries) AdminDeleteBlogMedia(ctx context.Context, postID *string) ([]string, error) {
+	rows, err := q.db.Query(ctx, adminDeleteBlogMedia, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const adminGetBlog = `-- name: AdminGetBlog :one
