@@ -81,3 +81,35 @@ func TestPlainText(t *testing.T) {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 }
+
+// A reply goes from the site's address with replies to the office, its words
+// escaped, and is kept for the history with who sent it. A customer without a
+// name is "Dear customer," in a reply and in a price.
+func TestSendReply(t *testing.T) {
+	kept := &keptEmails{}
+	m := &priceMail{}
+	s := &Enquiries{Mail: m, To: "office@example.test", From: "website@example.test", Emails: kept}
+	p := ReplyEmail{Number: 9, Name: "", Email: "sam@example.test", Subject: " Re: your sofa ", Message: "Is <b>Tuesday</b> good?\n\nThanks.", SentBy: "staff-2"}
+	if err := s.SendReply(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	got := m.got[0]
+	if got.From != "website@example.test" || got.To[0] != "sam@example.test" || got.ReplyTo != "office@example.test" || got.Subject != "Re: your sofa" {
+		t.Errorf("addresses or subject: %+v", got)
+	}
+	for _, want := range []string{"<p>Dear customer,</p>", "<p>Is &lt;b&gt;Tuesday&lt;/b&gt; good?</p>", "<p>Thanks.</p>", "Your reference is 9."} {
+		if !strings.Contains(got.HTML, want) {
+			t.Errorf("the reply lacks %q:\n%s", want, got.HTML)
+		}
+	}
+	if k := kept.got[0]; k.Kind != "reply" || k.SentBy != "staff-2" || k.Status != "sent" || !strings.HasPrefix(k.Text, "Dear customer,\n\nIs <b>Tuesday</b> good?") {
+		t.Errorf("kept %+v", k)
+	}
+	if err := s.SendReply(context.Background(), ReplyEmail{Number: 9}); err == nil {
+		t.Error("no email address must fail")
+	}
+	html, _ := PriceHTML(PriceEmail{Number: 9, Pence: 100, Message: "x"})
+	if !strings.Contains(html, "<p>Dear customer,</p>") {
+		t.Error("a price to a customer without a name")
+	}
+}

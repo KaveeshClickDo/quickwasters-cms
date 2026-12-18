@@ -150,6 +150,8 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"POST /admin/enquiries/{number}/notes":             auth.Inbox,
 		"GET /admin/enquiries/{number}/price":              auth.Inbox,
 		"POST /admin/enquiries/{number}/price":             auth.Inbox,
+		"GET /admin/enquiries/{number}/reply":              auth.Inbox,
+		"POST /admin/enquiries/{number}/reply":             auth.Inbox,
 		"GET /admin/enquiries/{number}/files/{id}":         auth.Inbox,
 		"GET /admin/enquiries/{number}/files/{id}/preview": auth.Inbox,
 

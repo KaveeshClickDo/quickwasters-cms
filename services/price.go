@@ -89,13 +89,28 @@ var priceEmail = template.Must(template.New("p").Funcs(emailFuncs).Parse(`<!DOCT
 // PriceHTML is the price email: the office's message, a paragraph for each
 // blank-line break, then the price and the reference.
 func PriceHTML(p PriceEmail) (string, error) {
-	var paragraphs []string
-	for _, para := range strings.Split(strings.ReplaceAll(p.Message, "\r\n", "\n"), "\n\n") {
+	p.Name = greetingName(p.Name)
+	var b bytes.Buffer
+	err := priceEmail.Execute(&b, map[string]any{"P": p, "Paragraphs": paragraphs(p.Message), "Price": Pounds(p.Pence)})
+	return b.String(), err
+}
+
+// paragraphs splits the office's message at its blank lines.
+func paragraphs(message string) []string {
+	var out []string
+	for _, para := range strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n\n") {
 		if para = strings.TrimSpace(para); para != "" {
-			paragraphs = append(paragraphs, para)
+			out = append(out, para)
 		}
 	}
-	var b bytes.Buffer
-	err := priceEmail.Execute(&b, map[string]any{"P": p, "Paragraphs": paragraphs, "Price": Pounds(p.Pence)})
-	return b.String(), err
+	return out
+}
+
+// greetingName is who an email to a customer is to: "Dear Jane Smith,", or
+// "Dear customer," when the form left the name out.
+func greetingName(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return "customer"
+	}
+	return name
 }

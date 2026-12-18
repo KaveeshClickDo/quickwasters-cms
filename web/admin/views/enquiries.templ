@@ -254,6 +254,12 @@ templ enquiryActions(e *repository.AdminEnquiry) {
 			Email price
 		</button>
 	}
+	if CanReply(e) {
+		<button type="button" class="btn btn-secondary" hx-get={ EnquiryURL(e.Number) + "/reply" } hx-target="#modal">
+			@Icon("mail", 16)
+			Reply
+		</button>
+	}
 	if e.Phone != "" && TelURL(e.Phone) != "" {
 		<a class="btn btn-secondary" href={ TelURL(e.Phone) }>
 			@Icon("phone", 16)
@@ -261,9 +267,9 @@ templ enquiryActions(e *repository.AdminEnquiry) {
 		</a>
 	}
 	if e.Email != "" {
-		<a class="btn btn-secondary" href={ MailtoURL(e.Email, "Re: "+EnquiryTitle(e.Kind, e.Number)) }>
-			@Icon("mail", 16)
-			Email
+		<a class="btn btn-secondary" href={ MailtoURL(e.Email, "Re: "+EnquiryTitle(e.Kind, e.Number)) } title="Opens your own mail app: what you send from it isn't kept here">
+			@Icon("external-link", 16)
+			Mail app
 		</a>
 	}
 }
@@ -395,6 +401,35 @@ templ EnquiryPriceForm(e *repository.AdminEnquiry, f Form) {
 			<button type="submit" class="btn btn-primary">
 				@Icon("send", 16)
 				<span class="when-idle">Send price</span>
+				<span class="when-busy">Sending…</span>
+			</button>
+		</div>
+	</form>
+}
+
+// EnquiryReplyModal is the "Reply" pop-up: any message to the customer, sent
+// from the site's address with replies coming to the office, and kept with the
+// enquiry's emails.
+templ EnquiryReplyModal(e *repository.AdminEnquiry, f Form) {
+	@Modal("Reply to the customer", "To "+ternary(e.Name == "", e.Email, e.Name+" at "+e.Email)+". Replies come to the office, and the email is kept with this enquiry.", true) {
+		@EnquiryReplyForm(e, f)
+	}
+}
+
+templ EnquiryReplyForm(e *repository.AdminEnquiry, f Form) {
+	<form class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
+		@FormError(f.Error)
+		@FieldSpan("full", "Subject", "", f.Err("subject")) {
+			<input name="subject" value={ f.Value("subject") } maxlength={ itoa(MaxReplySubjectLength) } required autocomplete="off"/>
+		}
+		@FieldSpan("full", "Message", "The email starts \"Dear "+ternary(e.Name == "", "customer", e.Name)+",\" and ends with the reference. Leave a blank line between paragraphs.", f.Err("message")) {
+			<textarea name="message" rows="9" maxlength={ itoa(MaxPriceMessageLength) } required>{ f.Value("message") }</textarea>
+		}
+		<div class="form-actions full">
+			<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+			<button type="submit" class="btn btn-primary">
+				@Icon("send", 16)
+				<span class="when-idle">Send email</span>
 				<span class="when-busy">Sending…</span>
 			</button>
 		</div>

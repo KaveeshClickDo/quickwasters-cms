@@ -19,9 +19,10 @@ import (
 	"quickwasters-cms/web/admin/views"
 )
 
-// PriceSender emails a customer a price (services.Enquiries).
+// PriceSender emails a customer a price, or any reply (services.Enquiries).
 type PriceSender interface {
 	SendPrice(ctx context.Context, p services.PriceEmail) error
+	SendReply(ctx context.Context, p services.ReplyEmail) error
 }
 
 // The enquiry inbox: what the website's forms send, for the office.
@@ -34,6 +35,8 @@ func (a *Admin) enquiryRoutes(t *routeTable) {
 	t.handle("POST /admin/enquiries/{number}/notes", auth.Inbox, a.addEnquiryNote)
 	t.handle("GET /admin/enquiries/{number}/price", auth.Inbox, a.priceForm)
 	t.handle("POST /admin/enquiries/{number}/price", auth.Inbox, a.sendPrice)
+	t.handle("GET /admin/enquiries/{number}/reply", auth.Inbox, a.replyForm)
+	t.handle("POST /admin/enquiries/{number}/reply", auth.Inbox, a.sendReply)
 	a.enquiryFileRoutes(t)
 }
 
@@ -334,5 +337,87 @@ func (a *Admin) sendPrice(w http.ResponseWriter, r *http.Request) {
 	}
 	a.record(r, "enquiry.price", "enquiry", strconv.FormatInt(e.Number, 10), summary)
 	a.flash(w, "success", "Price of "+price+" emailed to "+e.Email+".")
+	a.redirect(w, r, views.EnquiryURL(e.Number))
+}
+
+func replyFormFor(e *repository.AdminEnquiry) views.Form {
+	return views.Form{Action: views.EnquiryURL(e.Number) + "/reply", Method: "post"}
+}
+
+// replyEnquiry is the enquiry a "Reply" request is for, when it has an email
+// address. Otherwise it has already answered and returns nil.
+func (a *Admin) replyEnquiry(w http.ResponseWriter, r *http.Request) *repository.AdminEnquiry {
+	e, err := a.enquiry(r)
+	if err != nil {
+		a.serviceError(w, "open this enquiry", err)
+		return nil
+	}
+	if !views.CanReply(e) {
+		toast(w, "error", "This enquiry has no email address to reply to.")
+		w.WriteHeader(http.StatusConflict)
+		return nil
+	}
+	return e
+}
+
+// replyForm opens the "Reply" pop-up.
+func (a *Admin) replyForm(w http.ResponseWriter, r *http.Request) {
+	e := a.replyEnquiry(w, r)
+	if e == nil {
+		return
+	}
+	f := replyFormFor(e)
+	f.Values = url.Values{"subject": {services.ReplySubject(e.Number)}}
+	a.render(w, r, http.StatusOK, views.EnquiryReplyModal(e, f))
+}
+
+// sendReply emails the office's message to the customer from the site's
+// address, with replies going to the office. The email is kept with the
+// enquiry's emails, so there's no note.
+func (a *Admin) sendReply(w http.ResponseWriter, r *http.Request) {
+	if !readSmallForm(w, r) {
+		return
+	}
+	e := a.replyEnquiry(w, r)
+	if e == nil {
+		return
+	}
+	trimAll(r.PostForm)
+	f := replyFormFor(e)
+	f.Values, f.Errors = r.PostForm, views.FieldErrors{}
+	subject := strings.Join(strings.Fields(f.Value("subject")), " ")
+	switch {
+	case subject == "":
+		f.Errors["subject"] = "Write the subject."
+	case utf8.RuneCountInString(subject) > views.MaxReplySubjectLength:
+		f.Errors["subject"] = "Keep the subject to " + strconv.Itoa(views.MaxReplySubjectLength) + " characters."
+	}
+	message := strings.ReplaceAll(f.Value("message"), "\r\n", "\n")
+	switch {
+	case message == "":
+		f.Errors["message"] = "Write the message."
+	case utf8.RuneCountInString(message) > views.MaxPriceMessageLength:
+		f.Errors["message"] = "Keep the message to " + strconv.Itoa(views.MaxPriceMessageLength) + " characters."
+	}
+	if f.Errors.Any() {
+		f.Error = "Please fix the highlighted fields."
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryReplyForm(e, f))
+		return
+	}
+	if a.Prices == nil {
+		f.Error = "Emails aren't set up on this server, so the email wasn't sent."
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryReplyForm(e, f))
+		return
+	}
+	if err := a.Prices.SendReply(r.Context(), services.ReplyEmail{Number: e.Number, Name: e.Name, Email: e.Email, Subject: subject, Message: message, SentBy: staffID(r)}); err != nil {
+		if a.Log != nil {
+			a.Log.Error("admin: reply email", "enquiry", e.Number, "err", err)
+		}
+		f.Error = "The email couldn't be sent. Please try again."
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryReplyForm(e, f))
+		return
+	}
+	a.record(r, "enquiry.reply", "enquiry", strconv.FormatInt(e.Number, 10), "Emailed the customer of "+enquiryName(e.Number))
+	a.flash(w, "success", "Email sent to "+e.Email+".")
 	a.redirect(w, r, views.EnquiryURL(e.Number))
 }
