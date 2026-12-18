@@ -37,11 +37,52 @@ type Enquiry struct {
 // Enquiries sends the emails about an enquiry: every answer to the office (it
 // must go) and a confirmation to the visitor (best effort).
 type Enquiries struct {
-	Mail mail.Sender
-	To   string
-	From string
-	TZ   *time.Location
-	Log  *slog.Logger
+	Mail   mail.Sender
+	To     string
+	From   string
+	TZ     *time.Location
+	Log    *slog.Logger
+	Emails EmailLog // keeps each email for the enquiry's history; nil keeps none
+}
+
+// SentEmail is an email about an enquiry as it was sent, for the enquiry's
+// history. Status is "sent", "failed" (Error says why) or "skipped" (emails
+// are switched off on this server).
+type SentEmail struct {
+	Number                     int64
+	Kind                       string // office, confirmation, price or reply
+	To, ReplyTo, Subject, HTML string
+	Text                       string // the body as text
+	Status, Error              string
+	SentBy                     string // the staff member's ID; "" for the emails a form sends
+}
+
+// EmailLog keeps the emails about enquiries (the database's outbox).
+type EmailLog interface {
+	LogEnquiryEmail(ctx context.Context, e SentEmail) error
+}
+
+// send sends one email about an enquiry and keeps it for the enquiry's
+// history, whether it went or not. Keeping it is best effort: the email
+// matters more than its copy.
+func (s *Enquiries) send(ctx context.Context, number int64, kind, sentBy string, m mail.Message) error {
+	err := s.Mail.Send(ctx, m)
+	if s.Emails == nil {
+		return err
+	}
+	rec := SentEmail{Number: number, Kind: kind, To: strings.Join(m.To, ", "), ReplyTo: m.ReplyTo, Subject: m.Subject,
+		HTML: m.HTML, Text: PlainText(m.HTML), Status: "sent", SentBy: sentBy}
+	switch {
+	case err != nil:
+		rec.Status, rec.Error = "failed", err.Error()
+	case mail.IsOff(s.Mail):
+		rec.Status = "skipped"
+	}
+	// Kept even when the request that sent it has just ended.
+	if lerr := s.Emails.LogEnquiryEmail(context.WithoutCancel(ctx), rec); lerr != nil && s.Log != nil {
+		s.Log.Warn("enquiry email not kept for its history", "enquiry", number, "kind", kind, "err", lerr)
+	}
+	return err
 }
 
 // Notify sends both emails. The enquiry is kept already, so a failure here
@@ -57,7 +98,7 @@ func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Mail.Send(ctx, mail.Message{
+	if err := s.send(ctx, e.Number, "office", "", mail.Message{
 		From: s.From, To: []string{s.To}, ReplyTo: e.Email,
 		Subject: fmt.Sprintf("%s %d from %s", e.Form, e.Number, e.Name), HTML: office,
 	}); err != nil {
@@ -65,7 +106,7 @@ func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
 	}
 	receipt, err := EnquiryConfirmationHTML(e)
 	if err == nil {
-		err = s.Mail.Send(ctx, mail.Message{
+		err = s.send(ctx, e.Number, "confirmation", "", mail.Message{
 			From: s.From, To: []string{e.Email}, ReplyTo: s.To,
 			Subject: fmt.Sprintf("We've received your %s (%d)", strings.ToLower(e.Form), e.Number), HTML: receipt,
 		})

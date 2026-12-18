@@ -116,3 +116,24 @@ delete from enquiries where id = $1;
 -- name: AdminCountNewEnquiries :one
 -- The enquiries waiting for the office, for the sidebar on every admin page.
 select count(*)::int from enquiries where status = 'new';
+
+-- name: LogEnquiryEmail :exec
+-- An email about an enquiry, as it was sent, for the enquiry's history. An
+-- enquiry that isn't there (erased meanwhile) keeps nothing.
+insert into email_outbox (kind, to_addr, reply_to, subject, body_text, body_html, enquiry_id,
+                          status, attempts, last_error, sent_at, sent_by)
+select sqlc.arg('kind'), sqlc.arg('to_addr'), sqlc.arg('reply_to'), sqlc.arg('subject'), sqlc.arg('body_text'),
+       sqlc.arg('body_html'), e.id, sqlc.arg('status'),
+       case when sqlc.arg('status')::text = 'skipped' then 0 else 1 end, sqlc.arg('last_error'),
+       case when sqlc.arg('status')::text = 'sent' then now() end, sqlc.narg('sent_by')::uuid
+  from enquiries e where e.number = sqlc.arg('number');
+
+-- name: AdminListEnquiryEmails :many
+-- An enquiry's emails, oldest first, with the name of who sent each.
+select o.kind, o.to_addr, o.subject, o.body_text, o.status, o.last_error, o.created_at,
+       coalesce(u.name, '')::text as sent_by
+  from email_outbox o
+  join enquiries e on e.id = o.enquiry_id
+  left join users u on u.id = o.sent_by
+ where e.number = $1
+ order by o.created_at;

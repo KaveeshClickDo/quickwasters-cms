@@ -104,6 +104,7 @@ type EnquiryData struct {
 	Back       string // the inbox, with the filter it was opened from
 	FilesShown bool   // the customer's files can be opened on this server
 	CanDelete  bool   // deleting an enquiry is the owner's
+	Emails     []repository.EnquiryEmail
 }
 
 templ EnquiryPage(d EnquiryData) {
@@ -136,6 +137,7 @@ templ EnquiryPage(d EnquiryData) {
 					</section>
 				}
 				@enquiryFiles(d.Enquiry, d.FilesShown)
+				@EnquiryEmails(d.Emails)
 				@EnquiryNotes(d.Enquiry, Form{})
 			</div>
 			<div class="enquiry-side">
@@ -168,6 +170,49 @@ templ EnquiryStatus(e *repository.AdminEnquiry) {
 				}
 			</div>
 		</form>
+	</section>
+}
+
+// EnquiryEmails are the emails about an enquiry, oldest first: the office's
+// copy of the form, the customer's confirmation and each price, with when,
+// to whom and by whom each was sent, whether it went, and what it said.
+templ EnquiryEmails(emails []repository.EnquiryEmail) {
+	<section class="card" id="enquiry-emails-card" aria-labelledby="enquiry-emails">
+		<header class="card-header">
+			<h2 id="enquiry-emails">Emails</h2>
+			<p>What was sent about this enquiry. The customer's replies go to the office's mailbox.</p>
+		</header>
+		<div class="card-body">
+			if len(emails) == 0 {
+				<p class="muted notes-empty">No emails kept for this enquiry yet.</p>
+			} else {
+				<ol class="note-list email-list">
+					for _, m := range emails {
+						<li>
+							<div class="note-meta">
+								<strong>{ EmailKindLabel(m.Kind) }</strong>
+								<span>{ DateTime(m.At) }</span>
+								if m.Status == repository.EmailFailed {
+									@Badge(ToneDanger, "Not sent")
+								} else if m.Status == repository.EmailSkipped {
+									@Badge(ToneWarning, "Not sent")
+								}
+							</div>
+							<p class="email-meta">To { m.To }{ ternary(m.SentBy == "", ", sent by the site", ", sent by "+m.SentBy) }</p>
+							if m.Status == repository.EmailSkipped {
+								<p class="email-problem">Emails are switched off on this server, so it went nowhere.</p>
+							} else if m.Status == repository.EmailFailed {
+								<p class="email-problem">{ m.Error }</p>
+							}
+							<details class="email-body">
+								<summary>{ m.Subject }</summary>
+								<p class="multiline">{ m.Text }</p>
+							</details>
+						</li>
+					}
+				</ol>
+			}
+		</div>
 	</section>
 }
 

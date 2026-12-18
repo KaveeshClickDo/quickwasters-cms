@@ -325,6 +325,27 @@ func (p *Postgres) AdminRecordPrice(ctx context.Context, number int64, pence int
 }
 
 // AdminAddEnquiryNote adds a note by the staff member userID to an enquiry.
+// EnquiryEmail is one email in an enquiry's history.
+type EnquiryEmail struct {
+	Kind, To, Subject, Text string
+	Status, Error           string
+	SentBy                  string // the staff member's name; "" for the emails a form sends, or former staff
+	At                      time.Time
+}
+
+// AdminEnquiryEmails lists an enquiry's emails, oldest first.
+func (p *Postgres) AdminEnquiryEmails(ctx context.Context, number int64) ([]EnquiryEmail, error) {
+	rs, err := p.q.AdminListEnquiryEmails(ctx, &number)
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	out := make([]EnquiryEmail, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, EnquiryEmail{Kind: r.Kind, To: r.ToAddr, Subject: r.Subject, Text: r.BodyText, Status: r.Status, Error: r.LastError, SentBy: r.SentBy, At: r.CreatedAt})
+	}
+	return out, nil
+}
+
 func (p *Postgres) AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error {
 	if number <= 0 {
 		return ErrNotFound

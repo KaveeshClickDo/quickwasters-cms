@@ -294,6 +294,57 @@ func (q *Queries) AdminListEnquiryBoroughs(ctx context.Context) ([]string, error
 	return items, nil
 }
 
+const adminListEnquiryEmails = `-- name: AdminListEnquiryEmails :many
+select o.kind, o.to_addr, o.subject, o.body_text, o.status, o.last_error, o.created_at,
+       coalesce(u.name, '')::text as sent_by
+  from email_outbox o
+  join enquiries e on e.id = o.enquiry_id
+  left join users u on u.id = o.sent_by
+ where e.number = $1
+ order by o.created_at
+`
+
+type AdminListEnquiryEmailsRow struct {
+	Kind      string
+	ToAddr    string
+	Subject   string
+	BodyText  string
+	Status    string
+	LastError string
+	CreatedAt time.Time
+	SentBy    string
+}
+
+// An enquiry's emails, oldest first, with the name of who sent each.
+func (q *Queries) AdminListEnquiryEmails(ctx context.Context, number *int64) ([]AdminListEnquiryEmailsRow, error) {
+	rows, err := q.db.Query(ctx, adminListEnquiryEmails, number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListEnquiryEmailsRow{}
+	for rows.Next() {
+		var i AdminListEnquiryEmailsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.ToAddr,
+			&i.Subject,
+			&i.BodyText,
+			&i.Status,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.SentBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListEnquiryFiles = `-- name: AdminListEnquiryFiles :many
 select id, storage_key, content_type, bytes, created_at
   from enquiry_files where enquiry_id = $1
@@ -485,4 +536,45 @@ func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (C
 	var i CreateEnquiryRow
 	err := row.Scan(&i.ID, &i.Number)
 	return i, err
+}
+
+const logEnquiryEmail = `-- name: LogEnquiryEmail :exec
+insert into email_outbox (kind, to_addr, reply_to, subject, body_text, body_html, enquiry_id,
+                          status, attempts, last_error, sent_at, sent_by)
+select $1, $2, $3, $4, $5,
+       $6, e.id, $7,
+       case when $7::text = 'skipped' then 0 else 1 end, $8,
+       case when $7::text = 'sent' then now() end, $9::uuid
+  from enquiries e where e.number = $10
+`
+
+type LogEnquiryEmailParams struct {
+	Kind      string
+	ToAddr    string
+	ReplyTo   string
+	Subject   string
+	BodyText  string
+	BodyHtml  string
+	Status    string
+	LastError string
+	SentBy    *string
+	Number    *int64
+}
+
+// An email about an enquiry, as it was sent, for the enquiry's history. An
+// enquiry that isn't there (erased meanwhile) keeps nothing.
+func (q *Queries) LogEnquiryEmail(ctx context.Context, arg LogEnquiryEmailParams) error {
+	_, err := q.db.Exec(ctx, logEnquiryEmail,
+		arg.Kind,
+		arg.ToAddr,
+		arg.ReplyTo,
+		arg.Subject,
+		arg.BodyText,
+		arg.BodyHtml,
+		arg.Status,
+		arg.LastError,
+		arg.SentBy,
+		arg.Number,
+	)
+	return err
 }

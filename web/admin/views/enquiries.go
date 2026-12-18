@@ -147,6 +147,21 @@ func InboxURL(status, kind, borough, query string, page int) string {
 // EnquiryURL is an enquiry's page, by the number people use for it.
 func EnquiryURL(number int64) string { return "/admin/enquiries/" + strconv.FormatInt(number, 10) }
 
+// EmailKindLabel names a kind of email in an enquiry's history.
+func EmailKindLabel(kind string) string {
+	switch kind {
+	case "office":
+		return "Sent to the office"
+	case "confirmation":
+		return "Confirmation to the customer"
+	case "price":
+		return "Price emailed"
+	case "reply":
+		return "Email to the customer"
+	}
+	return "Email"
+}
+
 // EnquiryTitle is how the forms' emails name an enquiry: "Quote request 12".
 func EnquiryTitle(kind string, number int64) string {
 	return KindLabel(kind) + " " + strconv.FormatInt(number, 10)

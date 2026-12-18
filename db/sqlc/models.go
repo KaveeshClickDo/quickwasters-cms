@@ -106,6 +106,7 @@ type EmailOutbox struct {
 	ProviderID    string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	SentBy        *string
 }
 
 type Enquiry struct {
