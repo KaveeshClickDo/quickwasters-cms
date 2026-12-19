@@ -5,17 +5,22 @@
 
   // The colour button lists data-colours: the palette the public site keeps
   // (richtext.Palette). There is no highlight button: the site drops
-  // background colours. "Clear formatting" removes a colour.
+  // background colours. "Clear formatting" removes a colour. Headings start
+  // at 2: the post's title is the page's heading 1. Undo, redo, the line,
+  // the HTML view and full screen are admin-quill.js's.
   function toolbar(colours) {
     return [
-      [{ header: [1, 2, 3, 4, 5, 6, false] }],
+      ["undo", "redo"],
+      [{ header: [2, 3, 4, false] }],
       ["bold", "italic", "underline", "strike"],
+      [{ script: "sub" }, { script: "super" }],
       [{ color: colours }],
       [{ align: [] }],
       [{ list: "ordered" }, { list: "bullet" }],
       ["blockquote", "code-block"],
-      ["link", "image"],
-      ["clean"]
+      ["link", "image", "divider"],
+      ["clean"],
+      ["source", "fullscreen"]
     ];
   }
 
@@ -25,10 +30,14 @@
       el.setAttribute("data-ready", "");
       var input = el.parentElement.querySelector("[data-rich-input]");
       var colours = (el.getAttribute("data-colours") || "").split(" ").filter(Boolean);
-      var quill = new window.Quill(el, { theme: "snow", modules: { toolbar: toolbar(colours) } });
+      var qw = window.QwQuill;
+      var quill = new window.Quill(el, { theme: "snow", placeholder: "Write the post…",
+        modules: { toolbar: { container: toolbar(colours), handlers: qw ? qw.handlers : {} } } });
       // The editor's own parts (admin-quill.js): the link box, among others.
-      if (window.QwQuill) window.QwQuill.setup(quill);
+      if (qw) qw.setup(quill);
       if (input.value) quill.clipboard.dangerouslyPasteHTML(input.value);
+      // Loading the post isn't a change Undo should take back.
+      quill.history.clear();
       var sync = function () { input.value = quill.getLength() > 1 ? quill.root.innerHTML : ""; };
       quill.on("text-change", sync);
       var form = el.closest("form");

@@ -721,9 +721,209 @@
     });
   }
 
+  // ---- Tools ------------------------------------------------------------------
+  // Undo and redo, a horizontal line, the HTML view, full screen, a name on
+  // every button, Ctrl+K for links, and under the editor its word count and
+  // reading time and a few checks.
+
+  var icons = Quill.import("ui/icons");
+  icons.undo = '<svg viewBox="0 0 18 18"><polygon class="ql-fill ql-stroke" points="6 10 4 12 2 10 6 10"/><path class="ql-stroke" d="M8.09,13.91A4.6,4.6,0,0,0,9,14,5,5,0,1,0,4,9"/></svg>';
+  icons.redo = '<svg viewBox="0 0 18 18"><polygon class="ql-fill ql-stroke" points="12 10 14 12 16 10 12 10"/><path class="ql-stroke" d="M9.91,13.91A4.6,4.6,0,0,1,9,14a5,5,0,1,1,5-5"/></svg>';
+  icons.divider = '<svg viewBox="0 0 18 18"><line class="ql-stroke" x1="2" x2="16" y1="9" y2="9"/><line class="ql-stroke ql-thin" x1="5" x2="13" y1="5" y2="5"/><line class="ql-stroke ql-thin" x1="5" x2="13" y1="13" y2="13"/></svg>';
+  icons.source = '<span class="qw-tool-text">HTML</span>';
+  icons.fullscreen = '<svg viewBox="0 0 18 18"><polyline class="ql-stroke" points="3 7 3 3 7 3"/><polyline class="ql-stroke" points="11 3 15 3 15 7"/><polyline class="ql-stroke" points="15 11 15 15 11 15"/><polyline class="ql-stroke" points="7 15 3 15 3 11"/></svg>';
+
+  class Divider extends BlockEmbed {}
+  Divider.blotName = "divider";
+  Divider.tagName = "HR";
+  Quill.register(Divider, true);
+
+  // What each button is called, as its tooltip and for screen readers.
+  var BUTTON_NAMES = [
+    [".ql-undo", "Undo (Ctrl+Z)"], [".ql-redo", "Redo (Ctrl+Y)"], [".ql-header .ql-picker-label", "Heading"],
+    [".ql-bold", "Bold (Ctrl+B)"], [".ql-italic", "Italic (Ctrl+I)"], [".ql-underline", "Underline (Ctrl+U)"], [".ql-strike", "Strikethrough"],
+    ['.ql-script[value="sub"]', "Subscript, as in CO₂"], ['.ql-script[value="super"]', "Superscript, as in m²"],
+    [".ql-color .ql-picker-label", "Text colour"], [".ql-align .ql-picker-label", "Alignment"],
+    ['.ql-list[value="ordered"]', "Numbered list"], ['.ql-list[value="bullet"]', "Bulleted list"],
+    [".ql-blockquote", "Quote"], [".ql-code-block", "Code"], [".ql-link", "Link (Ctrl+K)"], [".ql-image", "Picture"],
+    [".ql-divider", "Horizontal line"], [".ql-clean", "Clear formatting"], [".ql-source", "HTML view"], [".ql-fullscreen", "Full screen (Esc to leave)"]
+  ];
+
+  function nameButtons(toolbar) {
+    BUTTON_NAMES.forEach(function (n) {
+      toolbar.querySelectorAll(n[0]).forEach(function (b) {
+        b.setAttribute("title", n[1]);
+        b.setAttribute("aria-label", n[1]);
+      });
+    });
+  }
+
+  // prettyHTML puts each block on its own line, for the HTML view.
+  function prettyHTML(html) {
+    return html
+      .replace(/(<\/(p|h[1-6]|li|blockquote|pre|figure|ul|ol)>|<hr>|<(ul|ol)>)/g, function (m) { return m + "\n"; })
+      .replace(/\n+$/, "");
+  }
+
+  var WORDS_PER_MINUTE = 220; // as the post's page counts
+
+  function wordCount(quill) {
+    var text = quill.getText().trim();
+    return text ? text.split(/\s+/).length : 0;
+  }
+
+  function isOwnLink(href) {
+    return /^\/(?!\/)/.test(href) || OWN_SITE.test(href);
+  }
+
+  // checks lists what the text could do better, for search engines and
+  // people using screen readers, as [kind, text, action] items.
+  function checks(quill) {
+    var root = quill.root;
+    var out = [];
+    var noAlt = root.querySelectorAll("img:not([alt])");
+    if (noAlt.length) {
+      out.push(["warn", (noAlt.length === 1 ? "1 picture has" : noAlt.length + " pictures have") + " no alt text: say what it shows, or mark it decorative.", "picture"]);
+    } else if (root.querySelector("img")) {
+      out.push(["ok", "Every picture has alt text, or is marked decorative."]);
+    }
+    var last = 1;
+    var problem = "";
+    root.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach(function (h) {
+      var n = +h.tagName.charAt(1);
+      var words = h.textContent.trim();
+      if (words.length > 40) words = words.slice(0, 40) + "…";
+      if (!problem && n === 1) problem = "\"" + words + "\" is a heading 1: the post's title is its heading 1, so use heading 2 for its sections.";
+      else if (!problem && n > last + 1) problem = "\"" + words + "\" is a heading " + n + " after a heading " + last + ": use heading " + (last + 1) + ".";
+      last = n;
+    });
+    if (problem) out.push(["warn", problem]);
+    else if (root.querySelector("h2, h3, h4")) out.push(["ok", "The headings are in order."]);
+    else if (wordCount(quill) > 300) out.push(["tip", "No headings yet: a long post reads better in sections, each under a heading 2."]);
+    var own = 0, other = 0;
+    root.querySelectorAll("a[href]").forEach(function (a) {
+      var href = a.getAttribute("href");
+      if (isOwnLink(href)) own++;
+      else if (/^https?:/i.test(href)) other++;
+    });
+    if (own) out.push(["ok", (own === 1 ? "1 link" : own + " links") + " to the site's own pages" + (other ? ", " + other + " to other sites." : ".")]);
+    else out.push(["tip", "No links to the site's own pages yet: a link to a service or area page helps readers and search engines."]);
+    return out;
+  }
+
+  function setupTools(quill) {
+    var toolbarModule = quill.getModule("toolbar");
+    var toolbar = toolbarModule && toolbarModule.container;
+    var wrap = quill.container.parentElement;
+    if (!toolbar || !wrap) return;
+    nameButtons(toolbar);
+    wrap.classList.add("rich-tools");
+    var tools = quill.qwTools = {};
+
+    quill.keyboard.addBinding({ key: "K", shortKey: true }, function (range) {
+      editLink(quill, range);
+      return false;
+    });
+
+    // The HTML view: a text box with the post's HTML, back to the editor
+    // with its changes, and always back before the form is sent.
+    var source = el("textarea", { "class": "rich-source", spellcheck: "false", "aria-label": "The post's HTML" });
+    var sourceNote = el("p", { "class": "rich-source-note", text: "The post's HTML. When the post is saved, what the site doesn't keep is removed: scripts, styles, other tags and attributes." });
+    source.hidden = sourceNote.hidden = true;
+    quill.container.insertAdjacentElement("afterend", source);
+    source.insertAdjacentElement("beforebegin", sourceNote);
+    var inSource = false;
+    var showSource = function (on) {
+      if (on === inSource) return;
+      inSource = on;
+      wrap.classList.toggle("is-source", on);
+      toolbar.querySelector(".ql-source").classList.toggle("ql-active", on);
+      if (on) {
+        source.style.height = Math.max(quill.container.offsetHeight, 320) + "px";
+        source.value = prettyHTML(quill.root.innerHTML);
+        quill.container.style.display = "none";
+        source.hidden = sourceNote.hidden = false;
+        source.focus();
+      } else {
+        // Line breaks between tags go; any other is a space, as in HTML.
+        quill.clipboard.dangerouslyPasteHTML(source.value.replace(/>\s*\n\s*</g, "><").replace(/\s*\n\s*/g, " "), "user");
+        source.hidden = sourceNote.hidden = true;
+        quill.container.style.display = "";
+        quill.focus();
+      }
+    };
+    tools.source = function () { showSource(!inSource); };
+    var form = wrap.closest("form");
+    if (form) form.addEventListener("submit", function () { showSource(false); }, true);
+
+    // Full screen, left with the button or Escape.
+    var full = false;
+    var showFull = function (on) {
+      if (on === full) return;
+      full = on;
+      wrap.classList.toggle("is-fullscreen", on);
+      toolbar.querySelector(".ql-fullscreen").classList.toggle("ql-active", on);
+      document.body.style.overflow = on ? "hidden" : "";
+      quill.focus();
+    };
+    tools.fullscreen = function () { showFull(!full); };
+    document.addEventListener("keydown", function (e) {
+      if (full && e.key === "Escape" && !document.querySelector("dialog.qw-dialog[open]")) showFull(false);
+    });
+
+    // Under the editor: words, reading time and the checks.
+    var status = el("p", { "class": "rich-status", "aria-live": "polite" });
+    var list = el("ul", { "class": "rich-checks" });
+    wrap.appendChild(status);
+    wrap.appendChild(list);
+    var timer = 0;
+    var update = function () {
+      timer = 0;
+      var words = wordCount(quill);
+      status.textContent = words.toLocaleString("en-GB") + (words === 1 ? " word" : " words") + " · about " + Math.max(1, Math.ceil(words / WORDS_PER_MINUTE)) + " min read";
+      list.textContent = "";
+      checks(quill).forEach(function (c) {
+        var item = el("li", { "class": "check check-" + c[0] }, [el("span", { text: c[1] })]);
+        if (c[2] === "picture") {
+          var show = el("button", { type: "button", "class": "check-action", text: "Show the first" });
+          show.addEventListener("click", function () {
+            var img = quill.root.querySelector("img:not([alt])");
+            var current = img && pictureAt(quill, img);
+            if (!current) return;
+            img.scrollIntoView({ block: "center" });
+            editPicture(quill, { current: current });
+          });
+          item.appendChild(show);
+        }
+        list.appendChild(item);
+      });
+    };
+    quill.on("text-change", function () {
+      if (!timer) timer = setTimeout(update, 300);
+    });
+    // After the post is loaded into the editor, which is just after this.
+    timer = setTimeout(update, 0);
+  }
+
   // ---- Set-up ---------------------------------------------------------------
 
+  // The toolbar's own buttons' handlers, given to Quill as it's built: Quill
+  // attaches a button only to a handler, or a format, it knows then. In a
+  // handler, this.quill is the editor.
+  var handlers = {
+    undo: function () { this.quill.history.undo(); },
+    redo: function () { this.quill.history.redo(); },
+    divider: function () {
+      var range = this.quill.getSelection(true);
+      this.quill.insertEmbed(range.index, "divider", true, "user");
+      this.quill.setSelection(range.index + 1, 0, "silent");
+    },
+    source: function () { if (this.quill.qwTools) this.quill.qwTools.source(); },
+    fullscreen: function () { if (this.quill.qwTools) this.quill.qwTools.fullscreen(); }
+  };
+
   window.QwQuill = {
+    handlers: handlers,
     // setup adds the editor's own parts to a new Quill.
     setup: function (quill) {
       var toolbar = quill.getModule("toolbar");
@@ -733,6 +933,7 @@
       }
       setupLinkTooltip(quill);
       setupPictures(quill);
+      setupTools(quill);
     },
     // For the browser checks.
     normaliseHref: normaliseHref
