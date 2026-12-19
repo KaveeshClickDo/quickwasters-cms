@@ -418,6 +418,14 @@
   }
 
   function uploadPicture(url, file, alt) {
+    var shrink = window.QwShrink ? window.QwShrink.picture(file) : Promise.resolve(file);
+    return shrink.then(function (f) {
+      if (f.size > MAX_PICTURE) throw new Error("This picture is over 10 MB even made smaller: use a smaller one.");
+      return send(url, f, alt);
+    });
+  }
+
+  function send(url, file, alt) {
     var body = new FormData();
     body.append("image", file, file.name || "picture");
     body.append("alt", alt);
@@ -530,10 +538,6 @@
           ok = false;
         } else if (file && PICTURE_TYPES.indexOf(file.type) < 0) {
           fieldError(chooserField, "Use a JPEG, PNG or WebP picture.");
-          chooserField.hidden = false;
-          ok = false;
-        } else if (file && file.size > MAX_PICTURE) {
-          fieldError(chooserField, "This picture is over 10 MB: make it smaller first.");
           chooserField.hidden = false;
           ok = false;
         }
