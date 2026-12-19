@@ -1535,6 +1535,24 @@ form.htmx-request .when-idle {
 :root[data-theme="dark"] .ql-snow .ql-stroke { stroke: var(--text-2); }
 :root[data-theme="dark"] .ql-snow .ql-fill, :root[data-theme="dark"] .ql-snow .ql-picker { fill: var(--text-2); color: var(--text-2); }
 
+/* The editor's own boxes (admin-quill.js): native <dialog>s dressed as the
+   admin's modal, over the whole window so a click beside the box closes it. */
+dialog.qw-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 28px; border: 0; background: transparent; color: var(--text); }
+dialog.qw-dialog[open] { display: grid; place-items: center; }
+dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); }
+.form-actions .grow { flex: 1; }
+.choice-group { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.choice-group legend { margin-bottom: 6px; padding: 0; }
+.choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.choice input { width: 16px; height: 16px; margin: 2px 0 0; flex: 0 0 auto; accent-color: var(--accent); cursor: pointer; }
+.choice span { display: grid; gap: 2px; }
+.choice strong { font-size: 13.5px; font-weight: 600; }
+.choice small { color: var(--text-3); font-size: 12px; }
+/* The link tooltip's "followed · new tab". */
+.qw-link-flags { display: inline-block; margin: 0 10px 0 6px; padding: 0 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11.5px; line-height: 20px; vertical-align: top; white-space: nowrap; }
+.qw-link-flags:empty { display: none; }
+
 /* ==========================================================================
    Sign-in page
    ========================================================================== */

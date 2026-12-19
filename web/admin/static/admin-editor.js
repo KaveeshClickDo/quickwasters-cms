@@ -26,6 +26,8 @@
       var input = el.parentElement.querySelector("[data-rich-input]");
       var colours = (el.getAttribute("data-colours") || "").split(" ").filter(Boolean);
       var quill = new window.Quill(el, { theme: "snow", modules: { toolbar: toolbar(colours) } });
+      // The editor's own parts (admin-quill.js): the link box, among others.
+      if (window.QwQuill) window.QwQuill.setup(quill);
       if (input.value) quill.clipboard.dangerouslyPasteHTML(input.value);
       var sync = function () { input.value = quill.getLength() > 1 ? quill.root.innerHTML : ""; };
       quill.on("text-change", sync);

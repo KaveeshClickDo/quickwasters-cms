@@ -29,6 +29,13 @@ func TestSanitize(t *testing.T) {
 			[]string{"<h3>Intro</h3>", `data-list="bullet"`, `class="ql-indent-1"`, "<strong>a</strong>"}, nil},
 		{"internal link kept as authored", `<a href="https://www.quickwasters.co.uk/blog/" target="_blank" rel="noopener noreferrer">Blog</a>`,
 			[]string{`href="https://www.quickwasters.co.uk/blog/"`, `target="_blank"`, `rel="noopener noreferrer"`}, []string{"nofollow"}},
+		{"link types kept", `<a href="https://a.example/" rel="nofollow">a</a><a href="https://b.example/" rel="sponsored noopener" target="_blank">b</a><a href="/c/" rel="ugc">c</a>`,
+			[]string{`rel="nofollow"`, `rel="sponsored noopener"`, `rel="ugc"`, `target="_blank"`}, nil},
+		// One imported post has rel="nofollow " (with the space).
+		{"link type with stray spaces kept", `<a href="https://a.example/" rel="nofollow ">a</a>`, []string{`rel="nofollow "`}, nil},
+		{"rel with another word removed whole", `<a href="https://a.example/" rel="nofollow external">a</a><a href="/b/" rel="me">b</a>`,
+			[]string{`href="https://a.example/"`, `href="/b/"`}, []string{"rel=", "external"}},
+		{"target other than a new tab removed", `<a href="/a/" target="_top">a</a>`, []string{`href="/a/"`}, []string{"target"}},
 		{"youtube embed kept", `<iframe class="ql-video" src="https://www.youtube.com/embed/abc123" allowfullscreen="true"></iframe>`, []string{"youtube.com/embed/abc123"}, nil},
 		{"other iframe removed", `<iframe src="https://evil.example/x"></iframe>`, nil, []string{"evil"}},
 		{"inline image kept", `<p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="></p>`, []string{`src="data:image/png;base64,iVBOR`}, nil},
