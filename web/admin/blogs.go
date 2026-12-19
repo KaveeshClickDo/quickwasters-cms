@@ -6,12 +6,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 
 	"quickwasters-cms/auth"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/richtext"
+	"quickwasters-cms/services"
 	"quickwasters-cms/web/admin/views"
 )
 
@@ -22,6 +25,7 @@ func (a *Admin) blogRoutes(t *routeTable) {
 	t.handle("GET /admin/blogs/{id}", auth.Blog, a.blogEditor)
 	t.handle("POST /admin/blogs/{id}/details", auth.Blog, a.saveBlogDetails)
 	t.handle("POST /admin/blogs/{id}/image", auth.Blog, a.uploadBlogImage)
+	t.handle("POST /admin/blogs/{id}/pictures", auth.Blog, a.uploadBlogPicture)
 	t.handle("POST /admin/blogs/{id}/seo", auth.Blog, a.saveBlogSEO)
 	t.handle("GET /admin/blogs/{id}/delete", auth.Blog, a.confirmDeleteBlog)
 	t.handle("DELETE /admin/blogs/{id}", auth.Blog, a.deleteBlog)
@@ -235,6 +239,68 @@ func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 	a.tabSaved(w, r, "Cover image updated", views.BlogImageTab(views.BlogEditor{Blog: b, Tab: "image", CanUpload: true}))
 }
 
+// maxAltLength is the longest alt text a picture may have.
+const maxAltLength = 300
+
+// uploadBlogPicture keeps a picture for a post's text, sent by the editor's
+// picture box with its alt text, and answers with its address and size as
+// JSON. The file is named from the alt text (or the post's address), and
+// deleting the post deletes it.
+func (a *Admin) uploadBlogPicture(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if a.Uploader == nil {
+		jsonReply(w, http.StatusServiceUnavailable, map[string]string{"error": "Picture uploads are not configured on this server."})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxAdminImage+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		jsonReply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "The picture is too large (10 MB at most)."})
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	files := r.MultipartForm.File["image"]
+	if len(files) != 1 {
+		jsonReply(w, http.StatusUnprocessableEntity, map[string]string{"error": "Choose one picture."})
+		return
+	}
+	alt := strings.Join(strings.Fields(r.FormValue("alt")), " ")
+	if utf8.RuneCountInString(alt) > maxAltLength {
+		jsonReply(w, http.StatusUnprocessableEntity, map[string]string{"error": "Keep the alt text to 300 characters."})
+		return
+	}
+	b, err := a.Store.AdminBlog(r.Context(), id)
+	if errors.Is(err, repository.ErrNotFound) {
+		jsonReply(w, http.StatusNotFound, map[string]string{"error": "This post no longer exists."})
+		return
+	} else if err != nil {
+		a.jsonFail(w, "load the post", err)
+		return
+	}
+	base := alt
+	if base == "" {
+		base = b.Slug
+	}
+	u := *a.Uploader
+	u.MaxFiles, u.MaxBytes = 1, maxAdminImage
+	st, err := u.UploadNamed(r.Context(), "public/images/blogs/"+id, base, files[0])
+	var bad services.ErrUpload
+	if errors.As(err, &bad) {
+		jsonReply(w, http.StatusUnprocessableEntity, map[string]string{"error": bad.Msg})
+		return
+	} else if err != nil {
+		a.jsonFail(w, "keep the picture", err)
+		return
+	}
+	if err := a.Store.AdminAddMedia(r.Context(), repository.MediaInput{Key: st.Name, ContentType: st.ContentType, Bytes: st.Bytes,
+		Width: st.Width, Height: st.Height, Alt: alt, PostID: id, UploadedBy: staffID(r)}); err != nil {
+		a.removeFiles(r.Context(), st.URL)
+		a.jsonFail(w, "keep the picture", err)
+		return
+	}
+	a.record(r, "post.picture", "post", id, "Added a picture to "+quoted(b.Title))
+	jsonReply(w, http.StatusOK, map[string]any{"url": st.URL, "width": st.Width, "height": st.Height})
+}
+
 func (a *Admin) saveBlogSEO(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	b, err := a.Store.AdminBlog(r.Context(), id)
@@ -268,7 +334,7 @@ func (a *Admin) confirmDeleteBlog(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "open this post", err)
 		return
 	}
-	a.render(w, r, http.StatusOK, views.ConfirmDelete("Delete "+b.Title+"?", "/"+b.Slug+"/ will stop working and its cover image is deleted. This cannot be undone.", "/admin/blogs/"+b.ID))
+	a.render(w, r, http.StatusOK, views.ConfirmDelete("Delete "+b.Title+"?", "/"+b.Slug+"/ will stop working, and its cover image and the pictures uploaded for it are deleted. This cannot be undone.", "/admin/blogs/"+b.ID))
 }
 
 func (a *Admin) deleteBlog(w http.ResponseWriter, r *http.Request) {
@@ -278,13 +344,18 @@ func (a *Admin) deleteBlog(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "delete this post", err)
 		return
 	}
-	img, err := a.Store.AdminDeleteBlog(r.Context(), id)
+	img, pictures, err := a.Store.AdminDeleteBlog(r.Context(), id)
 	if err != nil {
 		a.serviceError(w, "delete this post", err)
 		return
 	}
 	a.record(r, "post.delete", "post", id, "Deleted the post "+quoted(b.Title))
 	a.removeFiles(r.Context(), img)
+	if a.Files != nil {
+		for _, key := range pictures {
+			a.removeFiles(r.Context(), a.Files.URL(key))
+		}
+	}
 	a.changed()
 	saved(w, "Post deleted")
 }

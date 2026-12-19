@@ -23,7 +23,8 @@ type Store interface {
 	AdminSaveBlog(ctx context.Context, id string, in repository.BlogInput) (string, error)
 	AdminSetBlogImage(ctx context.Context, id, url string) (string, error)
 	AdminSaveBlogSEO(ctx context.Context, id string, in repository.SEOInput) error
-	AdminDeleteBlog(ctx context.Context, id string) (string, error)
+	AdminDeleteBlog(ctx context.Context, id string) (cover string, pictures []string, err error)
+	AdminAddMedia(ctx context.Context, m repository.MediaInput) error
 
 	AdminEnquiries(ctx context.Context, f repository.EnquiryFilter) (repository.AdminEnquiryPage, error)
 	AdminEnquiryBoroughs(ctx context.Context) ([]string, error)

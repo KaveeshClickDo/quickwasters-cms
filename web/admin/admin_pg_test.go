@@ -356,6 +356,38 @@ func TestBlogLifecycle(t *testing.T) {
 		t.Fatalf("replaced image not cleaned up: %v (first was %s)", files, first.ImageURL)
 	}
 
+	// Pictures for the post's text: kept with their alt text, named from it (or from the post's address), answered as
+	// JSON for the editor.
+	picture := func(name string, w *httptest.ResponseRecorder, wantName string) {
+		t.Helper()
+		var got struct {
+			URL           string `json:"url"`
+			Width, Height int
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Width != 800 || got.Height != 600 ||
+			!regexp.MustCompile(`^http://localhost/uploads/public/images/blogs/`+id+`/`+wantName+`-[0-9a-f]{8}\.png$`).MatchString(got.URL) {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	picture("picture", e.upload("/admin/blogs/"+id+"/pictures", map[string]string{"alt": "  An old sofa,  on the van "}, "image"), "an-old-sofa-on-the-van")
+	picture("decorative picture", e.upload("/admin/blogs/"+id+"/pictures", map[string]string{"alt": ""}, "image"), "old-sofas")
+	var alts []string
+	rows, _ := e.tx.Query(ctx, "select alt from media where post_id = $1 order by created_at, alt desc", id)
+	for rows.Next() {
+		var a string
+		_ = rows.Scan(&a)
+		alts = append(alts, a)
+	}
+	if strings.Join(alts, "|") != "An old sofa, on the van|" {
+		t.Fatalf("pictures' rows: %q", alts)
+	}
+	expect(t, "alt text too long", e.upload("/admin/blogs/"+id+"/pictures", map[string]string{"alt": strings.Repeat("a", 301)}, "image"), 422, "Keep the alt text to 300 characters.")
+	expect(t, "no picture", e.upload("/admin/blogs/"+id+"/pictures", map[string]string{"alt": "x"}, "other"), 422, "Choose one picture.")
+	expect(t, "no such post", e.upload("/admin/blogs/00000000-0000-4000-8000-000000000000/pictures", map[string]string{"alt": "x"}, "image"), 404, "This post no longer exists.")
+	if files, _ := filepath.Glob(filepath.Join(e.uploads, "public/images/blogs", id, "*")); len(files) != 12 {
+		t.Fatalf("a cover and two pictures, each with 3 sizes: %v", files)
+	}
+
 	expect(t, "confirm", e.do("GET", "/admin/blogs/"+id+"/delete", nil), 200, "Delete Old sofas?", "/old-sofas/ will stop working")
 	expect(t, "delete", e.do("DELETE", "/admin/blogs/"+id, nil), 204, "Post deleted")
 	if _, err := e.store.AdminBlog(ctx, id); err == nil {
