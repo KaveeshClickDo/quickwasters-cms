@@ -24,6 +24,7 @@ type BlogCategory struct {
 // Blog is a full blog post.
 type Blog struct {
 	BlogCard
+	ImageAlt        string // the cover's alt text: on the post's page, not on its cards
 	Content         string // Quill HTML, unsanitised
 	SEOTitle        string
 	MetaDescription string
@@ -142,7 +143,7 @@ func (p *Postgres) BlogBySlug(ctx context.Context, slug string) (*Blog, error) {
 			ID: r.ID, Slug: r.Slug, Title: r.Title, Summary: r.Summary, ImageURL: r.CoverImageUrl,
 			CategoryName: r.CategoryName, CategorySlug: r.CategorySlug, PublishedAt: r.PublishedAt,
 		},
-		Content: r.Content, SEOTitle: r.SeoTitle, MetaDescription: r.MetaDescription,
+		ImageAlt: r.CoverImageAlt, Content: r.Content, SEOTitle: r.SeoTitle, MetaDescription: r.MetaDescription,
 		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, UpdatedAt: r.UpdatedAt,
 	}, nil
 }

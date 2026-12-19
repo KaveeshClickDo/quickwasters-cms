@@ -2,10 +2,12 @@ package admin
 
 import (
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -89,6 +91,7 @@ func (a *Admin) blogEditor(w http.ResponseWriter, r *http.Request) {
 	case "seo":
 		values = seoValues(b.SEO)
 	case "image":
+		values = url.Values{"alt": {b.ImageAlt}}
 	default:
 		tab = "details"
 	}
@@ -194,13 +197,11 @@ func (a *Admin) saveBlogDetails(w http.ResponseWriter, r *http.Request) {
 	a.tabSaved(w, r, "Post saved", views.BlogDetailsForm(b, views.Form{Values: blogValues(b)}, cats))
 }
 
+// uploadBlogImage saves the cover tab: a new cover picture with its alt text,
+// or a new alt text for the cover there is. The picture's file is named from
+// its alt text.
 func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if a.Uploader == nil {
-		toast(w, "error", "Image uploads are not configured on this server.")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxAdminImage+(1<<20))
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		toast(w, "error", "The image is too large (10 MB at most).")
@@ -208,35 +209,67 @@ func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
-	files := r.MultipartForm.File["image"]
-	if len(files) != 1 {
-		toast(w, "error", "Choose one image to upload.")
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		return
-	}
 	b, err := a.Store.AdminBlog(r.Context(), id)
 	if err != nil {
 		a.serviceError(w, "save the image", err)
 		return
 	}
-	urls, err := a.upload(r, "public/images/blogs/"+id, files)
-	if err != nil {
-		a.uploadError(w, err)
+	// An empty file input still sends a part, with no name and no bytes.
+	files := slices.DeleteFunc(r.MultipartForm.File["image"], func(f *multipart.FileHeader) bool { return f.Filename == "" && f.Size == 0 })
+	alt := strings.Join(strings.Fields(r.FormValue("alt")), " ")
+	f := views.Form{Values: url.Values{"alt": {alt}}, Errors: views.FieldErrors{}}
+	switch {
+	case alt == "":
+		f.Errors["alt"] = "Say what the picture shows."
+	case utf8.RuneCountInString(alt) > maxAltLength:
+		f.Errors["alt"] = "Keep the alt text to 300 characters."
+	}
+	switch {
+	case len(files) > 1:
+		f.Errors["image"] = "Choose one image."
+	case len(files) == 0 && b.ImageURL == "":
+		f.Errors["image"] = "Choose the picture to upload."
+	}
+	if len(files) > 0 && a.Uploader == nil {
+		toast(w, "error", "Image uploads are not configured on this server.")
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	old, err := a.Store.AdminSetBlogImage(r.Context(), id, urls[0])
-	if err != nil {
-		a.removeFiles(r.Context(), urls...)
-		a.serviceError(w, "save the image", err)
+	if f.Errors.Any() {
+		f.Error = "Please fix the highlighted fields."
+		a.render(w, r, http.StatusUnprocessableEntity, views.BlogImageTab(views.BlogEditor{Blog: b, Tab: "image", CanUpload: a.Uploader != nil, Form: f}))
 		return
 	}
-	a.record(r, "post.image", "post", id, "Changed the cover image of "+quoted(b.Title))
-	a.removeFiles(r.Context(), old)
+	message := "Cover image updated"
+	if len(files) == 0 {
+		if err := a.Store.AdminSetBlogImageAlt(r.Context(), id, alt); err != nil {
+			a.serviceError(w, "save the alt text", err)
+			return
+		}
+		a.record(r, "post.image", "post", id, "Changed the cover image's alt text of "+quoted(b.Title))
+		message = "Alt text saved"
+	} else {
+		u := *a.Uploader
+		u.MaxFiles, u.MaxBytes = 1, maxAdminImage
+		st, err := u.UploadNamed(r.Context(), "public/images/blogs/"+id, alt, files[0])
+		if err != nil {
+			a.uploadError(w, err)
+			return
+		}
+		old, err := a.Store.AdminSetBlogImage(r.Context(), id, st.URL, alt)
+		if err != nil {
+			a.removeFiles(r.Context(), st.URL)
+			a.serviceError(w, "save the image", err)
+			return
+		}
+		a.record(r, "post.image", "post", id, "Changed the cover image of "+quoted(b.Title))
+		a.removeFiles(r.Context(), old)
+	}
 	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
 		return
 	}
-	a.tabSaved(w, r, "Cover image updated", views.BlogImageTab(views.BlogEditor{Blog: b, Tab: "image", CanUpload: true}))
+	a.tabSaved(w, r, message, views.BlogImageTab(views.BlogEditor{Blog: b, Tab: "image", CanUpload: a.Uploader != nil, Form: views.Form{Values: url.Values{"alt": {b.ImageAlt}}}}))
 }
 
 // maxAltLength is the longest alt text a picture may have.

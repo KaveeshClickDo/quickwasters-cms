@@ -416,7 +416,7 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 		if strings.HasPrefix(img, "/") && !strings.HasPrefix(img, "//") {
 			img = site + img
 		}
-		m.OG.Images = []OGImage{{URL: img}}
+		m.OG.Images = []OGImage{{URL: img, Alt: blog.ImageAlt}}
 		m.Twitter.Card, m.Twitter.Image = "summary_large_image", img
 		post["image"] = []string{img}
 	}

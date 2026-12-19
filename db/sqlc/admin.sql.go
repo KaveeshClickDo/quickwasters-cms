@@ -237,7 +237,7 @@ func (q *Queries) AdminDeleteBlogMedia(ctx context.Context, postID *string) ([]s
 }
 
 const adminGetBlog = `-- name: AdminGetBlog :one
-select id, title, slug, category_id, summary, content, cover_image_url,
+select id, title, slug, category_id, summary, content, cover_image_url, cover_image_alt,
        seo_title, meta_description, canonical_url, structured_data, created_at, updated_at
   from blog_posts where id = $1
 `
@@ -250,6 +250,7 @@ type AdminGetBlogRow struct {
 	Summary         string
 	Content         string
 	CoverImageUrl   string
+	CoverImageAlt   string
 	SeoTitle        string
 	MetaDescription string
 	CanonicalUrl    string
@@ -269,6 +270,7 @@ func (q *Queries) AdminGetBlog(ctx context.Context, id string) (AdminGetBlogRow,
 		&i.Summary,
 		&i.Content,
 		&i.CoverImageUrl,
+		&i.CoverImageAlt,
 		&i.SeoTitle,
 		&i.MetaDescription,
 		&i.CanonicalUrl,
@@ -422,23 +424,41 @@ func (q *Queries) AdminPromoteUser(ctx context.Context, arg AdminPromoteUserPara
 }
 
 const adminSetBlogImage = `-- name: AdminSetBlogImage :one
-update blog_posts b set cover_image_url = $1, updated_at = now()
-  from (select cover_image_url as old_url from blog_posts where id = $2) prev
- where b.id = $2
+update blog_posts b set cover_image_url = $1, cover_image_alt = $2, updated_at = now()
+  from (select cover_image_url as old_url from blog_posts where id = $3) prev
+ where b.id = $3
 returning prev.old_url
 `
 
 type AdminSetBlogImageParams struct {
 	ImageUrl string
+	ImageAlt string
 	ID       string
 }
 
 // Returns the previous image so the caller can delete its file.
 func (q *Queries) AdminSetBlogImage(ctx context.Context, arg AdminSetBlogImageParams) (string, error) {
-	row := q.db.QueryRow(ctx, adminSetBlogImage, arg.ImageUrl, arg.ID)
+	row := q.db.QueryRow(ctx, adminSetBlogImage, arg.ImageUrl, arg.ImageAlt, arg.ID)
 	var old_url string
 	err := row.Scan(&old_url)
 	return old_url, err
+}
+
+const adminSetBlogImageAlt = `-- name: AdminSetBlogImageAlt :execrows
+update blog_posts set cover_image_alt = $1, updated_at = now() where id = $2
+`
+
+type AdminSetBlogImageAltParams struct {
+	ImageAlt string
+	ID       string
+}
+
+func (q *Queries) AdminSetBlogImageAlt(ctx context.Context, arg AdminSetBlogImageAltParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminSetBlogImageAlt, arg.ImageAlt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adminUpdateBlog = `-- name: AdminUpdateBlog :execrows

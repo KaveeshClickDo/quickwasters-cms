@@ -14,7 +14,7 @@
 <section class="qw-post-body">
 <div class="qw-container qw-post-layout">
 <div class="qw-post-main">
-{{with .Page.ImageURL}}<figure class="qw-post-featured"><img src="{{.}}" alt="" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 999px) 92vw, 900px"{{end}}></figure>
+{{with .Page.ImageURL}}<figure class="qw-post-featured"><img src="{{.}}" alt="{{$.Page.ImageAlt}}" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 999px) 92vw, 900px"{{end}}></figure>
 {{end}}<article class="qw-post-article" aria-labelledby="qw-post-title">
 {{.Page.ContentHTML}}
 </article>

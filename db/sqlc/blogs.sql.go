@@ -44,7 +44,7 @@ func (q *Queries) CountSearchBlogs(ctx context.Context, patterns []string) (int6
 }
 
 const getBlogBySlug = `-- name: GetBlogBySlug :one
-select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url,
+select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
        coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
        c.id as category_id, c.name as category_name, c.slug as category_slug
@@ -60,6 +60,7 @@ type GetBlogBySlugRow struct {
 	Summary         string
 	Content         string
 	CoverImageUrl   string
+	CoverImageAlt   string
 	SeoTitle        string
 	MetaDescription string
 	CanonicalUrl    string
@@ -82,6 +83,7 @@ func (q *Queries) GetBlogBySlug(ctx context.Context, slug string) (GetBlogBySlug
 		&i.Summary,
 		&i.Content,
 		&i.CoverImageUrl,
+		&i.CoverImageAlt,
 		&i.SeoTitle,
 		&i.MetaDescription,
 		&i.CanonicalUrl,

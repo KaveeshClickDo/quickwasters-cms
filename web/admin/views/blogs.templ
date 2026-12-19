@@ -159,26 +159,36 @@ templ BlogDetailsForm(b *repository.AdminBlog, f Form, categories []Option) {
 
 templ BlogImageTab(e BlogEditor) {
 	<div id="blog-image">
-		@SectionHeading("image", "Cover image", "Shown on the post, its card and social previews. Uploading replaces the current one.", nil)
+		@SectionHeading("image", "Cover image", "Shown on the post, its card and social previews. Its alt text says what it shows, for screen readers and search engines.", nil)
 		if e.Blog.ImageURL != "" {
-			<img class="cover-preview" src={ e.Blog.ImageURL } alt=""/>
+			<img class="cover-preview" src={ e.Blog.ImageURL } alt={ e.Blog.ImageAlt }/>
+			if e.Blog.ImageAlt == "" {
+				<p class="callout callout-warning">This cover has no alt text yet: say what it shows below.</p>
+			}
 		} else {
 			@EmptyState("image", "No cover image", "")
 		}
-		if e.CanUpload {
-			<form class="form-grid" method="post" enctype="multipart/form-data" action={ templ.SafeURL("/admin/blogs/" + e.Blog.ID + "/image") } hx-post={ "/admin/blogs/" + e.Blog.ID + "/image" } hx-encoding="multipart/form-data" hx-target="#tab-panel" hx-select="#blog-image" hx-swap="innerHTML">
-				@Field("New image", "JPEG, PNG or WebP, up to 10 MB.", "") {
-					<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required/>
+		if e.CanUpload || e.Blog.ImageURL != "" {
+			<form class="form-grid" method="post" enctype="multipart/form-data" action={ templ.SafeURL("/admin/blogs/" + e.Blog.ID + "/image") } hx-post={ "/admin/blogs/" + e.Blog.ID + "/image" } hx-encoding="multipart/form-data" hx-target="#tab-panel" hx-select="#blog-image" hx-swap="innerHTML" novalidate>
+				@FormError(e.Form.Error)
+				if e.CanUpload {
+					@FieldSpan("full", ternary(e.Blog.ImageURL == "", "Picture", "Replace with another picture"), ternary(e.Blog.ImageURL == "", "JPEG, PNG or WebP, up to 10 MB.", "JPEG, PNG or WebP, up to 10 MB. Leave empty to keep this one."), e.Form.Err("image")) {
+						<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required?={ e.Blog.ImageURL == "" }/>
+					}
+				}
+				@FieldSpan("full", "Alt text", "What the picture shows, in a few words, such as \"Three sofas loaded in our van\". The file is named from it too.", e.Form.Err("alt")) {
+					<input name="alt" value={ e.Form.Value("alt") } maxlength="300" required autocomplete="off"/>
 				}
 				<div class="form-actions full">
 					<button type="submit" class="btn btn-primary">
-						<span class="when-idle">Upload</span>
-						<span class="when-busy">Uploading…</span>
+						<span class="when-idle">Save cover</span>
+						<span class="when-busy">Saving…</span>
 					</button>
 				</div>
 			</form>
-		} else {
-			<p class="callout callout-warning">Image uploads are not configured on this server (GOOGLE_APPLICATION_CREDENTIALS).</p>
+		}
+		if !e.CanUpload {
+			<p class="callout callout-warning">Image uploads are not configured on this server (UPLOADS_DIR, or GOOGLE_APPLICATION_CREDENTIALS).</p>
 		}
 	</div>
 }

@@ -348,10 +348,23 @@ func TestBlogLifecycle(t *testing.T) {
 		t.Fatalf("after the tabs: %+v", b)
 	}
 
-	// A new cover image replaces the old one and its files.
-	expect(t, "image", e.upload("/admin/blogs/"+id+"/image", nil, "image"), 200, "Cover image updated")
+	// A cover needs its alt text; the picture can't be left out the first time.
+	expect(t, "cover without alt text", e.upload("/admin/blogs/"+id+"/image", map[string]string{"alt": "  "}, "image"), 422, "Say what the picture shows.")
+	expect(t, "alt text with no cover", e.upload("/admin/blogs/"+id+"/image", map[string]string{"alt": "Sofas"}, "none"), 422, "Choose the picture to upload.")
+	expect(t, "alt text too long", e.upload("/admin/blogs/"+id+"/image", map[string]string{"alt": strings.Repeat("a", 301)}, "image"), 422, "Keep the alt text to 300 characters.")
+	// A new cover image replaces the old one and its files; its file is named from its alt text.
+	expect(t, "image", e.upload("/admin/blogs/"+id+"/image", map[string]string{"alt": "Old sofas,  on a van"}, "image"), 200, "Cover image updated")
 	first, _ := e.store.AdminBlog(ctx, id)
-	expect(t, "image again", e.upload("/admin/blogs/"+id+"/image", nil, "image"), 200, "Cover image updated")
+	if !regexp.MustCompile(`/public/images/blogs/`+id+`/old-sofas-on-a-van-[0-9a-f]{8}\.png$`).MatchString(first.ImageURL) || first.ImageAlt != "Old sofas, on a van" {
+		t.Fatalf("cover: %q, alt %q", first.ImageURL, first.ImageAlt)
+	}
+	expect(t, "image again", e.upload("/admin/blogs/"+id+"/image", map[string]string{"alt": "Old sofas"}, "image"), 200, "Cover image updated")
+	// The alt text alone, keeping the picture.
+	again, _ := e.store.AdminBlog(ctx, id)
+	expect(t, "alt text alone", e.upload("/admin/blogs/"+id+"/image", map[string]string{"alt": "Two old sofas in our van"}, "none"), 200, "Alt text saved", `value="Two old sofas in our van"`)
+	if b, _ := e.store.AdminBlog(ctx, id); b.ImageURL != again.ImageURL || b.ImageAlt != "Two old sofas in our van" {
+		t.Fatalf("alt text alone: %q, %q", b.ImageURL, b.ImageAlt)
+	}
 	if files, _ := filepath.Glob(filepath.Join(e.uploads, "public/images/blogs", id, "*")); len(files) != 4 {
 		t.Fatalf("replaced image not cleaned up: %v (first was %s)", files, first.ImageURL)
 	}

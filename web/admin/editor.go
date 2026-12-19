@@ -3,7 +3,6 @@ package admin
 import (
 	"encoding/json"
 	"errors"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -116,12 +115,6 @@ func (d *seoDTO) input() repository.SEOInput {
 }
 
 // ---- Uploads -------------------------------------------------------------------
-
-func (a *Admin) upload(r *http.Request, prefix string, files []*multipart.FileHeader) ([]string, error) {
-	u := *a.Uploader
-	u.MaxFiles, u.MaxBytes = 1, maxAdminImage
-	return u.Upload(r.Context(), prefix, files)
-}
 
 func (a *Admin) uploadError(w http.ResponseWriter, err error) {
 	var bad services.ErrUpload

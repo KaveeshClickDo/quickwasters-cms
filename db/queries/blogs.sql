@@ -48,7 +48,7 @@ select count(*)
        like all (sqlc.arg('patterns')::text[]);
 
 -- name: GetBlogBySlug :one
-select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url,
+select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
        coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
        c.id as category_id, c.name as category_name, c.slug as category_slug

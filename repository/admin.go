@@ -173,6 +173,7 @@ type AdminBlog struct {
 	ID string
 	BlogInput
 	ImageURL             string
+	ImageAlt             string // the cover's alt text
 	SEO                  SEOInput
 	CreatedAt, UpdatedAt time.Time
 }
@@ -194,7 +195,7 @@ func (p *Postgres) AdminBlog(ctx context.Context, id string) (*AdminBlog, error)
 	if err != nil {
 		return nil, dbErr(err)
 	}
-	b := &AdminBlog{ID: r.ID, ImageURL: r.CoverImageUrl, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	b := &AdminBlog{ID: r.ID, ImageURL: r.CoverImageUrl, ImageAlt: r.CoverImageAlt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		BlogInput: BlogInput{Title: r.Title, Slug: r.Slug, CategoryID: r.CategoryID, Summary: r.Summary, Content: r.Content},
 		SEO:       SEOInput{Title: r.SeoTitle, Description: r.MetaDescription, Canonical: r.CanonicalUrl}}
 	if len(r.StructuredData) > 0 && string(r.StructuredData) != "null" {
@@ -232,13 +233,22 @@ func (p *Postgres) saveBlog(ctx context.Context, id string, in BlogInput) (strin
 	return id, rows(p.q.AdminUpdateBlog(ctx, sqlc.AdminUpdateBlogParams{ID: id, Title: in.Title, Slug: in.Slug, CategoryID: in.CategoryID, Summary: in.Summary, Content: in.Content}))
 }
 
-// AdminSetBlogImage sets the cover image and returns the previous URL.
-func (p *Postgres) AdminSetBlogImage(ctx context.Context, id, url string) (string, error) {
+// AdminSetBlogImage sets the cover image and its alt text, and returns the
+// previous URL.
+func (p *Postgres) AdminSetBlogImage(ctx context.Context, id, url, alt string) (string, error) {
 	if !validID(id) {
 		return "", ErrNotFound
 	}
-	old, err := p.q.AdminSetBlogImage(ctx, sqlc.AdminSetBlogImageParams{ID: id, ImageUrl: url})
+	old, err := p.q.AdminSetBlogImage(ctx, sqlc.AdminSetBlogImageParams{ID: id, ImageUrl: url, ImageAlt: alt})
 	return old, dbErr(err)
+}
+
+// AdminSetBlogImageAlt changes the cover image's alt text.
+func (p *Postgres) AdminSetBlogImageAlt(ctx context.Context, id, alt string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	return rows(p.q.AdminSetBlogImageAlt(ctx, sqlc.AdminSetBlogImageAltParams{ID: id, ImageAlt: alt}))
 }
 
 func (p *Postgres) AdminSaveBlogSEO(ctx context.Context, id string, in SEOInput) error {
