@@ -48,9 +48,44 @@ type Enquiries interface {
 	// CreateEnquiry keeps an enquiry and its files, and returns its number,
 	// the reference people use ("enquiry 1042").
 	CreateEnquiry(ctx context.Context, in EnquiryInput) (int64, error)
+	// LogEnquiryEmail keeps an email about an enquiry, as it was sent, for the
+	// enquiry's history.
+	LogEnquiryEmail(ctx context.Context, e EnquiryEmailIn) error
 }
 
 var _ Enquiries = (*Postgres)(nil)
+
+// Email statuses in an enquiry's history: sent, not sent (the error says
+// why), or not sent because emails are switched off on the server.
+const (
+	EmailSent    = "sent"
+	EmailFailed  = "failed"
+	EmailSkipped = "skipped"
+)
+
+// EnquiryEmailIn is an email about an enquiry, as it was sent.
+type EnquiryEmailIn struct {
+	Number int64
+	// What it is: "office" (every answer, to the office), "confirmation" (the
+	// customer's copy), "price" or "reply".
+	Kind                 string
+	To, ReplyTo, Subject string
+	Text, HTML           string // the body as text (for the history) and as sent
+	Status, Error        string // EmailSent, EmailFailed with Error, or EmailSkipped
+	SentBy               string // the staff member who sent it; "" for the emails a form sends
+}
+
+// LogEnquiryEmail keeps an email about an enquiry. An enquiry that isn't
+// there keeps nothing, and that's no error.
+func (p *Postgres) LogEnquiryEmail(ctx context.Context, e EnquiryEmailIn) error {
+	switch e.Status {
+	case EmailSent, EmailFailed, EmailSkipped:
+	default:
+		return fmt.Errorf("repository: an email's status %q", e.Status)
+	}
+	return dbErr(p.q.LogEnquiryEmail(ctx, sqlc.LogEnquiryEmailParams{Number: &e.Number, Kind: e.Kind, ToAddr: e.To, ReplyTo: e.ReplyTo,
+		Subject: e.Subject, BodyText: e.Text, BodyHtml: e.HTML, Status: e.Status, LastError: e.Error, SentBy: staffID(e.SentBy)}))
+}
 
 // CreateEnquiry keeps the enquiry and its files' rows in one transaction. A
 // form's enquiry is new, or spam with its reason.

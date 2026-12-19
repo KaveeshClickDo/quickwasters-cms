@@ -1837,6 +1837,36 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
   color: var(--text);
   font-size: 13.5px;
 }
+/* An enquiry's emails, laid out as its notes. */
+.email-meta {
+  margin: 2px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.email-list .note-meta .badge {
+  font-size: 11px;
+}
+.email-problem {
+  margin: 4px 0 0;
+  color: var(--danger-text);
+  font-size: 12.5px;
+}
+.email-body {
+  margin: 6px 0 0;
+}
+.email-body summary {
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.email-body p {
+  margin: 8px 0 2px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--border-strong);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--surface-2);
+}
 .note-form {
   display: grid;
   gap: 10px;

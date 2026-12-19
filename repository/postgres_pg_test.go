@@ -13,8 +13,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -1033,5 +1035,60 @@ func TestCreateEnquiry(t *testing.T) {
 	_ = tx.QueryRow(ctx, `select count(*) from enquiries`).Scan(&after)
 	if after != before {
 		t.Fatalf("enquiries %d → %d: the failed one was kept", before, after)
+	}
+}
+
+// The emails about an enquiry are kept for its history and listed oldest
+// first, with the name of who sent each; an enquiry that isn't there keeps
+// none.
+func TestEnquiryEmails(t *testing.T) {
+	r, tx := testRepo(t)
+	ctx := context.Background()
+	number, err := r.CreateEnquiry(ctx, EnquiryInput{Kind: KindQuote, Name: "Sam", Email: "sam@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var staff string
+	if err := tx.QueryRow(ctx, "insert into users (email, name, role) values ($1, 'Olive Office', 'office') returning id", fmt.Sprintf("olive.%d@example.com", time.Now().UnixNano())).Scan(&staff); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []EnquiryEmailIn{
+		{Number: number, Kind: "office", To: "office@example.test", ReplyTo: "sam@example.com", Subject: "Quote request 1 from Sam", Text: "Full name:\nSam", HTML: "<p>Sam</p>", Status: EmailSent},
+		{Number: number, Kind: "price", To: "sam@example.com", Subject: "Your quote", Text: "Our price:\n£90", HTML: "<p>£90</p>", Status: EmailSent, SentBy: staff},
+		{Number: number, Kind: "reply", To: "sam@example.com", Subject: "Re: your quote", Text: "Tuesday?", Status: EmailFailed, Error: "the email service said no", SentBy: staff},
+		{Number: number, Kind: "price", To: "sam@example.com", Subject: "Your quote", Text: "Our price:\n£80", Status: EmailSkipped, SentBy: "not-a-staff-id"},
+		{Number: number + 1000, Kind: "office", To: "office@example.test", Subject: "none", Status: EmailSent}, // no such enquiry
+	} {
+		if err := r.LogEnquiryEmail(ctx, e); err != nil {
+			t.Fatalf("LogEnquiryEmail %s: %v", e.Kind, err)
+		}
+	}
+	if err := r.LogEnquiryEmail(ctx, EnquiryEmailIn{Number: number, Kind: "office", Status: "pending"}); err == nil {
+		t.Error("an email kept as pending: only sent, failed or skipped")
+	}
+	got, err := r.AdminEnquiryEmails(ctx, number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range got {
+		lines = append(lines, strings.Join([]string{e.Kind, e.To, e.Subject, e.Text, e.Status, e.Error, e.SentBy}, " | "))
+	}
+	want := []string{
+		"office | office@example.test | Quote request 1 from Sam | Full name:\nSam | sent |  | ",
+		"price | sam@example.com | Your quote | Our price:\n£90 | sent |  | Olive Office",
+		"reply | sam@example.com | Re: your quote | Tuesday? | failed | the email service said no | Olive Office",
+		"price | sam@example.com | Your quote | Our price:\n£80 | skipped |  | ",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	var sentAt, notSentAt, attempts int
+	if err := tx.QueryRow(ctx, `select count(o.sent_at) filter (where o.status = 'sent'), count(o.sent_at) filter (where o.status <> 'sent'),
+		sum(o.attempts) from email_outbox o join enquiries e on e.id = o.enquiry_id where e.number = $1`, number).Scan(&sentAt, &notSentAt, &attempts); err != nil || sentAt != 2 || notSentAt != 0 || attempts != 3 {
+		t.Fatalf("sent_at on %d sent, %d not sent; %d attempts (skipped has none): %v", sentAt, notSentAt, attempts, err)
+	}
+	if none, err := r.AdminEnquiryEmails(ctx, number+1000); err != nil || len(none) != 0 {
+		t.Fatalf("an enquiry that isn't there: %v, %v", none, err)
 	}
 }

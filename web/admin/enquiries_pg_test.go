@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -361,7 +362,7 @@ func TestEmailPrice(t *testing.T) {
 	if f := flashOf(t, w); f.Kind != "success" || f.Message != "Price of £1,200.50 emailed to jane@example.com." {
 		t.Errorf("toast %+v", f)
 	}
-	want := services.PriceEmail{Number: quote, Name: "Jane Smith", Email: "jane@example.com", Pence: 120050, Message: "Thanks.\n\nSee below."}
+	want := services.PriceEmail{Number: quote, Name: "Jane Smith", Email: "jane@example.com", Pence: 120050, Message: "Thanks.\n\nSee below.", SentBy: e.admin.ID}
 	if len(e.prices.sent) != 1 || e.prices.sent[0] != want {
 		t.Fatalf("sent %+v, want %+v", e.prices.sent, want)
 	}
@@ -613,4 +614,42 @@ func TestNewEnquiriesShown(t *testing.T) {
 	}
 	expect(t, "booked", e.do("POST", "/admin/enquiries/"+strconv.FormatInt(quote, 10)+"/status", url.Values{"status": {"booked"}}), 200)
 	expect(t, "one left", e.get("/admin/blog-categories"), 200, `<span class="nav-count">1<span`)
+}
+
+// An enquiry's page lists its emails, oldest first: what each was, when, to
+// whom and by whom it was sent, whether it went, and its words.
+func TestEnquiryEmailsShown(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	quote := e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com"})
+	page := views.EnquiryURL(quote)
+	expect(t, "none yet", e.get(page), 200, "<h2 id=\"enquiry-emails\">Emails</h2>", "No emails kept for this enquiry yet.")
+	for _, m := range []repository.EnquiryEmailIn{
+		{Number: quote, Kind: "office", To: "office@example.test", Subject: "Quote request 1 from Jane Smith", Text: "Full name:\nJane Smith", Status: repository.EmailSent},
+		{Number: quote, Kind: "confirmation", To: "jane@example.com", Subject: "We've received your quote request", Text: "Your reference is 1.", Status: repository.EmailFailed, Error: "the email service said no"},
+		{Number: quote, Kind: "price", To: "jane@example.com", Subject: "Your quote from Quick Wasters (reference 1)", Text: "Our price:\n£90 & <b>no tags</b>", Status: repository.EmailSkipped, SentBy: e.admin.ID},
+	} {
+		if err := e.store.LogEnquiryEmail(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := e.get(page).Body.String()
+	var at []int
+	for _, want := range []string{
+		"Sent to the office", "To office@example.test, sent by the site", "<summary>Quote request 1 from Jane Smith</summary>", "Full name:\nJane Smith",
+		"Confirmation to the customer", "the email service said no",
+		"Price emailed", "To jane@example.com, sent by Ada", "Emails are switched off on this server, so it went nowhere.", "£90 &amp; &lt;b&gt;no tags&lt;/b&gt;",
+	} {
+		i := strings.Index(body, want)
+		if i < 0 {
+			t.Fatalf("the page lacks %q", want)
+		}
+		at = append(at, i)
+	}
+	if !sort.IntsAreSorted(at) {
+		t.Errorf("not oldest first: %v", at)
+	}
+	if strings.Count(body, ">Not sent<") != 2 {
+		t.Errorf("%d marked not sent, want 2", strings.Count(body, ">Not sent<"))
+	}
 }

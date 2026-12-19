@@ -209,6 +209,11 @@ func TestQuoteForm(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(e.private, filepath.FromSlash(got.Files[0].StorageKey))); err != nil || string(b) != jpegBytes {
 		t.Fatalf("the photo isn't kept: %v", err)
 	}
+	// Both emails are kept for the enquiry's history, as sent.
+	if em := e.enquiries.Emails; len(em) != 2 || em[0].Number != 1001 || em[0].Kind != "office" || em[0].Status != repository.EmailSent ||
+		em[1].Kind != "confirmation" || em[1].To != "sam@example.com" || !strings.Contains(em[1].Text, "Your reference is 1001") || em[0].SentBy != "" {
+		t.Fatalf("the emails kept: %+v", em)
+	}
 	if !strings.Contains(e.mail.msgs[0].HTML, "2 kept with the enquiry") || !strings.Contains(e.mail.msgs[0].Subject, "Quote request 1001 from Sam Smith") {
 		t.Fatalf("office email %+v", e.mail.msgs[0])
 	}

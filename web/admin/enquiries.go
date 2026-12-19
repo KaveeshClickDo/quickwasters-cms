@@ -102,7 +102,13 @@ func (a *Admin) enquiryPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.page(w, r, views.EnquiryTitle(e.Kind, e.Number), views.EnquiryPage(views.EnquiryData{Enquiry: e, Back: inboxBack(r), FilesShown: a.Private != nil, CanDelete: auth.FromContext(r.Context()).May(auth.OwnerOnly)}))
+	emails, err := a.Store.AdminEnquiryEmails(r.Context(), e.Number)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.page(w, r, views.EnquiryTitle(e.Kind, e.Number), views.EnquiryPage(views.EnquiryData{Enquiry: e, Back: inboxBack(r), FilesShown: a.Private != nil,
+		CanDelete: auth.FromContext(r.Context()).May(auth.OwnerOnly), Emails: emails}))
 }
 
 // enquiry is the enquiry the address names by its number.
@@ -306,7 +312,7 @@ func (a *Admin) sendPrice(w http.ResponseWriter, r *http.Request) {
 		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryPriceForm(e, f))
 		return
 	}
-	if err := a.Prices.SendPrice(r.Context(), services.PriceEmail{Number: e.Number, Name: e.Name, Email: e.Email, Pence: pence, Message: message}); err != nil {
+	if err := a.Prices.SendPrice(r.Context(), services.PriceEmail{Number: e.Number, Name: e.Name, Email: e.Email, Pence: pence, Message: message, SentBy: staffID(r)}); err != nil {
 		if a.Log != nil {
 			a.Log.Error("admin: price email", "enquiry", e.Number, "err", err)
 		}

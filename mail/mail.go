@@ -77,3 +77,12 @@ func (l Log) Send(_ context.Context, m Message) error {
 	l.Logger.Info("email not sent (no RESEND_API_KEY)", "to", m.To, "subject", m.Subject)
 	return nil
 }
+
+// Off reports that Log sends nothing, so what keeps a sent email can say so.
+func (Log) Off() bool { return true }
+
+// IsOff reports whether s only pretends to send (Log).
+func IsOff(s Sender) bool {
+	o, ok := s.(interface{ Off() bool })
+	return ok && o.Off()
+}

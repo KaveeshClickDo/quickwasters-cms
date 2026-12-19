@@ -73,6 +73,15 @@ func Templates(cfg *config.Config, log *slog.Logger) (*web.Views, error) {
 	return web.NewViews(cfg.TemplateDir, web.Funcs(cfg.Timezone, images), log)
 }
 
+// enquiryEmails keeps the emails about enquiries in the database, for each
+// enquiry's history.
+type enquiryEmails struct{ store repository.Enquiries }
+
+func (l enquiryEmails) LogEnquiryEmail(ctx context.Context, e services.SentEmail) error {
+	return l.store.LogEnquiryEmail(ctx, repository.EnquiryEmailIn{Number: e.Number, Kind: e.Kind, To: e.To, ReplyTo: e.ReplyTo,
+		Subject: e.Subject, Text: e.Text, HTML: e.HTML, Status: e.Status, Error: e.Error, SentBy: e.SentBy})
+}
+
 // NewHandler builds the router with its middleware.
 func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
@@ -84,6 +93,9 @@ func NewHandler(d Deps) http.Handler {
 	// Enquiries' emails: the forms' to the office and the customer, and the
 	// prices the office sends from the inbox.
 	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
+	if d.Enquiries != nil {
+		enquiryMail.Emails = enquiryEmails{d.Enquiries}
+	}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
 		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()},

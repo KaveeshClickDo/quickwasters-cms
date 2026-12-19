@@ -18,6 +18,7 @@ type PriceEmail struct {
 	Email   string // where it goes
 	Pence   int64  // the price
 	Message string // the office's words, which may run over several paragraphs
+	SentBy  string // the staff member who sends it, for the enquiry's history
 }
 
 // DefaultPriceMessage is the reply the office starts from. It states nothing
@@ -27,7 +28,8 @@ const DefaultPriceMessage = "Thank you for asking us for a quote. Based on the d
 	"To book, reply to this email or call us on 020 3538 0765, and let us know a day that suits you."
 
 // SendPrice emails a price to the customer, with replies going to the office.
-// Nothing is kept here: the caller records the price once it's sent.
+// The email is kept for the enquiry's history; the caller records the price
+// once it's sent.
 func (s *Enquiries) SendPrice(ctx context.Context, p PriceEmail) error {
 	if s.From == "" {
 		return fmt.Errorf("enquiry email is not configured")
@@ -39,7 +41,7 @@ func (s *Enquiries) SendPrice(ctx context.Context, p PriceEmail) error {
 	if err != nil {
 		return err
 	}
-	return s.Mail.Send(ctx, mail.Message{
+	return s.send(ctx, p.Number, "price", p.SentBy, mail.Message{
 		From: s.From, To: []string{p.Email}, ReplyTo: s.To,
 		Subject: PriceSubject(p.Number), HTML: html,
 	})
