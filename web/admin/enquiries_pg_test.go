@@ -653,3 +653,50 @@ func TestEnquiryEmailsShown(t *testing.T) {
 		t.Errorf("%d marked not sent, want 2", strings.Count(body, ">Not sent<"))
 	}
 }
+
+// The office replies to the customer from the enquiry's page: any message, by
+// email from the site, with who sent it; an enquiry without an email address
+// can't be replied to.
+func TestEnquiryReply(t *testing.T) {
+	e := setup(t)
+	quote := e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com"})
+	page := views.EnquiryURL(quote)
+	expect(t, "the button", e.get(page), 200, `hx-get="`+page+`/reply"`, " Reply</button>", " Mail app</a>")
+	expect(t, "the box", e.get(page+"/reply"), 200, "Reply to the customer", "To Jane Smith at jane@example.com.",
+		fmt.Sprintf(`value="Your enquiry with Quick Wasters (reference %d)"`, quote), "The email starts &#34;Dear Jane Smith,&#34;")
+
+	expect(t, "nothing written", e.do("POST", page+"/reply", url.Values{"subject": {"  "}, "message": {""}}), 422, "Write the subject.", "Write the message.")
+	expect(t, "subject too long", e.do("POST", page+"/reply", url.Values{"subject": {strings.Repeat("a", 151)}, "message": {"Hi"}}), 422, "Keep the subject to 150 characters.")
+	if len(e.prices.replies) != 0 {
+		t.Fatal("sent with errors")
+	}
+	e.prices.err = errors.New("the email service is down")
+	expect(t, "not sent", e.do("POST", page+"/reply", url.Values{"subject": {"Re: your sofa"}, "message": {"Hi"}}), 422, "The email couldn&#39;t be sent.")
+	e.prices.err = nil
+
+	w := e.do("POST", page+"/reply", url.Values{"subject": {" Re:  your sofa "}, "message": {"Is Tuesday good?\r\n\r\nThanks."}})
+	expect(t, "sent", w, 204)
+	if w.Header().Get("HX-Redirect") != page {
+		t.Errorf("after sending: HX-Redirect %q", w.Header().Get("HX-Redirect"))
+	}
+	if f := flashOf(t, w); f.Kind != "success" || f.Message != "Email sent to jane@example.com." {
+		t.Errorf("toast %+v", f)
+	}
+	want := services.ReplyEmail{Number: quote, Name: "Jane Smith", Email: "jane@example.com", Subject: "Re: your sofa", Message: "Is Tuesday good?\n\nThanks.", SentBy: e.admin.ID}
+	if len(e.prices.replies) != 1 || e.prices.replies[0] != want {
+		t.Fatalf("sent %+v, want %+v", e.prices.replies, want)
+	}
+	var summary string
+	if err := e.tx.QueryRow(context.Background(), "select summary from audit_log where action = 'enquiry.reply' and subject_id = $1", strconv.FormatInt(quote, 10)).Scan(&summary); err != nil || summary != fmt.Sprintf("Emailed the customer of enquiry %d", quote) {
+		t.Errorf("change log: %q, %v", summary, err)
+	}
+
+	// A data request can be answered too; an enquiry with no email address can't.
+	data := e.enquiry(repository.EnquiryInput{Kind: repository.KindDataRequest, Name: "Dee", Email: "dee@example.com"})
+	expect(t, "data request", e.get(views.EnquiryURL(data)+"/reply"), 200, "Reply to the customer")
+	none := e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "No Email", Phone: "07554 002511"})
+	expect(t, "no email address", e.get(views.EnquiryURL(none)+"/reply"), 409)
+	if body := e.get(views.EnquiryURL(none)).Body.String(); strings.Contains(body, "/reply\"") {
+		t.Error("a Reply button without an email address")
+	}
+}

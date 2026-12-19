@@ -54,8 +54,17 @@ func (p *testPrivate) Delete(name string) error {
 
 // fakePrices keeps the prices the admin emails; err fails every send.
 type fakePrices struct {
-	sent []services.PriceEmail
-	err  error
+	sent    []services.PriceEmail
+	replies []services.ReplyEmail
+	err     error
+}
+
+func (f *fakePrices) SendReply(_ context.Context, p services.ReplyEmail) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.replies = append(f.replies, p)
+	return nil
 }
 
 func (f *fakePrices) SendPrice(_ context.Context, p services.PriceEmail) error {

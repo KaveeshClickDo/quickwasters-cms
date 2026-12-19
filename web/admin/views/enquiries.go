@@ -28,6 +28,13 @@ const MaxNoteLength = 2000
 // MaxPriceMessageLength is the longest message sent with a price.
 const MaxPriceMessageLength = 5000
 
+// MaxReplySubjectLength is the longest subject a reply may have.
+const MaxReplySubjectLength = 150
+
+// CanReply reports whether the office can email the customer of an enquiry:
+// it has an email address.
+func CanReply(e *repository.AdminEnquiry) bool { return e.Email != "" }
+
 // CanPrice reports whether the office can email a price for an enquiry: it
 // has an email address and isn't a data request.
 func CanPrice(e *repository.AdminEnquiry) bool {
