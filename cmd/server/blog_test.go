@@ -1,14 +1,19 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"quickwasters-cms/cache"
+	"quickwasters-cms/config"
 	"quickwasters-cms/repository"
 	"quickwasters-cms/repository/fake"
 	"quickwasters-cms/web"
@@ -220,5 +225,41 @@ func TestBlogLook(t *testing.T) {
 		"Related Articles", "Recent Posts", `<a href="/category/cat-0/">Cat 0</a>`, "1 min read", `<time datetime="2026-05-06">06 May 2026</time>`)
 	if strings.Contains(post, `href="/post-01/"`) {
 		t.Error("a post links to itself (its recent posts or related articles)")
+	}
+}
+
+// The admin's preview is the post's own page, with the note at the top, kept
+// from search engines and from every cache.
+func TestBlogPreview(t *testing.T) {
+	cfg := &config.Config{Env: "prod", SiteURL: "https://www.example.test", Timezone: time.UTC}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	views, err := Templates(cfg, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := content()
+	h := &web.Handlers{Config: cfg, Views: views, Content: data, Log: logger}
+	blog, err := data.BlogBySlug(context.Background(), "sofa-disposal-tips")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.BlogPreview(w, httptest.NewRequest("GET", "/admin/blogs/b1/preview", nil), blog, "Preview of a draft: visitors can't see this post until it's published.")
+	body := w.Body.String()
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-store" || w.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("%d, %v", w.Code, w.Header())
+	}
+	for _, want := range []string{
+		`<p class="qw-preview-note" role="status"`, "Preview of a draft: visitors can&#39;t see this post until it&#39;s published.",
+		`<meta name="robots" content="noindex, nofollow">`, `id="qw-post-title">Sofa &lt;disposal&gt; tips</h1>`,
+		`<!--# include virtual="/parts/`, // the site's header and footer, which nginx puts in
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the preview lacks %q", want)
+		}
+	}
+	// The post's own page has no note.
+	if page := get(newEnv(t, nil, nil, content()).h, "/sofa-disposal-tips/").Body.String(); strings.Contains(page, "qw-preview-note") {
+		t.Error("the post's page shows the preview's note")
 	}
 }

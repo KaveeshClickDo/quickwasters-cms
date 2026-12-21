@@ -87,7 +87,8 @@ func addPost(t *testing.T, p *Postgres, tx pgx.Tx, slug, categoryID string, at t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, "update blog_posts set published_at = $2, created_at = $2, updated_at = $2 where id = $1", id, at); err != nil {
+	// A new post is a draft: published, with its date.
+	if _, err := tx.Exec(ctx, "update blog_posts set status = 'published', published_at = $2, created_at = $2, updated_at = $2 where id = $1", id, at); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -1090,5 +1091,79 @@ func TestEnquiryEmails(t *testing.T) {
 	}
 	if none, err := r.AdminEnquiryEmails(ctx, number+1000); err != nil || len(none) != 0 {
 		t.Fatalf("an enquiry that isn't there: %v, %v", none, err)
+	}
+}
+
+// A new post is a draft: kept from the site, but there to preview. Published,
+// it's on the site with today's date; back to draft, it's off and keeps its
+// date, which publishing again keeps.
+func TestBlogDrafts(t *testing.T) {
+	ctx := context.Background()
+	p, _ := testRepo(t)
+	cat := addCategory(t, p, "Furniture", "furniture")
+	id, err := p.AdminSaveBlog(ctx, "", BlogInput{Title: "A draft", Slug: "a-draft", CategoryID: cat, Summary: "S", Content: "<p>Text.</p>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onSite := func() bool {
+		t.Helper()
+		_, err := p.BlogBySlug(ctx, "a-draft")
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+		listed, _, lerr := p.ListBlogs(ctx, nil, 10, 0)
+		if lerr != nil {
+			t.Fatal(lerr)
+		}
+		if (err == nil) != (len(listed) == 1) {
+			t.Fatalf("its page and the list disagree: %v, %d listed", err, len(listed))
+		}
+		return err == nil
+	}
+	b, err := p.AdminBlog(ctx, id)
+	if err != nil || b.Status != StatusDraft || b.PublishedAt != nil || onSite() {
+		t.Fatalf("a new post: %+v, %v, on the site %t", b, err, onSite())
+	}
+	if rows, _ := p.AdminBlogs(ctx); len(rows) != 1 || rows[0].Status != StatusDraft || rows[0].PublishedAt != nil {
+		t.Fatalf("the list: %+v", rows)
+	}
+	pre, err := p.AdminBlogPreview(ctx, id)
+	if err != nil || pre.Title != "A draft" || pre.CategoryName != "Furniture" || pre.PublishedAt.IsZero() {
+		t.Fatalf("the draft's preview: %+v, %v", pre, err)
+	}
+
+	if err := p.AdminPublishBlog(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = p.AdminBlog(ctx, id)
+	if b.Status != StatusPublished || b.PublishedAt == nil || time.Since(*b.PublishedAt) > time.Minute || !onSite() {
+		t.Fatalf("published: %+v, on the site %t", b, onSite())
+	}
+	date := *b.PublishedAt
+
+	if err := p.AdminUnpublishBlog(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = p.AdminBlog(ctx, id)
+	if b.Status != StatusDraft || b.PublishedAt == nil || !b.PublishedAt.Equal(date) || onSite() {
+		t.Fatalf("back to draft: %+v, on the site %t", b, onSite())
+	}
+	if err := p.AdminPublishBlog(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = p.AdminBlog(ctx, id); !b.PublishedAt.Equal(date) || !onSite() {
+		t.Fatalf("published again: %v, want its date %v", b.PublishedAt, date)
+	}
+
+	for _, missing := range []string{"00000000-0000-4000-8000-000000000000", "nope"} {
+		if err := p.AdminPublishBlog(ctx, missing); !errors.Is(err, ErrNotFound) {
+			t.Errorf("publish %q: %v", missing, err)
+		}
+		if err := p.AdminUnpublishBlog(ctx, missing); !errors.Is(err, ErrNotFound) {
+			t.Errorf("unpublish %q: %v", missing, err)
+		}
+		if _, err := p.AdminBlogPreview(ctx, missing); !errors.Is(err, ErrNotFound) {
+			t.Errorf("preview %q: %v", missing, err)
+		}
 	}
 }

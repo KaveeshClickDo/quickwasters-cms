@@ -1,6 +1,10 @@
 package views
 
-import "quickwasters-cms/repository"
+import (
+	"time"
+
+	"quickwasters-cms/repository"
+)
 
 type BlogsData struct {
 	ListData
@@ -20,7 +24,7 @@ templ BlogsPage(d BlogsData) {
 				@EmptyState("book-open", ternary(d.Total == 0, "No posts yet", "No matches"), "")
 			} else {
 				<table>
-					<thead><tr><th></th><th>Post</th><th>Category</th><th>SEO</th><th>Published</th><th>Updated</th><th></th></tr></thead>
+					<thead><tr><th></th><th>Post</th><th>Category</th><th>SEO</th><th>Status</th><th>Updated</th><th></th></tr></thead>
 					<tbody>
 						for _, b := range d.Items {
 							<tr>
@@ -41,15 +45,23 @@ templ BlogsPage(d BlogsData) {
 										@Badge(ToneWarning, "Missing")
 									}
 								</td>
-								<td>{ Day(b.CreatedAt) }</td>
+								<td>
+									@blogStatus(b.Status, b.PublishedAt)
+								</td>
 								<td>{ Day(b.UpdatedAt) }</td>
 								<td class="row-actions">
 									<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/admin/blogs/" + b.ID) } aria-label={ "Edit " + b.Title } title="Edit">
 										@Icon("pen-line", 16)
 									</a>
-									<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener" aria-label={ "View " + b.Title } title="View on the site">
-										@Icon("external-link", 16)
-									</a>
+									if b.Status == repository.StatusPublished {
+										<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener" aria-label={ "View " + b.Title } title="View on the site">
+											@Icon("external-link", 16)
+										</a>
+									} else {
+										<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/admin/blogs/" + b.ID + "/preview") } target="_blank" rel="noopener" aria-label={ "Preview " + b.Title } title="Preview">
+											@Icon("eye", 16)
+										</a>
+									}
 									@IconButton("Delete "+b.Title, "trash-2", "danger", templ.Attributes{"hx-get": idURL("/admin/blogs", b.ID, "/delete"), "hx-target": "#modal"})
 								</td>
 							</tr>
@@ -85,7 +97,7 @@ templ BlogEditorPage(e BlogEditor) {
 			All posts
 		</a>
 		if e.Blog == nil {
-			@PageHeader("Content", "New post", "Write the post, then add a cover image and the SEO fields.", nil)
+			@PageHeader("Content", "New post", "It's kept as a draft, which visitors can't see: add its pictures, cover and SEO fields, then publish it.", nil)
 		} else {
 			@PageHeader("Content", e.Blog.Title, "/"+e.Blog.Slug+"/ · updated "+DateTime(e.Blog.UpdatedAt), blogActions(e.Blog))
 			<nav class="tabs" aria-label="Post sections">
@@ -107,11 +119,47 @@ templ BlogEditorPage(e BlogEditor) {
 	</div>
 }
 
+// blogActions are a post's buttons: a draft's Preview and Publish, or a
+// published post's View on site and Back to draft.
 templ blogActions(b *repository.AdminBlog) {
-	<a class="btn btn-secondary" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener">
-		@Icon("external-link", 16)
-		View on site
-	</a>
+	@blogStatus(b.Status, b.PublishedAt)
+	if b.Status == repository.StatusPublished {
+		<a class="btn btn-secondary" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener">
+			@Icon("external-link", 16)
+			View on site
+		</a>
+		<button type="button" class="btn btn-secondary" hx-get={ "/admin/blogs/" + b.ID + "/unpublish" } hx-target="#modal">
+			@Icon("eye-off", 16)
+			Back to draft
+		</button>
+	} else {
+		<a class="btn btn-secondary" href={ templ.SafeURL("/admin/blogs/" + b.ID + "/preview") } target="_blank" rel="noopener">
+			@Icon("eye", 16)
+			Preview
+		</a>
+		<button type="button" class="btn btn-primary" hx-post={ "/admin/blogs/" + b.ID + "/publish" } hx-disabled-elt="this">
+			@Icon("send", 16)
+			<span class="when-idle">Publish</span>
+			<span class="when-busy">Publishing…</span>
+		</button>
+	}
+}
+
+// blogStatus is a post's status as a badge: Draft, or Published with its date.
+templ blogStatus(status string, publishedAt *time.Time) {
+	if status == repository.StatusPublished {
+		@Badge(ToneSuccess, "Published"+publishedOn(publishedAt))
+	} else {
+		@Badge(ToneWarning, "Draft")
+	}
+}
+
+// publishedOn is " 3 Jan 2027" for a date, "" for none.
+func publishedOn(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return " " + Day(*t)
 }
 
 // pictureUploadURL is where the editor uploads a post's pictures: none until

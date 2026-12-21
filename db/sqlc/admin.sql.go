@@ -121,9 +121,8 @@ func (q *Queries) AdminCounts(ctx context.Context) (AdminCountsRow, error) {
 }
 
 const adminCreateBlog = `-- name: AdminCreateBlog :one
-insert into blog_posts (title, slug, category_id, summary, content, status, published_at)
-values ($1, $2, $3, $4,
-        $5, 'published', now())
+insert into blog_posts (title, slug, category_id, summary, content)
+values ($1, $2, $3, $4, $5)
 returning id
 `
 
@@ -135,7 +134,7 @@ type AdminCreateBlogParams struct {
 	Content    string
 }
 
-// Published at once, as the editor has no draft or publish controls yet.
+// A new post is a draft (the table's default), on the site once published.
 func (q *Queries) AdminCreateBlog(ctx context.Context, arg AdminCreateBlogParams) (string, error) {
 	row := q.db.QueryRow(ctx, adminCreateBlog,
 		arg.Title,
@@ -238,7 +237,7 @@ func (q *Queries) AdminDeleteBlogMedia(ctx context.Context, postID *string) ([]s
 
 const adminGetBlog = `-- name: AdminGetBlog :one
 select id, title, slug, category_id, summary, content, cover_image_url, cover_image_alt,
-       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at
+       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at, status, published_at
   from blog_posts where id = $1
 `
 
@@ -257,6 +256,8 @@ type AdminGetBlogRow struct {
 	StructuredData  json.RawMessage
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Status          string
+	PublishedAt     *time.Time
 }
 
 func (q *Queries) AdminGetBlog(ctx context.Context, id string) (AdminGetBlogRow, error) {
@@ -277,6 +278,8 @@ func (q *Queries) AdminGetBlog(ctx context.Context, id string) (AdminGetBlogRow,
 		&i.StructuredData,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Status,
+		&i.PublishedAt,
 	)
 	return i, err
 }
@@ -354,7 +357,7 @@ func (q *Queries) AdminListBlogCategories(ctx context.Context) ([]AdminListBlogC
 const adminListBlogs = `-- name: AdminListBlogs :many
 
 select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name,
-       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo
+       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at
   from blog_posts b join blog_categories c on c.id = b.category_id
  order by b.created_at desc, b.id
 `
@@ -368,6 +371,8 @@ type AdminListBlogsRow struct {
 	UpdatedAt     time.Time
 	CategoryName  string
 	HasSeo        bool
+	Status        string
+	PublishedAt   *time.Time
 }
 
 // ---- Blog posts --------------------------------------------------------------
@@ -389,6 +394,8 @@ func (q *Queries) AdminListBlogs(ctx context.Context) ([]AdminListBlogsRow, erro
 			&i.UpdatedAt,
 			&i.CategoryName,
 			&i.HasSeo,
+			&i.Status,
+			&i.PublishedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -417,6 +424,20 @@ type AdminPromoteUserParams struct {
 // and unlocked.
 func (q *Queries) AdminPromoteUser(ctx context.Context, arg AdminPromoteUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, adminPromoteUser, arg.PasswordHash, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminPublishBlog = `-- name: AdminPublishBlog :execrows
+update blog_posts set status = 'published', published_at = coalesce(published_at, now()), updated_at = now()
+ where id = $1
+`
+
+// Puts a post on the site. A post published before keeps its date.
+func (q *Queries) AdminPublishBlog(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminPublishBlog, id)
 	if err != nil {
 		return 0, err
 	}
@@ -455,6 +476,20 @@ type AdminSetBlogImageAltParams struct {
 
 func (q *Queries) AdminSetBlogImageAlt(ctx context.Context, arg AdminSetBlogImageAltParams) (int64, error) {
 	result, err := q.db.Exec(ctx, adminSetBlogImageAlt, arg.ImageAlt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminUnpublishBlog = `-- name: AdminUnpublishBlog :execrows
+update blog_posts set status = 'draft', updated_at = now() where id = $1
+`
+
+// Takes a post off the site, back to a draft. It keeps its date for when it's
+// published again.
+func (q *Queries) AdminUnpublishBlog(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminUnpublishBlog, id)
 	if err != nil {
 		return 0, err
 	}

@@ -56,6 +56,16 @@ select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_i
   join blog_categories c on c.id = b.category_id
  where b.slug = $1 and b.status = 'published' and b.published_at <= now();
 
+-- name: GetBlogForPreview :one
+-- A post as its page shows it, whatever its status: for the admin's preview.
+select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
+       b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
+       coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
+       c.id as category_id, c.name as category_name, c.slug as category_slug
+  from blog_posts b
+  join blog_categories c on c.id = b.category_id
+ where b.id = $1;
+
 -- name: ListBlogSitemapEntries :many
 -- Posts hidden from Google stay out of the sitemap.
 select slug, updated_at

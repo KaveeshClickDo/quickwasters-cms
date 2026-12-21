@@ -35,6 +35,7 @@ import (
 	"quickwasters-cms/repository"
 	"quickwasters-cms/services"
 	"quickwasters-cms/storage"
+	"quickwasters-cms/web/admin/views"
 )
 
 type purges struct{ n int }
@@ -421,4 +422,64 @@ func TestBlogLifecycle(t *testing.T) {
 	if e.purges.n < 6 {
 		t.Fatalf("page cache purged %d times", e.purges.n)
 	}
+}
+
+// A new post is a draft. Publish puts it on the site, Back to draft takes it
+// off after asking, and Preview draws it for staff whatever its status; each
+// step is in the change log and empties the page cache.
+func TestBlogPublishing(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	expect(t, "category", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Furniture"}}), 204, "Blog category created")
+	w := e.do("POST", "/admin/blogs", url.Values{"title": {"Old sofas"}, "category_id": {e.category("Furniture").ID}, "summary": {"S"}, "content": {"<p>C</p>"}})
+	if f := flashOf(t, w); f.Message != "Draft saved. Add its pictures, cover and SEO fields, then publish it." {
+		t.Errorf("toast %+v", f)
+	}
+	id := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
+	page := "/admin/blogs/" + id
+	expect(t, "a draft's page", e.get(page), 200, ">Draft<", `href="`+page+`/preview"`, `hx-post="`+page+`/publish"`, "Publish")
+	expect(t, "the list", e.get("/admin/blogs"), 200, ">Draft<", `href="`+page+`/preview"`)
+	logged := func(action string) string {
+		t.Helper()
+		var s string
+		_ = e.tx.QueryRow(ctx, "select summary from audit_log where action = $1 and subject_id = $2 order by id desc limit 1", action, id).Scan(&s)
+		return s
+	}
+
+	purged := e.purges.n
+	w = e.do("POST", page+"/publish", nil)
+	expect(t, "publish", w, 204)
+	if w.Header().Get("HX-Redirect") != page || flashOf(t, w).Message != "Published: the post is on the site at /old-sofas/." {
+		t.Errorf("after publishing: %q, %+v", w.Header().Get("HX-Redirect"), flashOf(t, w))
+	}
+	b, _ := e.store.AdminBlog(ctx, id)
+	if b.Status != repository.StatusPublished || b.PublishedAt == nil || logged("post.publish") != "Published the post “Old sofas”" || e.purges.n != purged+1 {
+		t.Fatalf("published: %+v; log %q; purged %d", b, logged("post.publish"), e.purges.n-purged)
+	}
+	expect(t, "a published post's page", e.get(page), 200, ">Published "+views.Day(*b.PublishedAt)+"<", `href="/old-sofas/"`, `hx-get="`+page+`/unpublish"`, "Back to draft")
+
+	expect(t, "asks first", e.get(page+"/unpublish"), 200, "Take Old sofas off the site?", "/old-sofas/ will show", `hx-post="`+page+`/unpublish"`)
+	w = e.do("POST", page+"/unpublish", nil)
+	expect(t, "back to draft", w, 204)
+	if f := flashOf(t, w); f.Message != "Back to draft: the post is off the site." {
+		t.Errorf("toast %+v", f)
+	}
+	if b, _ := e.store.AdminBlog(ctx, id); b.Status != repository.StatusDraft || b.PublishedAt == nil || logged("post.unpublish") != "Took the post “Old sofas” off the site" || e.purges.n != purged+2 {
+		t.Fatalf("back to draft: %+v; log %q", b, logged("post.unpublish"))
+	}
+
+	// Preview: the post's page, drawn by the site with a note; none without the site's drawing.
+	expect(t, "no preview", e.get(page+"/preview"), 404)
+	var drawn *repository.Blog
+	var note string
+	e.adm.Preview = func(w http.ResponseWriter, _ *http.Request, b *repository.Blog, n string) {
+		drawn, note = b, n
+		w.WriteHeader(http.StatusOK)
+	}
+	expect(t, "preview", e.get(page+"/preview"), 200)
+	if drawn == nil || drawn.Title != "Old sofas" || drawn.CategoryName != "Furniture" || note != "Preview of a draft: visitors can't see this post until it's published." {
+		t.Fatalf("preview of %+v with %q", drawn, note)
+	}
+	expect(t, "no such post", e.get("/admin/blogs/00000000-0000-4000-8000-000000000000/preview"), 404)
+	expect(t, "publish no such post", e.do("POST", "/admin/blogs/00000000-0000-4000-8000-000000000000/publish", nil), 404)
 }

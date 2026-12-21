@@ -296,6 +296,7 @@ type BlogPostPage struct {
 	Recent      []repository.BlogCard     // the newest posts but this one, in the sidebar
 	Categories  []repository.BlogCategory // those with posts, most posts first, in the sidebar
 	Share       []ShareLink               // links that share the post
+	Preview     string                    // the admin's preview: the note at the top; "" on the site
 }
 
 // postRecent is how many of the newest posts a post's sidebar shows.
@@ -356,6 +357,19 @@ func readingTime(html string) int {
 // description uses its title and summary. Its structured data is written from
 // its fields: schema pasted into a post isn't printed.
 func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *repository.Blog) {
+	h.blogPost(w, r, blog, "")
+}
+
+// BlogPreview draws a post as its page will look, whatever its status, for
+// the admin's preview: with a note at the top, kept out of search engines and
+// out of every cache.
+func (h *Handlers) BlogPreview(w http.ResponseWriter, r *http.Request, blog *repository.Blog, note string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	h.blogPost(w, r, blog, note)
+}
+
+func (h *Handlers) blogPost(w http.ResponseWriter, r *http.Request, blog *repository.Blog, preview string) {
 	related, err := h.relatedBlogs(r, blog)
 	if err != nil {
 		h.fail(w, r, err)
@@ -381,7 +395,7 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 	path := "/" + blog.Slug + "/"
 	own := site + path
 	view := BlogPostPage{Blog: blog, ContentHTML: h.Images.PostPictures(richtext.Sanitize(blog.Content), blog.ImageURL != ""), ReadingTime: readingTime(blog.Content), URL: own,
-		Related: related, Recent: recent, Categories: cats, Share: shareLinks(own, blog.Title)}
+		Related: related, Recent: recent, Categories: cats, Share: shareLinks(own, blog.Title), Preview: preview}
 
 	m := DefaultMeta(own)
 	title, desc := OwnTitle(blog.SEOTitle), blog.MetaDescription
@@ -397,6 +411,9 @@ func (h *Handlers) BlogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 	}
 	if blog.Noindex {
 		m.Robots = "noindex"
+	}
+	if preview != "" {
+		m.Robots = "noindex, nofollow"
 	}
 	m.OG.Type = "article"
 	published, modified := h.isoTime(blog.PublishedAt), h.isoTime(blog.UpdatedAt)

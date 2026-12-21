@@ -161,7 +161,15 @@ type AdminBlogRow struct {
 	ID, Title, Slug, ImageURL, Category string
 	HasSEO                              bool
 	CreatedAt, UpdatedAt                time.Time
+	Status                              string     // StatusDraft or StatusPublished
+	PublishedAt                         *time.Time // nil until it's first published
 }
+
+// A post's status: a draft, which visitors can't see, or published.
+const (
+	StatusDraft     = "draft"
+	StatusPublished = "published"
+)
 
 // BlogInput is the blog details form (the image is set separately).
 type BlogInput struct {
@@ -173,7 +181,9 @@ type AdminBlog struct {
 	ID string
 	BlogInput
 	ImageURL             string
-	ImageAlt             string // the cover's alt text
+	ImageAlt             string     // the cover's alt text
+	Status               string     // StatusDraft or StatusPublished
+	PublishedAt          *time.Time // nil until it's first published
 	SEO                  SEOInput
 	CreatedAt, UpdatedAt time.Time
 }
@@ -182,7 +192,8 @@ func (p *Postgres) AdminBlogs(ctx context.Context) ([]AdminBlogRow, error) {
 	rs, err := p.q.AdminListBlogs(ctx)
 	out := make([]AdminBlogRow, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, AdminBlogRow{r.ID, r.Title, r.Slug, r.CoverImageUrl, r.CategoryName, r.HasSeo, r.CreatedAt, r.UpdatedAt})
+		out = append(out, AdminBlogRow{ID: r.ID, Title: r.Title, Slug: r.Slug, ImageURL: r.CoverImageUrl, Category: r.CategoryName, HasSEO: r.HasSeo,
+			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Status: r.Status, PublishedAt: r.PublishedAt})
 	}
 	return out, err
 }
@@ -195,7 +206,7 @@ func (p *Postgres) AdminBlog(ctx context.Context, id string) (*AdminBlog, error)
 	if err != nil {
 		return nil, dbErr(err)
 	}
-	b := &AdminBlog{ID: r.ID, ImageURL: r.CoverImageUrl, ImageAlt: r.CoverImageAlt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	b := &AdminBlog{ID: r.ID, ImageURL: r.CoverImageUrl, ImageAlt: r.CoverImageAlt, Status: r.Status, PublishedAt: r.PublishedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		BlogInput: BlogInput{Title: r.Title, Slug: r.Slug, CategoryID: r.CategoryID, Summary: r.Summary, Content: r.Content},
 		SEO:       SEOInput{Title: r.SeoTitle, Description: r.MetaDescription, Canonical: r.CanonicalUrl}}
 	if len(r.StructuredData) > 0 && string(r.StructuredData) != "null" {
@@ -262,6 +273,42 @@ func (p *Postgres) AdminSaveBlogSEO(ctx context.Context, id string, in SEOInput)
 	return rows(p.q.AdminUpdateBlogSEO(ctx, sqlc.AdminUpdateBlogSEOParams{ID: id,
 		SeoTitle: strings.TrimSpace(in.Title), MetaDescription: strings.TrimSpace(in.Description),
 		CanonicalUrl: strings.TrimSpace(in.Canonical), StructuredData: data}))
+}
+
+// AdminPublishBlog puts a post on the site; one published before keeps its date.
+func (p *Postgres) AdminPublishBlog(ctx context.Context, id string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	return rows(p.q.AdminPublishBlog(ctx, id))
+}
+
+// AdminUnpublishBlog takes a post off the site, back to a draft.
+func (p *Postgres) AdminUnpublishBlog(ctx context.Context, id string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	return rows(p.q.AdminUnpublishBlog(ctx, id))
+}
+
+// AdminBlogPreview is a post as its page shows it, whatever its status, for
+// the admin's preview. A draft's date is the day it was made.
+func (p *Postgres) AdminBlogPreview(ctx context.Context, id string) (*Blog, error) {
+	if !validID(id) {
+		return nil, ErrNotFound
+	}
+	r, err := p.q.GetBlogForPreview(ctx, id)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return &Blog{
+		BlogCard: BlogCard{
+			ID: r.ID, Slug: r.Slug, Title: r.Title, Summary: r.Summary, ImageURL: r.CoverImageUrl,
+			CategoryName: r.CategoryName, CategorySlug: r.CategorySlug, PublishedAt: r.PublishedAt,
+		},
+		ImageAlt: r.CoverImageAlt, Content: r.Content, SEOTitle: r.SeoTitle, MetaDescription: r.MetaDescription,
+		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, UpdatedAt: r.UpdatedAt,
+	}, nil
 }
 
 // AdminDeleteBlog deletes a blog and its pictures' rows, and returns its cover

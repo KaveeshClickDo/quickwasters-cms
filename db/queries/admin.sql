@@ -47,21 +47,30 @@ select exists (select 1 from blog_categories
 
 -- name: AdminListBlogs :many
 select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name,
-       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo
+       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at
   from blog_posts b join blog_categories c on c.id = b.category_id
  order by b.created_at desc, b.id;
 
 -- name: AdminGetBlog :one
 select id, title, slug, category_id, summary, content, cover_image_url, cover_image_alt,
-       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at
+       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at, status, published_at
   from blog_posts where id = $1;
 
 -- name: AdminCreateBlog :one
--- Published at once, as the editor has no draft or publish controls yet.
-insert into blog_posts (title, slug, category_id, summary, content, status, published_at)
-values (sqlc.arg('title'), sqlc.arg('slug'), sqlc.arg('category_id'), sqlc.arg('summary'),
-        sqlc.arg('content'), 'published', now())
+-- A new post is a draft (the table's default), on the site once published.
+insert into blog_posts (title, slug, category_id, summary, content)
+values (sqlc.arg('title'), sqlc.arg('slug'), sqlc.arg('category_id'), sqlc.arg('summary'), sqlc.arg('content'))
 returning id;
+
+-- name: AdminPublishBlog :execrows
+-- Puts a post on the site. A post published before keeps its date.
+update blog_posts set status = 'published', published_at = coalesce(published_at, now()), updated_at = now()
+ where id = $1;
+
+-- name: AdminUnpublishBlog :execrows
+-- Takes a post off the site, back to a draft. It keeps its date for when it's
+-- published again.
+update blog_posts set status = 'draft', updated_at = now() where id = $1;
 
 -- name: AdminUpdateBlog :execrows
 update blog_posts set title = sqlc.arg('title'), slug = sqlc.arg('slug'), category_id = sqlc.arg('category_id'),

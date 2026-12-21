@@ -1,6 +1,7 @@
 {{/* A post at /post-name/: a BlogPostPage. The banner's photo, the quote box
      under the post and the sidebar's quote card are website parts. */}}
-{{define "content"}}<section class="qw-blog-hero qw-post-hero" aria-labelledby="qw-post-title">
+{{define "content"}}{{with .Page.Preview}}<p class="qw-preview-note" role="status" style="position:sticky;top:0;z-index:50;margin:0;padding:12px 20px;background:#16351f;color:#fff;font:600 15px/1.4 system-ui,sans-serif;text-align:center">{{.}}</p>
+{{end}}<section class="qw-blog-hero qw-post-hero" aria-labelledby="qw-post-title">
 {{include "/parts/blog-banner.html"}}
 <div class="qw-container qw-blog-hero-content">
 {{template "crumbs" .Crumbs}}<h1 class="qw-blog-hero-title qw-post-title" id="qw-post-title">{{.Page.Title}}</h1>
