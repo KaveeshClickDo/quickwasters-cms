@@ -147,3 +147,9 @@ func (p *Postgres) BlogBySlug(ctx context.Context, slug string) (*Blog, error) {
 		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, UpdatedAt: r.UpdatedAt,
 	}, nil
 }
+
+// BlogsGoneOut are the slugs of the scheduled posts whose time came after one
+// moment, up to and including another, oldest first.
+func (p *Postgres) BlogsGoneOut(ctx context.Context, after, upTo time.Time) ([]string, error) {
+	return p.q.ListBlogsGoneOut(ctx, sqlc.ListBlogsGoneOutParams{After: &after, UpTo: &upTo})
+}

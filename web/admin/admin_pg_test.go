@@ -430,6 +430,10 @@ func TestBlogLifecycle(t *testing.T) {
 func TestBlogPublishing(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
+	// The admin's clock, a minute before the test's transaction began: the
+	// database's now() is when it began.
+	now := time.Now().Add(-time.Minute).Truncate(time.Minute)
+	e.adm.Now = func() time.Time { return now }
 	expect(t, "category", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Furniture"}}), 204, "Blog category created")
 	w := e.do("POST", "/admin/blogs", url.Values{"title": {"Old sofas"}, "category_id": {e.category("Furniture").ID}, "summary": {"S"}, "content": {"<p>C</p>"}})
 	if f := flashOf(t, w); f.Message != "Draft saved. Add its pictures, cover and SEO fields, then publish it." {
@@ -437,7 +441,7 @@ func TestBlogPublishing(t *testing.T) {
 	}
 	id := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
 	page := "/admin/blogs/" + id
-	expect(t, "a draft's page", e.get(page), 200, ">Draft<", `href="`+page+`/preview"`, `hx-post="`+page+`/publish"`, "Publish")
+	expect(t, "a draft's page", e.get(page), 200, ">Draft<", `href="`+page+`/preview"`, `hx-get="`+page+`/publish"`, "Publish")
 	expect(t, "the list", e.get("/admin/blogs"), 200, ">Draft<", `href="`+page+`/preview"`)
 	logged := func(action string) string {
 		t.Helper()
@@ -445,27 +449,97 @@ func TestBlogPublishing(t *testing.T) {
 		_ = e.tx.QueryRow(ctx, "select summary from audit_log where action = $1 and subject_id = $2 order by id desc limit 1", action, id).Scan(&s)
 		return s
 	}
+	post := func() *repository.AdminBlog {
+		t.Helper()
+		b, err := e.store.AdminBlog(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	publish := func(at string) *httptest.ResponseRecorder {
+		t.Helper()
+		return e.do("POST", page+"/publish", url.Values{"published_at": {at}})
+	}
+
+	// The Publish box: now, in London time, unless changed. Dates it refuses.
+	expect(t, "the Publish box", e.get(page+"/publish"), 200, "Publish the post", `type="datetime-local" name="published_at" value="`+views.DateTimeInput(now)+`"`, ">Publish<")
+	for at, problem := range map[string]string{
+		"":                 "Choose the date and time it goes out.",
+		"soon":             "That isn&#39;t a date and time.",
+		"1999-12-31T23:00": "Choose a date from 2000 on.",
+		views.DateTimeInput(now.AddDate(3, 0, 0)): "Choose a date in the next two years.",
+	} {
+		expect(t, "publish at "+at, publish(at), 422, problem)
+	}
+	if b := post(); b.Status != repository.StatusDraft {
+		t.Fatalf("a refused date published it: %+v", b)
+	}
 
 	purged := e.purges.n
-	w = e.do("POST", page+"/publish", nil)
+	w = publish(views.DateTimeInput(now))
 	expect(t, "publish", w, 204)
-	if w.Header().Get("HX-Redirect") != page || flashOf(t, w).Message != "Published: the post is on the site at /old-sofas/." {
+	if w.Header().Get("HX-Redirect") != page || flashOf(t, w).Message != "Published: the post is on the site at /old-sofas/, dated "+views.Day(now)+"." {
 		t.Errorf("after publishing: %q, %+v", w.Header().Get("HX-Redirect"), flashOf(t, w))
 	}
-	b, _ := e.store.AdminBlog(ctx, id)
-	if b.Status != repository.StatusPublished || b.PublishedAt == nil || logged("post.publish") != "Published the post “Old sofas”" || e.purges.n != purged+1 {
+	if b := post(); b.Status != repository.StatusPublished || b.Scheduled || !b.PublishedAt.Equal(now) || logged("post.publish") != "Published the post “Old sofas”" || e.purges.n != purged+1 {
 		t.Fatalf("published: %+v; log %q; purged %d", b, logged("post.publish"), e.purges.n-purged)
 	}
-	expect(t, "a published post's page", e.get(page), 200, ">Published "+views.Day(*b.PublishedAt)+"<", `href="/old-sofas/"`, `hx-get="`+page+`/unpublish"`, "Back to draft")
+	expect(t, "a published post's page", e.get(page), 200, ">Published "+views.Day(now)+"<", `href="/old-sofas/"`, `hx-get="`+page+`/publish"`, "Change date", `hx-get="`+page+`/unpublish"`, "Back to draft")
+	expect(t, "the Change date box", e.get(page+"/publish"), 200, "Change the date", `value="`+views.DateTimeInput(now)+`"`, ">Save date<")
+
+	// A date to come schedules it: off the site until then.
+	soon := now.Add(3 * time.Hour)
+	w = publish(views.DateTimeInput(soon))
+	expect(t, "schedule", w, 204)
+	if f := flashOf(t, w); f.Message != "Scheduled: the post goes out on "+views.Day(soon)+" at "+views.Clock(soon)+", London time." {
+		t.Errorf("toast %+v", f)
+	}
+	if b := post(); !b.Scheduled || !b.PublishedAt.Equal(soon) || logged("post.date") != "Changed the date of the post “Old sofas” to "+views.DateTime(soon) {
+		t.Fatalf("scheduled: %+v; log %q", b, logged("post.date"))
+	}
+	expect(t, "a scheduled post's page", e.get(page), 200, ">Scheduled "+views.DateTime(soon)+"<", `href="`+page+`/preview"`, "Change date", "Back to draft")
+	expect(t, "the list", e.get("/admin/blogs"), 200, ">Scheduled "+views.DateTime(soon)+"<", `href="`+page+`/preview"`)
+
+	// Back to draft stops it going out; publishing again offers its date.
+	expect(t, "asks first", e.get(page+"/unpublish"), 200, "Keep Old sofas as a draft?", "It won&#39;t go out on "+views.Day(soon)+" at "+views.Clock(soon)+", London time.")
+	w = e.do("POST", page+"/unpublish", nil)
+	expect(t, "back to draft", w, 204)
+	if f := flashOf(t, w); f.Message != "Back to draft: the post won't go out." {
+		t.Errorf("toast %+v", f)
+	}
+	if b := post(); b.Status != repository.StatusDraft || !b.PublishedAt.Equal(soon) || logged("post.unpublish") != "Stopped the post “Old sofas” going out on "+views.DateTime(soon) {
+		t.Fatalf("back to draft: %+v; log %q", b, logged("post.unpublish"))
+	}
+	expect(t, "the Publish box, with its date", e.get(page+"/publish"), 200, "Publish the post", `value="`+views.DateTimeInput(soon)+`"`)
+	expect(t, "schedule again", publish(views.DateTimeInput(soon)), 204)
+	if logged("post.schedule") != "Scheduled the post “Old sofas” for "+views.DateTime(soon) {
+		t.Fatalf("log %q", logged("post.schedule"))
+	}
+
+	// An old date puts it on the site with that date.
+	old := time.Date(2021, 3, 4, 10, 30, 0, 0, views.London)
+	w = publish("2021-03-04T10:30")
+	if f := flashOf(t, w); w.Code != 204 || f.Message != "Published: the post is on the site at /old-sofas/, dated 4 Mar 2021." {
+		t.Errorf("an old date: %d, %+v", w.Code, f)
+	}
+	if b := post(); b.Scheduled || !b.PublishedAt.Equal(old) || logged("post.date") != "Changed the date of the post “Old sofas” to 4 Mar 2021, 10:30" {
+		t.Fatalf("an old date: %+v; log %q", b, logged("post.date"))
+	}
 
 	expect(t, "asks first", e.get(page+"/unpublish"), 200, "Take Old sofas off the site?", "/old-sofas/ will show", `hx-post="`+page+`/unpublish"`)
+	purged = e.purges.n
 	w = e.do("POST", page+"/unpublish", nil)
 	expect(t, "back to draft", w, 204)
 	if f := flashOf(t, w); f.Message != "Back to draft: the post is off the site." {
 		t.Errorf("toast %+v", f)
 	}
-	if b, _ := e.store.AdminBlog(ctx, id); b.Status != repository.StatusDraft || b.PublishedAt == nil || logged("post.unpublish") != "Took the post “Old sofas” off the site" || e.purges.n != purged+2 {
+	if b := post(); b.Status != repository.StatusDraft || !b.PublishedAt.Equal(old) || logged("post.unpublish") != "Took the post “Old sofas” off the site" || e.purges.n != purged+1 {
 		t.Fatalf("back to draft: %+v; log %q", b, logged("post.unpublish"))
+	}
+	expect(t, "a draft again", e.do("POST", page+"/unpublish", nil), 204)
+	if e.purges.n != purged+1 {
+		t.Error("a draft taken off the site again changed something")
 	}
 
 	// Preview: the post's page, drawn by the site with a note; none without the site's drawing.
@@ -480,6 +554,17 @@ func TestBlogPublishing(t *testing.T) {
 	if drawn == nil || drawn.Title != "Old sofas" || drawn.CategoryName != "Furniture" || note != "Preview of a draft: visitors can't see this post until it's published." {
 		t.Fatalf("preview of %+v with %q", drawn, note)
 	}
+	expect(t, "schedule", publish(views.DateTimeInput(soon)), 204)
+	expect(t, "preview", e.get(page+"/preview"), 200)
+	if note != "Preview: this post goes out on "+views.Day(soon)+" at "+views.Clock(soon)+", London time. Visitors can't see it until then." {
+		t.Errorf("a scheduled post's preview says %q", note)
+	}
+	expect(t, "publish", publish(views.DateTimeInput(now)), 204)
+	expect(t, "preview", e.get(page+"/preview"), 200)
+	if note != "Preview: this post is on the site, as shown here." {
+		t.Errorf("a published post's preview says %q", note)
+	}
 	expect(t, "no such post", e.get("/admin/blogs/00000000-0000-4000-8000-000000000000/preview"), 404)
-	expect(t, "publish no such post", e.do("POST", "/admin/blogs/00000000-0000-4000-8000-000000000000/publish", nil), 404)
+	expect(t, "publish no such post", e.do("POST", "/admin/blogs/00000000-0000-4000-8000-000000000000/publish", url.Values{"published_at": {views.DateTimeInput(now)}}), 404)
+	expect(t, "the Publish box of no such post", e.get("/admin/blogs/00000000-0000-4000-8000-000000000000/publish"), 200, "This record no longer exists")
 }

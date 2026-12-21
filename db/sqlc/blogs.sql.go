@@ -254,6 +254,39 @@ func (q *Queries) ListBlogs(ctx context.Context, arg ListBlogsParams) ([]ListBlo
 	return items, nil
 }
 
+const listBlogsGoneOut = `-- name: ListBlogsGoneOut :many
+select slug
+  from blog_posts
+ where status = 'published' and published_at > $1 and published_at <= $2
+ order by published_at, id
+`
+
+type ListBlogsGoneOutParams struct {
+	After *time.Time
+	UpTo  *time.Time
+}
+
+// The scheduled posts whose time came after one moment, up to another.
+func (q *Queries) ListBlogsGoneOut(ctx context.Context, arg ListBlogsGoneOutParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listBlogsGoneOut, arg.After, arg.UpTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchBlogs = `-- name: SearchBlogs :many
 select b.id, b.title, b.slug, b.summary, b.cover_image_url,
        coalesce(b.published_at, b.created_at) as published_at,

@@ -119,6 +119,10 @@ func DateTime(t time.Time) string {
 	return t.In(London).Format("2 Jan 2006, 15:04")
 }
 
+// DateTimeInput is a date and time for a datetime-local field, in London
+// time: "2026-10-02T04:57".
+func DateTimeInput(t time.Time) string { return t.In(London).Format("2006-01-02T15:04") }
+
 // Day formats "2 Oct 2026" in London time.
 func Day(t time.Time) string {
 	if t.IsZero() {

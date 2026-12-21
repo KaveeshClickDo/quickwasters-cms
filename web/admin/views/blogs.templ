@@ -46,14 +46,14 @@ templ BlogsPage(d BlogsData) {
 									}
 								</td>
 								<td>
-									@blogStatus(b.Status, b.PublishedAt)
+									@blogStatus(b.Status, b.Scheduled, b.PublishedAt)
 								</td>
 								<td>{ Day(b.UpdatedAt) }</td>
 								<td class="row-actions">
 									<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/admin/blogs/" + b.ID) } aria-label={ "Edit " + b.Title } title="Edit">
 										@Icon("pen-line", 16)
 									</a>
-									if b.Status == repository.StatusPublished {
+									if b.Status == repository.StatusPublished && !b.Scheduled {
 										<a class="icon-btn icon-btn-default" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener" aria-label={ "View " + b.Title } title="View on the site">
 											@Icon("external-link", 16)
 										</a>
@@ -119,35 +119,45 @@ templ BlogEditorPage(e BlogEditor) {
 	</div>
 }
 
-// blogActions are a post's buttons: a draft's Preview and Publish, or a
-// published post's View on site and Back to draft.
+// blogActions are a post's buttons: a draft's Preview and Publish; a
+// scheduled post's Preview, Change date and Back to draft; a published post's
+// View on site, Change date and Back to draft.
 templ blogActions(b *repository.AdminBlog) {
-	@blogStatus(b.Status, b.PublishedAt)
-	if b.Status == repository.StatusPublished {
+	@blogStatus(b.Status, b.Scheduled, b.PublishedAt)
+	if b.Status == repository.StatusPublished && !b.Scheduled {
 		<a class="btn btn-secondary" href={ templ.SafeURL("/" + b.Slug + "/") } target="_blank" rel="noopener">
 			@Icon("external-link", 16)
 			View on site
 		</a>
-		<button type="button" class="btn btn-secondary" hx-get={ "/admin/blogs/" + b.ID + "/unpublish" } hx-target="#modal">
-			@Icon("eye-off", 16)
-			Back to draft
-		</button>
 	} else {
 		<a class="btn btn-secondary" href={ templ.SafeURL("/admin/blogs/" + b.ID + "/preview") } target="_blank" rel="noopener">
 			@Icon("eye", 16)
 			Preview
 		</a>
-		<button type="button" class="btn btn-primary" hx-post={ "/admin/blogs/" + b.ID + "/publish" } hx-disabled-elt="this">
+	}
+	if b.Status == repository.StatusPublished {
+		<button type="button" class="btn btn-secondary" hx-get={ "/admin/blogs/" + b.ID + "/publish" } hx-target="#modal">
+			@Icon("calendar", 16)
+			Change date
+		</button>
+		<button type="button" class="btn btn-secondary" hx-get={ "/admin/blogs/" + b.ID + "/unpublish" } hx-target="#modal">
+			@Icon("eye-off", 16)
+			Back to draft
+		</button>
+	} else {
+		<button type="button" class="btn btn-primary" hx-get={ "/admin/blogs/" + b.ID + "/publish" } hx-target="#modal">
 			@Icon("send", 16)
-			<span class="when-idle">Publish</span>
-			<span class="when-busy">Publishing…</span>
+			Publish
 		</button>
 	}
 }
 
-// blogStatus is a post's status as a badge: Draft, or Published with its date.
-templ blogStatus(status string, publishedAt *time.Time) {
-	if status == repository.StatusPublished {
+// blogStatus is a post's status as a badge: Draft, Scheduled with the date
+// and time it goes out, or Published with its date.
+templ blogStatus(status string, scheduled bool, publishedAt *time.Time) {
+	if status == repository.StatusPublished && scheduled && publishedAt != nil {
+		@Badge(ToneInfo, "Scheduled "+DateTime(*publishedAt))
+	} else if status == repository.StatusPublished {
 		@Badge(ToneSuccess, "Published"+publishedOn(publishedAt))
 	} else {
 		@Badge(ToneWarning, "Draft")
@@ -160,6 +170,30 @@ func publishedOn(t *time.Time) string {
 		return ""
 	}
 	return " " + Day(*t)
+}
+
+// BlogPublishModal is a post's Publish box, or its Change date box once it's
+// published or scheduled: the date and time it goes out.
+templ BlogPublishModal(b *repository.AdminBlog, f Form) {
+	@Modal(ternary(b.Status == repository.StatusPublished, "Change the date", "Publish the post"), b.Title, false) {
+		@BlogPublishForm(b, f)
+	}
+}
+
+templ BlogPublishForm(b *repository.AdminBlog, f Form) {
+	<form class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
+		@FormError(f.Error)
+		@FieldSpan("full", "Date and time", "London time. A time that has passed puts the post on the site now, with that date; a time to come schedules it, and it goes out then.", f.Err("published_at")) {
+			<input type="datetime-local" name="published_at" value={ f.Value("published_at") } step="60" required/>
+		}
+		<div class="form-actions full">
+			<button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+			<button type="submit" class="btn btn-primary">
+				<span class="when-idle">{ ternary(b.Status == repository.StatusPublished, "Save date", "Publish") }</span>
+				<span class="when-busy">Saving…</span>
+			</button>
+		</div>
+	</form>
 }
 
 // pictureUploadURL is where the editor uploads a post's pictures: none until

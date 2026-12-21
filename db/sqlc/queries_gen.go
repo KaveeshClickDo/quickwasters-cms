@@ -80,6 +80,7 @@ var AllQueries = map[string]string{
 	"ListBlogCategorySitemapEntries": listBlogCategorySitemapEntries,
 	"ListBlogSitemapEntries":         listBlogSitemapEntries,
 	"ListBlogs":                      listBlogs,
+	"ListBlogsGoneOut":               listBlogsGoneOut,
 	"ListUserSessions":               listUserSessions,
 	"LogEnquiryEmail":                logEnquiryEmail,
 	"PassSecondStep":                 passSecondStep,

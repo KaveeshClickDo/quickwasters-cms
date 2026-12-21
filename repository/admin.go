@@ -163,9 +163,11 @@ type AdminBlogRow struct {
 	CreatedAt, UpdatedAt                time.Time
 	Status                              string     // StatusDraft or StatusPublished
 	PublishedAt                         *time.Time // nil until it's first published
+	Scheduled                           bool       // published, but its time hasn't come
 }
 
-// A post's status: a draft, which visitors can't see, or published.
+// A post's status: a draft, which visitors can't see, or published. A
+// published post whose date is to come is scheduled: visitors see it then.
 const (
 	StatusDraft     = "draft"
 	StatusPublished = "published"
@@ -184,6 +186,7 @@ type AdminBlog struct {
 	ImageAlt             string     // the cover's alt text
 	Status               string     // StatusDraft or StatusPublished
 	PublishedAt          *time.Time // nil until it's first published
+	Scheduled            bool       // published, but its time hasn't come
 	SEO                  SEOInput
 	CreatedAt, UpdatedAt time.Time
 }
@@ -193,7 +196,7 @@ func (p *Postgres) AdminBlogs(ctx context.Context) ([]AdminBlogRow, error) {
 	out := make([]AdminBlogRow, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, AdminBlogRow{ID: r.ID, Title: r.Title, Slug: r.Slug, ImageURL: r.CoverImageUrl, Category: r.CategoryName, HasSEO: r.HasSeo,
-			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Status: r.Status, PublishedAt: r.PublishedAt})
+			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Status: r.Status, PublishedAt: r.PublishedAt, Scheduled: r.Scheduled})
 	}
 	return out, err
 }
@@ -206,9 +209,9 @@ func (p *Postgres) AdminBlog(ctx context.Context, id string) (*AdminBlog, error)
 	if err != nil {
 		return nil, dbErr(err)
 	}
-	b := &AdminBlog{ID: r.ID, ImageURL: r.CoverImageUrl, ImageAlt: r.CoverImageAlt, Status: r.Status, PublishedAt: r.PublishedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		BlogInput: BlogInput{Title: r.Title, Slug: r.Slug, CategoryID: r.CategoryID, Summary: r.Summary, Content: r.Content},
-		SEO:       SEOInput{Title: r.SeoTitle, Description: r.MetaDescription, Canonical: r.CanonicalUrl}}
+	b := &AdminBlog{ID: r.ID, ImageURL: r.CoverImageUrl, ImageAlt: r.CoverImageAlt, Status: r.Status, PublishedAt: r.PublishedAt, Scheduled: r.Scheduled,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, BlogInput: BlogInput{Title: r.Title, Slug: r.Slug, CategoryID: r.CategoryID, Summary: r.Summary, Content: r.Content},
+		SEO: SEOInput{Title: r.SeoTitle, Description: r.MetaDescription, Canonical: r.CanonicalUrl}}
 	if len(r.StructuredData) > 0 && string(r.StructuredData) != "null" {
 		b.SEO.StructuredData = r.StructuredData
 	}
@@ -275,12 +278,14 @@ func (p *Postgres) AdminSaveBlogSEO(ctx context.Context, id string, in SEOInput)
 		CanonicalUrl: strings.TrimSpace(in.Canonical), StructuredData: data}))
 }
 
-// AdminPublishBlog puts a post on the site; one published before keeps its date.
-func (p *Postgres) AdminPublishBlog(ctx context.Context, id string) error {
+// AdminPublishBlog publishes a post dated at: on the site at once when that
+// time has passed, or scheduled to go out then. It also changes the date of a
+// post that's published.
+func (p *Postgres) AdminPublishBlog(ctx context.Context, id string, at time.Time) error {
 	if !validID(id) {
 		return ErrNotFound
 	}
-	return rows(p.q.AdminPublishBlog(ctx, id))
+	return rows(p.q.AdminPublishBlog(ctx, sqlc.AdminPublishBlogParams{ID: id, PublishedAt: &at}))
 }
 
 // AdminUnpublishBlog takes a post off the site, back to a draft.
