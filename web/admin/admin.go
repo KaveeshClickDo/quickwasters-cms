@@ -35,6 +35,9 @@ var staticFiles embed.FS
 // Purger clears the public page cache.
 type Purger interface{ Purge() }
 
+// Notices tells search engines which of the site's pages changed (IndexNow).
+type Notices interface{ Changed(paths ...string) }
+
 // Admin serves /admin.
 type Admin struct {
 	Store    Store
@@ -44,10 +47,12 @@ type Admin struct {
 	Preview func(w http.ResponseWriter, r *http.Request, b *repository.Blog, note string)
 	Files   storage.Store // deletes replaced and removed images; may be nil
 	Cache   Purger
-	Prices  PriceSender  // emails prices from the enquiry inbox; nil: not set up
-	Private PrivateFiles // customers' photos and videos; nil: not shown
-	Log     *slog.Logger
-	Secure  bool
+	// IndexNow tells search engines when a post's pages change; nil: off.
+	IndexNow Notices
+	Prices   PriceSender  // emails prices from the enquiry inbox; nil: not set up
+	Private  PrivateFiles // customers' photos and videos; nil: not shown
+	Log      *slog.Logger
+	Secure   bool
 	// SiteDir is the website's site/ folder; a post can't take the address
 	// of a page there. Empty: only the site's own addresses are checked.
 	SiteDir string

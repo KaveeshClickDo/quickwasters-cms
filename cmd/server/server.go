@@ -21,6 +21,7 @@ import (
 	"quickwasters-cms/db"
 	"quickwasters-cms/db/sqlc"
 	"quickwasters-cms/httpx"
+	"quickwasters-cms/indexnow"
 	"quickwasters-cms/mail"
 	"quickwasters-cms/postcodes"
 	"quickwasters-cms/repository"
@@ -46,12 +47,13 @@ type Deps struct {
 	AdminStore admin.Store
 	Cache      *cache.Cache // nil: no page cache
 	Log        *slog.Logger
-	Secret     []byte            // signs the forms' time stamps (JWT_SECRET)
-	TOTPKey    []byte            // seals the staff's two-step secrets (TOTP_KEY); nil: a random one (tests)
-	Mail       mail.Sender       // enquiry emails
-	Store      storage.Store     // nil: image uploads unavailable
-	Private    storage.Private   // customers' photos and videos
-	Boroughs   web.BoroughFinder // a quote's borough from its postcode; nil: no lookup
+	Secret     []byte             // signs the forms' time stamps (JWT_SECRET)
+	TOTPKey    []byte             // seals the staff's two-step secrets (TOTP_KEY); nil: a random one (tests)
+	Mail       mail.Sender        // enquiry emails
+	Store      storage.Store      // nil: image uploads unavailable
+	Private    storage.Private    // customers' photos and videos
+	Boroughs   web.BoroughFinder  // a quote's borough from its postcode; nil: no lookup
+	IndexNow   *indexnow.Notifier // tells search engines of changed pages; nil: off
 	Now        func() time.Time
 }
 
@@ -138,6 +140,14 @@ func NewHandler(d Deps) http.Handler {
 	// The blog's sitemap; the website's /sitemap.xml lists it next to its own.
 	mux.HandleFunc("GET /sitemap-blog.xml", h.BlogSitemap)
 	mux.HandleFunc("GET /robots.txt", h.Robots)
+	if key := cfg.IndexNowKey; key != "" {
+		// The IndexNow key, at the site's root, shows the search engines the
+		// notices come from the site. nginx sends a .txt it hasn't got here.
+		mux.HandleFunc("GET /"+key+".txt", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte(key))
+		})
+	}
 
 	// Forms on the website's pages post here (contact, quote, data-request),
 	// with the time stamp nginx writes into them.
@@ -165,6 +175,9 @@ func NewHandler(d Deps) http.Handler {
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
 		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now,
 		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox}
+	if d.IndexNow != nil {
+		adm.IndexNow = d.IndexNow
+	}
 	adminHandler := adm.Handler()
 	mux.Handle("/admin", adminHandler)
 	mux.Handle("/admin/", adminHandler)
@@ -267,13 +280,23 @@ func Run(ctx context.Context) error {
 		boroughs = &postcodes.Client{BaseURL: cfg.PostcodesURL}
 	}
 	repo := repository.NewPostgres(pool)
+	// IndexNow: only with a key, which a test site hasn't got.
+	var notices *indexnow.Notifier
+	var notify func(paths ...string)
+	if cfg.IndexNowKey != "" {
+		if notices, err = indexnow.New(cfg.IndexNowURL, cfg.SiteURL, cfg.IndexNowKey, log); err != nil {
+			return err
+		}
+		notify = notices.Changed
+	}
 	log.Info("starting", "env", cfg.Env, "addr", cfg.ListenAddr, "templates", len(views.Names()),
-		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache, "borough_lookup", boroughs != nil, "uploads", uploadsWhere(store))
+		"queries", len(sqlc.AllQueries), "page_cache", cfg.PageCache, "borough_lookup", boroughs != nil, "uploads", uploadsWhere(store),
+		"indexnow", notices != nil)
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: NewHandler(Deps{Config: cfg, Views: views, DB: pool, Content: repo, Enquiries: repo, Accounts: repo, AdminStore: repo,
-			Cache: pageCache, Log: log, Secret: secret, TOTPKey: totpKey, Mail: sender, Store: store, Private: private, Boroughs: boroughs}),
+			Cache: pageCache, Log: log, Secret: secret, TOTPKey: totpKey, Mail: sender, Store: store, Private: private, Boroughs: boroughs, IndexNow: notices}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute, // image uploads from phones
 		WriteTimeout:      30 * time.Second,
@@ -282,7 +305,10 @@ func Run(ctx context.Context) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	go watchSchedule(ctx, repo, pageCache.Purge, log)
+	go watchSchedule(ctx, repo, pageCache.Purge, notify, log)
+	if notices != nil {
+		go notices.Run(ctx, indexnow.Settle)
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	select {

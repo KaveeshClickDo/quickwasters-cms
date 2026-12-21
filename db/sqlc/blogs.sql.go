@@ -258,10 +258,14 @@ func (q *Queries) ListBlogs(ctx context.Context, arg ListBlogsParams) ([]ListBlo
 }
 
 const listBlogsGoneOut = `-- name: ListBlogsGoneOut :many
-select slug
-  from blog_posts
- where status = 'published' and published_at > $1 and published_at <= $2
- order by published_at, id
+select b.slug,
+       array(select c.slug from blog_categories c
+              where c.id = b.category_id
+                 or c.id in (select pc.category_id from blog_post_categories pc where pc.post_id = b.id)
+              order by c.slug)::text[] as category_slugs
+  from blog_posts b
+ where b.status = 'published' and b.published_at > $1 and b.published_at <= $2
+ order by b.published_at, b.id
 `
 
 type ListBlogsGoneOutParams struct {
@@ -269,20 +273,26 @@ type ListBlogsGoneOutParams struct {
 	UpTo  *time.Time
 }
 
-// The scheduled posts whose time came after one moment, up to another.
-func (q *Queries) ListBlogsGoneOut(ctx context.Context, arg ListBlogsGoneOutParams) ([]string, error) {
+type ListBlogsGoneOutRow struct {
+	Slug          string
+	CategorySlugs []string
+}
+
+// The scheduled posts whose time came after one moment, up to another, with
+// their categories.
+func (q *Queries) ListBlogsGoneOut(ctx context.Context, arg ListBlogsGoneOutParams) ([]ListBlogsGoneOutRow, error) {
 	rows, err := q.db.Query(ctx, listBlogsGoneOut, arg.After, arg.UpTo)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListBlogsGoneOutRow{}
 	for rows.Next() {
-		var slug string
-		if err := rows.Scan(&slug); err != nil {
+		var i ListBlogsGoneOutRow
+		if err := rows.Scan(&i.Slug, &i.CategorySlugs); err != nil {
 			return nil, err
 		}
-		items = append(items, slug)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

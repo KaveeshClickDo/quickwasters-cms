@@ -139,3 +139,31 @@ func TestMailOff(t *testing.T) {
 		t.Fatalf("by default emails are on: %v", err)
 	}
 }
+
+// IndexNow is off unless a key is set, as on a test site; the key and the
+// address the notices go to are checked.
+func TestIndexNow(t *testing.T) {
+	cfg, err := load(env(prodEnv()))
+	if err != nil || cfg.IndexNowKey != "" || cfg.IndexNowURL != "https://api.indexnow.org/indexnow" {
+		t.Fatalf("by default: key %q, to %q, %v", cfg.IndexNowKey, cfg.IndexNowURL, err)
+	}
+	key := strings.Repeat("a1", 16) // made up, and built so the secret scan doesn't take it for a real one
+	for _, c := range []struct {
+		key, to string
+		ok      bool
+	}{
+		{key, "", true},
+		{"short", "", false},
+		{"has_underscore", "", false},
+		{key, "http://127.0.0.1:9999/indexnow", true},
+		{key, "http://search.example.test/indexnow", false},
+		{key, "not a url", false},
+	} {
+		e := prodEnv()
+		e["INDEXNOW_KEY"], e["INDEXNOW_URL"] = c.key, c.to
+		cfg, err := load(env(e))
+		if c.ok != (err == nil) || (c.ok && cfg.IndexNowKey != c.key) {
+			t.Errorf("INDEXNOW_KEY=%q INDEXNOW_URL=%q: %v", c.key, c.to, err)
+		}
+	}
+}

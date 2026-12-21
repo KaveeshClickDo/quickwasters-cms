@@ -92,6 +92,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `services/` | Enquiry emails and image uploads |
 | `mail/`, `storage/`, `images/` | Sending email (Resend), storing files (Google Cloud Storage, or a folder in development), image sizes (WebP) |
 | `postcodes/` | A postcode's borough, from postcodes.io |
+| `indexnow/` | Tells search engines which pages changed (IndexNow): a queue, sent from its own goroutine |
 | `cache/` | The in-memory page cache, emptied on every admin change |
 | `httpx/` | Small HTTP helpers: middleware, route groups, the client IP behind nginx, rate limits |
 | `richtext/` | Cleans the HTML written in the post editor |
@@ -164,6 +165,19 @@ The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, every published post no
 category with a published post, each with the date and time its content last changed (`/blog/` and a category: their
 newest post). The website's `/sitemap.xml` lists it next to the sitemap of the website's own pages. `robots.txt` lets
 crawlers read everything but `/api/` and names `/sitemap.xml`.
+
+A post is a draft until it's published, at a date and time in London time: one that has passed puts it on the site,
+one to come schedules it. A draft or scheduled post is nowhere on the site, not even in the sitemap. Once a minute
+the CMS looks for scheduled posts whose time has come and empties the page cache, so they appear within a minute.
+
+With `INDEXNOW_KEY` set, the CMS tells search engines when a post's pages change, through IndexNow (`indexnow/`):
+when it goes on the site or comes off, and when its words, address, category, cover, or search title or description
+change. Each notice names the post's address, `/blog/` and its categories' pages, and goes to api.indexnow.org, which
+passes it to Bing and every other search engine taking part (Google isn't one; it reads the sitemap). Notices are
+queued and sent from their own goroutine, so a save never waits for them: 30 seconds after a change, so saves made
+together go as one; an address at most once every 5 minutes; nothing for 10 minutes, or as long as IndexNow asks,
+after "too many requests"; and a refused notice is logged, not sent again. The key is served at `/{key}.txt`, which
+nginx sends to the CMS. A test site sets no key, so it sends nothing.
 
 ## Old addresses
 nginx sends the CMS every address the website has no file for. When the CMS has no page there, it sends an old

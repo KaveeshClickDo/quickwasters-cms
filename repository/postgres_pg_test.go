@@ -1174,7 +1174,7 @@ func TestBlogDrafts(t *testing.T) {
 		{later, later.Add(time.Minute), false},
 	} {
 		slugs, err := p.BlogsGoneOut(ctx, c.after, c.upTo)
-		if err != nil || (len(slugs) == 1 && slugs[0] == "a-draft") != c.want || len(slugs) > 1 {
+		if err != nil || (len(slugs) == 1 && slugs[0].Slug == "a-draft" && fmt.Sprint(slugs[0].Categories) == "[furniture]") != c.want || len(slugs) > 1 {
 			t.Errorf("gone out after %v, up to %v: %v, %v; want it %t", c.after.Sub(now), c.upTo.Sub(now), slugs, err, c.want)
 		}
 	}
