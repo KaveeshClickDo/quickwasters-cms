@@ -469,6 +469,17 @@ func (a *Admin) publishBlog(w http.ResponseWriter, r *http.Request) {
 		a.render(w, r, http.StatusUnprocessableEntity, views.BlogPublishForm(b, f))
 		return
 	}
+	// The box works to the minute: the post's own date, in that minute, is
+	// kept as it is (the dates of the posts moved from WordPress have
+	// seconds). A published post saved with its date is left alone.
+	if b.PublishedAt != nil && b.PublishedAt.Truncate(time.Minute).Equal(at) {
+		at = *b.PublishedAt
+		if b.Status == repository.StatusPublished {
+			a.flash(w, "success", "Nothing changed: the post keeps its date.")
+			a.redirect(w, r, "/admin/blogs/"+id)
+			return
+		}
+	}
 	if err := a.Store.AdminPublishBlog(r.Context(), id, at); err != nil {
 		a.serviceError(w, "publish this post", err)
 		return

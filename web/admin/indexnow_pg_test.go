@@ -84,6 +84,7 @@ func TestBlogIndexNow(t *testing.T) {
 	step("a new cover", e.upload(page+"/image", map[string]string{"alt": "Old sofas"}, "image"), 200, pages)
 	step("the cover's alt text", e.upload(page+"/image", map[string]string{"alt": "Two old sofas"}, "none"), 200, "")
 	step("an old date", e.do("POST", page+"/publish", publish(time.Date(2021, 3, 4, 10, 30, 0, 0, views.London))), 204, pages)
+	step("the same date again", e.do("POST", page+"/publish", publish(time.Date(2021, 3, 4, 10, 30, 0, 0, views.London))), 204, "")
 
 	// Off the site.
 	step("a date to come", e.do("POST", page+"/publish", publish(now.Add(3*time.Hour))), 204, pages)
