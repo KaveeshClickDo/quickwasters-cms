@@ -27,6 +27,7 @@ var AllQueries = map[string]string{
 	"AdminEnableStaff":               adminEnableStaff,
 	"AdminGetBlog":                   adminGetBlog,
 	"AdminGetBlogCategory":           adminGetBlogCategory,
+	"AdminGetBlogWords":              adminGetBlogWords,
 	"AdminGetEnquiry":                adminGetEnquiry,
 	"AdminGetStaff":                  adminGetStaff,
 	"AdminListAuditEntries":          adminListAuditEntries,

@@ -36,7 +36,7 @@ func TestOldAddresses(t *testing.T) {
 		}
 		data.Blogs = append(data.Blogs, repository.Blog{
 			BlogCard:   repository.BlogCard{ID: slug, Slug: slug, Title: slug, CategorySlug: "furniture", PublishedAt: day.Add(-time.Duration(i) * time.Hour)},
-			CategoryID: "bc1", UpdatedAt: day,
+			CategoryID: "bc1", ModifiedAt: day,
 		})
 	}
 	site := t.TempDir() // the website's site/ folder, with one page

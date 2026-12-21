@@ -75,14 +75,24 @@ update blog_posts set status = 'published', published_at = sqlc.arg('published_a
 -- published again.
 update blog_posts set status = 'draft', updated_at = now() where id = $1;
 
+-- name: AdminGetBlogWords :one
+-- A post's words before a save, to tell whether the save changes them, held
+-- until the save ends.
+select title, summary, content from blog_posts where id = $1 for update;
+
 -- name: AdminUpdateBlog :execrows
+-- content_changed moves content_updated_at: the title, summary or what a
+-- reader gets from the text changed, not only its markup.
 update blog_posts set title = sqlc.arg('title'), slug = sqlc.arg('slug'), category_id = sqlc.arg('category_id'),
-       summary = sqlc.arg('summary'), content = sqlc.arg('content'), updated_at = now()
+       summary = sqlc.arg('summary'), content = sqlc.arg('content'), updated_at = now(),
+       content_updated_at = case when sqlc.arg('content_changed')::bool then now() else content_updated_at end
  where id = sqlc.arg('id');
 
 -- name: AdminSetBlogImage :one
 -- Returns the previous image so the caller can delete its file.
-update blog_posts b set cover_image_url = sqlc.arg('image_url'), cover_image_alt = sqlc.arg('image_alt'), updated_at = now()
+-- A new picture moves content_updated_at; its alt text alone doesn't.
+update blog_posts b set cover_image_url = sqlc.arg('image_url'), cover_image_alt = sqlc.arg('image_alt'), updated_at = now(),
+       content_updated_at = case when b.cover_image_url <> sqlc.arg('image_url') then now() else b.content_updated_at end
   from (select cover_image_url as old_url from blog_posts where id = sqlc.arg('id')) prev
  where b.id = sqlc.arg('id')
 returning prev.old_url;
@@ -91,8 +101,11 @@ returning prev.old_url;
 update blog_posts set cover_image_alt = sqlc.arg('image_alt'), updated_at = now() where id = sqlc.arg('id');
 
 -- name: AdminUpdateBlogSEO :execrows
+-- The title and description search engines show move content_updated_at.
 update blog_posts set seo_title = sqlc.arg('seo_title'), meta_description = sqlc.arg('meta_description'),
-       canonical_url = sqlc.arg('canonical_url'), structured_data = sqlc.narg('structured_data'), updated_at = now()
+       canonical_url = sqlc.arg('canonical_url'), structured_data = sqlc.narg('structured_data'), updated_at = now(),
+       content_updated_at = case when seo_title <> sqlc.arg('seo_title') or meta_description <> sqlc.arg('meta_description')
+                                 then now() else content_updated_at end
  where id = sqlc.arg('id');
 
 -- name: AdminDeleteBlog :one

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"quickwasters-cms/db/sqlc"
+	"quickwasters-cms/richtext"
 )
 
 // The admin's side of the database. Updates refresh updated_at (in SQL) and
@@ -244,7 +245,13 @@ func (p *Postgres) saveBlog(ctx context.Context, id string, in BlogInput) (strin
 		id, err := p.q.AdminCreateBlog(ctx, sqlc.AdminCreateBlogParams{Title: in.Title, Slug: in.Slug, CategoryID: in.CategoryID, Summary: in.Summary, Content: in.Content})
 		return id, dbErr(err)
 	}
-	return id, rows(p.q.AdminUpdateBlog(ctx, sqlc.AdminUpdateBlogParams{ID: id, Title: in.Title, Slug: in.Slug, CategoryID: in.CategoryID, Summary: in.Summary, Content: in.Content}))
+	old, err := p.q.AdminGetBlogWords(ctx, id)
+	if err != nil {
+		return "", notFound(err)
+	}
+	changed := old.Title != in.Title || old.Summary != in.Summary || richtext.Fingerprint(old.Content) != richtext.Fingerprint(in.Content)
+	return id, rows(p.q.AdminUpdateBlog(ctx, sqlc.AdminUpdateBlogParams{ID: id, Title: in.Title, Slug: in.Slug, CategoryID: in.CategoryID,
+		Summary: in.Summary, Content: in.Content, ContentChanged: changed}))
 }
 
 // AdminSetBlogImage sets the cover image and its alt text, and returns the
@@ -312,7 +319,7 @@ func (p *Postgres) AdminBlogPreview(ctx context.Context, id string) (*Blog, erro
 			CategoryName: r.CategoryName, CategorySlug: r.CategorySlug, PublishedAt: r.PublishedAt,
 		},
 		ImageAlt: r.CoverImageAlt, Content: r.Content, SEOTitle: r.SeoTitle, MetaDescription: r.MetaDescription,
-		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, UpdatedAt: r.UpdatedAt,
+		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, ModifiedAt: r.ModifiedAt,
 	}, nil
 }
 

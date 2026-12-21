@@ -311,6 +311,25 @@ func (q *Queries) AdminGetBlogCategory(ctx context.Context, id string) (AdminGet
 	return i, err
 }
 
+const adminGetBlogWords = `-- name: AdminGetBlogWords :one
+select title, summary, content from blog_posts where id = $1 for update
+`
+
+type AdminGetBlogWordsRow struct {
+	Title   string
+	Summary string
+	Content string
+}
+
+// A post's words before a save, to tell whether the save changes them, held
+// until the save ends.
+func (q *Queries) AdminGetBlogWords(ctx context.Context, id string) (AdminGetBlogWordsRow, error) {
+	row := q.db.QueryRow(ctx, adminGetBlogWords, id)
+	var i AdminGetBlogWordsRow
+	err := row.Scan(&i.Title, &i.Summary, &i.Content)
+	return i, err
+}
+
 const adminListBlogCategories = `-- name: AdminListBlogCategories :many
 
 select c.id, c.name, c.slug, c.description, c.updated_at,
@@ -457,7 +476,8 @@ func (q *Queries) AdminPublishBlog(ctx context.Context, arg AdminPublishBlogPara
 }
 
 const adminSetBlogImage = `-- name: AdminSetBlogImage :one
-update blog_posts b set cover_image_url = $1, cover_image_alt = $2, updated_at = now()
+update blog_posts b set cover_image_url = $1, cover_image_alt = $2, updated_at = now(),
+       content_updated_at = case when b.cover_image_url <> $1 then now() else b.content_updated_at end
   from (select cover_image_url as old_url from blog_posts where id = $3) prev
  where b.id = $3
 returning prev.old_url
@@ -470,6 +490,7 @@ type AdminSetBlogImageParams struct {
 }
 
 // Returns the previous image so the caller can delete its file.
+// A new picture moves content_updated_at; its alt text alone doesn't.
 func (q *Queries) AdminSetBlogImage(ctx context.Context, arg AdminSetBlogImageParams) (string, error) {
 	row := q.db.QueryRow(ctx, adminSetBlogImage, arg.ImageUrl, arg.ImageAlt, arg.ID)
 	var old_url string
@@ -510,19 +531,23 @@ func (q *Queries) AdminUnpublishBlog(ctx context.Context, id string) (int64, err
 
 const adminUpdateBlog = `-- name: AdminUpdateBlog :execrows
 update blog_posts set title = $1, slug = $2, category_id = $3,
-       summary = $4, content = $5, updated_at = now()
- where id = $6
+       summary = $4, content = $5, updated_at = now(),
+       content_updated_at = case when $6::bool then now() else content_updated_at end
+ where id = $7
 `
 
 type AdminUpdateBlogParams struct {
-	Title      string
-	Slug       string
-	CategoryID string
-	Summary    string
-	Content    string
-	ID         string
+	Title          string
+	Slug           string
+	CategoryID     string
+	Summary        string
+	Content        string
+	ContentChanged bool
+	ID             string
 }
 
+// content_changed moves content_updated_at: the title, summary or what a
+// reader gets from the text changed, not only its markup.
 func (q *Queries) AdminUpdateBlog(ctx context.Context, arg AdminUpdateBlogParams) (int64, error) {
 	result, err := q.db.Exec(ctx, adminUpdateBlog,
 		arg.Title,
@@ -530,6 +555,7 @@ func (q *Queries) AdminUpdateBlog(ctx context.Context, arg AdminUpdateBlogParams
 		arg.CategoryID,
 		arg.Summary,
 		arg.Content,
+		arg.ContentChanged,
 		arg.ID,
 	)
 	if err != nil {
@@ -566,7 +592,9 @@ func (q *Queries) AdminUpdateBlogCategory(ctx context.Context, arg AdminUpdateBl
 
 const adminUpdateBlogSEO = `-- name: AdminUpdateBlogSEO :execrows
 update blog_posts set seo_title = $1, meta_description = $2,
-       canonical_url = $3, structured_data = $4, updated_at = now()
+       canonical_url = $3, structured_data = $4, updated_at = now(),
+       content_updated_at = case when seo_title <> $1 or meta_description <> $2
+                                 then now() else content_updated_at end
  where id = $5
 `
 
@@ -578,6 +606,7 @@ type AdminUpdateBlogSEOParams struct {
 	ID              string
 }
 
+// The title and description search engines show move content_updated_at.
 func (q *Queries) AdminUpdateBlogSEO(ctx context.Context, arg AdminUpdateBlogSEOParams) (int64, error) {
 	result, err := q.db.Exec(ctx, adminUpdateBlogSEO,
 		arg.SeoTitle,

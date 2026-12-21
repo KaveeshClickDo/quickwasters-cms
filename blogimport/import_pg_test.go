@@ -93,13 +93,13 @@ func TestImport(t *testing.T) {
 
 	var (
 		title, summary, content, status, category, cover, coverAlt, seoTitle, metaDesc, canonical, share, author string
-		published, updated                                                                                       time.Time
+		published, updated, changed                                                                              time.Time
 		noindex                                                                                                  bool
 	)
 	err = pool.QueryRow(ctx, `select b.title, b.summary, b.content, b.status, c.slug, b.cover_image_url, b.cover_image_alt,
-			b.seo_title, b.meta_description, b.canonical_url, b.share_image_url, b.author_name, b.published_at, b.updated_at, b.noindex
+			b.seo_title, b.meta_description, b.canonical_url, b.share_image_url, b.author_name, b.published_at, b.updated_at, b.content_updated_at, b.noindex
 		from blog_posts b join blog_categories c on c.id = b.category_id where b.slug = 'recycling-what-you-know'`).
-		Scan(&title, &summary, &content, &status, &category, &cover, &coverAlt, &seoTitle, &metaDesc, &canonical, &share, &author, &published, &updated, &noindex)
+		Scan(&title, &summary, &content, &status, &category, &cover, &coverAlt, &seoTitle, &metaDesc, &canonical, &share, &author, &published, &updated, &changed, &noindex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +121,8 @@ func TestImport(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, c.got, c.want)
 		}
 	}
-	if !published.Equal(time.Date(2016, 9, 7, 12, 3, 50, 0, time.UTC)) || !updated.Equal(time.Date(2025, 1, 25, 3, 50, 25, 0, time.UTC)) || noindex {
-		t.Errorf("published %v, updated %v, noindex %v", published, updated, noindex)
+	if !published.Equal(time.Date(2016, 9, 7, 12, 3, 50, 0, time.UTC)) || !updated.Equal(time.Date(2025, 1, 25, 3, 50, 25, 0, time.UTC)) || !changed.Equal(updated) || noindex {
+		t.Errorf("published %v, updated %v, content changed %v, noindex %v", published, updated, changed, noindex)
 	}
 	var also string
 	if err := pool.QueryRow(ctx, `select string_agg(c.slug, ',') from blog_post_categories pc

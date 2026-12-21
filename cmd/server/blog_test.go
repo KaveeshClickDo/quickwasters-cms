@@ -123,7 +123,7 @@ func TestBlogListPages(t *testing.T) {
 		slug := fmt.Sprintf("post-%02d", i)
 		data.Blogs = append(data.Blogs, repository.Blog{
 			BlogCard:   repository.BlogCard{ID: slug, Slug: slug, Title: "Post " + slug, CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-time.Duration(i) * time.Hour)},
-			CategoryID: "bc1", UpdatedAt: day,
+			CategoryID: "bc1", ModifiedAt: day,
 		})
 	}
 	e := newEnv(t, nil, nil, data)
@@ -174,7 +174,7 @@ func TestBlogLook(t *testing.T) {
 		}
 		data.Blogs = append(data.Blogs, repository.Blog{
 			BlogCard:   repository.BlogCard{ID: slug, Slug: slug, Title: title, Summary: "About " + slug, CategoryName: "Cat 0", CategorySlug: "cat-0", PublishedAt: day.Add(-time.Duration(i) * time.Hour)},
-			CategoryID: "c0", UpdatedAt: day, Content: "<p>Text</p>",
+			CategoryID: "c0", ModifiedAt: day, Content: "<p>Text</p>",
 		})
 	}
 	data.Blogs[5].CategoryID = "c2" // listed under Cat 2, its own category still Cat 0
