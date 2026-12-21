@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/a-h/templ"
@@ -29,6 +30,7 @@ func (a *Admin) blogRoutes(t *routeTable) {
 	t.handle("POST /admin/blogs/{id}/image", auth.Blog, a.uploadBlogImage)
 	t.handle("POST /admin/blogs/{id}/pictures", auth.Blog, a.uploadBlogPicture)
 	t.handle("POST /admin/blogs/{id}/seo", auth.Blog, a.saveBlogSEO)
+	t.handle("GET /admin/blogs/{id}/publish", auth.Blog, a.publishBox)
 	t.handle("POST /admin/blogs/{id}/publish", auth.Blog, a.publishBlog)
 	t.handle("GET /admin/blogs/{id}/unpublish", auth.Blog, a.confirmUnpublishBlog)
 	t.handle("POST /admin/blogs/{id}/unpublish", auth.Blog, a.unpublishBlog)
@@ -397,22 +399,96 @@ func (a *Admin) deleteBlog(w http.ResponseWriter, r *http.Request) {
 	saved(w, "Post deleted")
 }
 
-// publishBlog puts a post on the site. A post published before keeps its date.
+// publishFormFor is a post's Publish box: the date and time it goes out.
+func publishFormFor(b *repository.AdminBlog) views.Form {
+	return views.Form{Action: "/admin/blogs/" + b.ID + "/publish", Method: "post"}
+}
+
+// publishBox asks when a post goes out: at its date if it has one (a post
+// back to a draft keeps it), or now. Once it's published, the same box
+// changes its date.
+func (a *Admin) publishBox(w http.ResponseWriter, r *http.Request) {
+	b, err := a.Store.AdminBlog(r.Context(), r.PathValue("id"))
+	if errors.Is(err, repository.ErrNotFound) {
+		a.render(w, r, http.StatusOK, views.NotFoundModal("Post"))
+		return
+	} else if err != nil {
+		a.serviceError(w, "open this post", err)
+		return
+	}
+	at := a.now()
+	if b.PublishedAt != nil {
+		at = *b.PublishedAt
+	}
+	f := publishFormFor(b)
+	f.Values = url.Values{"published_at": {views.DateTimeInput(at)}}
+	a.render(w, r, http.StatusOK, views.BlogPublishModal(b, f))
+}
+
+// publishBlog publishes a post at the date and time chosen: on the site at
+// once when that has passed, or scheduled to go out then. For a post that's
+// published or scheduled, it changes the date.
 func (a *Admin) publishBlog(w http.ResponseWriter, r *http.Request) {
+	if !readSmallForm(w, r) {
+		return
+	}
 	id := r.PathValue("id")
 	b, err := a.Store.AdminBlog(r.Context(), id)
 	if err != nil {
 		a.serviceError(w, "publish this post", err)
 		return
 	}
-	if err := a.Store.AdminPublishBlog(r.Context(), id); err != nil {
+	trimAll(r.PostForm)
+	f := publishFormFor(b)
+	f.Values, f.Errors = r.PostForm, views.FieldErrors{}
+	now := a.now()
+	at, problem := publishTime(f.Value("published_at"), now)
+	if problem != "" {
+		f.Errors["published_at"] = problem
+		a.render(w, r, http.StatusUnprocessableEntity, views.BlogPublishForm(b, f))
+		return
+	}
+	if err := a.Store.AdminPublishBlog(r.Context(), id, at); err != nil {
 		a.serviceError(w, "publish this post", err)
 		return
 	}
-	a.record(r, "post.publish", "post", id, "Published the post "+quoted(b.Title))
+	scheduled := at.After(now)
+	switch {
+	case b.Status == repository.StatusPublished:
+		a.record(r, "post.date", "post", id, "Changed the date of the post "+quoted(b.Title)+" to "+views.DateTime(at))
+	case scheduled:
+		a.record(r, "post.schedule", "post", id, "Scheduled the post "+quoted(b.Title)+" for "+views.DateTime(at))
+	default:
+		a.record(r, "post.publish", "post", id, "Published the post "+quoted(b.Title))
+	}
 	a.changed()
-	a.flash(w, "success", "Published: the post is on the site at /"+b.Slug+"/.")
+	if scheduled {
+		a.flash(w, "success", "Scheduled: the post goes out on "+views.Day(at)+" at "+views.Clock(at)+", London time.")
+	} else {
+		a.flash(w, "success", "Published: the post is on the site at /"+b.Slug+"/, dated "+views.Day(at)+".")
+	}
 	a.redirect(w, r, "/admin/blogs/"+id)
+}
+
+// publishTime reads the Publish box's date and time, in London time: from
+// 2000, for a post's old date, to two years ahead.
+func publishTime(v string, now time.Time) (time.Time, string) {
+	if v == "" {
+		return time.Time{}, "Choose the date and time it goes out."
+	}
+	at, err := time.ParseInLocation("2006-01-02T15:04", v, views.London)
+	if err != nil {
+		at, err = time.ParseInLocation("2006-01-02T15:04:05", v, views.London)
+	}
+	switch {
+	case err != nil:
+		return time.Time{}, "That isn't a date and time."
+	case at.Year() < 2000:
+		return time.Time{}, "Choose a date from 2000 on."
+	case at.After(now.AddDate(2, 0, 0)):
+		return time.Time{}, "Choose a date in the next two years."
+	}
+	return at, ""
 }
 
 // confirmUnpublishBlog asks before a post goes back to a draft.
@@ -425,12 +501,15 @@ func (a *Admin) confirmUnpublishBlog(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "open this post", err)
 		return
 	}
-	a.render(w, r, http.StatusOK, views.ConfirmAction("Take "+b.Title+" off the site?",
-		"/"+b.Slug+"/ will show \"page not found\" until the post is published again. The post, its pictures and its date are kept.",
-		"/admin/blogs/"+b.ID+"/unpublish", "Back to draft", "Saving…"))
+	title, text := "Take "+b.Title+" off the site?", "/"+b.Slug+"/ will show \"page not found\" until the post is published again. The post, its pictures and its date are kept."
+	if b.Scheduled {
+		title, text = "Keep "+b.Title+" as a draft?", "It won't go out on "+goesOut(b)+". The post, its pictures and its date are kept."
+	}
+	a.render(w, r, http.StatusOK, views.ConfirmAction(title, text, "/admin/blogs/"+b.ID+"/unpublish", "Back to draft", "Saving…"))
 }
 
-// unpublishBlog takes a post off the site, back to a draft.
+// unpublishBlog takes a post off the site, or stops a scheduled one going
+// out: back to a draft.
 func (a *Admin) unpublishBlog(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	b, err := a.Store.AdminBlog(r.Context(), id)
@@ -438,14 +517,32 @@ func (a *Admin) unpublishBlog(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "take this post off the site", err)
 		return
 	}
+	if b.Status != repository.StatusPublished { // a draft already
+		a.redirect(w, r, "/admin/blogs/"+id)
+		return
+	}
 	if err := a.Store.AdminUnpublishBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "take this post off the site", err)
 		return
 	}
-	a.record(r, "post.unpublish", "post", id, "Took the post "+quoted(b.Title)+" off the site")
+	if b.Scheduled {
+		a.record(r, "post.unpublish", "post", id, "Stopped the post "+quoted(b.Title)+" going out on "+views.DateTime(*b.PublishedAt))
+		a.flash(w, "success", "Back to draft: the post won't go out.")
+	} else {
+		a.record(r, "post.unpublish", "post", id, "Took the post "+quoted(b.Title)+" off the site")
+		a.flash(w, "success", "Back to draft: the post is off the site.")
+	}
 	a.changed()
-	a.flash(w, "success", "Back to draft: the post is off the site.")
 	a.redirect(w, r, "/admin/blogs/"+id)
+}
+
+// goesOut is when a scheduled post goes out: "24 Dec 2026 at 09:00, London
+// time".
+func goesOut(b *repository.AdminBlog) string {
+	if b.PublishedAt == nil {
+		return ""
+	}
+	return views.Day(*b.PublishedAt) + " at " + views.Clock(*b.PublishedAt) + ", London time"
 }
 
 // previewBlog shows a post as its page will look, with the site's header and
@@ -472,7 +569,10 @@ func (a *Admin) previewBlog(w http.ResponseWriter, r *http.Request) {
 
 // previewNote is what the preview says at its top.
 func previewNote(b *repository.AdminBlog) string {
-	if b.Status == repository.StatusPublished {
+	switch {
+	case b.Scheduled:
+		return "Preview: this post goes out on " + goesOut(b) + ". Visitors can't see it until then."
+	case b.Status == repository.StatusPublished:
 		return "Preview: this post is on the site, as shown here."
 	}
 	return "Preview of a draft: visitors can't see this post until it's published."

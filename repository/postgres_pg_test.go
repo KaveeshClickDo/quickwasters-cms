@@ -1132,12 +1132,13 @@ func TestBlogDrafts(t *testing.T) {
 		t.Fatalf("the draft's preview: %+v, %v", pre, err)
 	}
 
-	if err := p.AdminPublishBlog(ctx, id); err != nil {
+	now := time.Now().Truncate(time.Second)
+	if err := p.AdminPublishBlog(ctx, id, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = p.AdminBlog(ctx, id)
-	if b.Status != StatusPublished || b.PublishedAt == nil || time.Since(*b.PublishedAt) > time.Minute || !onSite() {
-		t.Fatalf("published: %+v, on the site %t", b, onSite())
+	if b.Status != StatusPublished || b.Scheduled || b.PublishedAt == nil || !b.PublishedAt.Equal(now.Add(-time.Minute)) || !onSite() {
+		t.Fatalf("published a minute ago: %+v, on the site %t", b, onSite())
 	}
 	date := *b.PublishedAt
 
@@ -1148,15 +1149,44 @@ func TestBlogDrafts(t *testing.T) {
 	if b.Status != StatusDraft || b.PublishedAt == nil || !b.PublishedAt.Equal(date) || onSite() {
 		t.Fatalf("back to draft: %+v, on the site %t", b, onSite())
 	}
-	if err := p.AdminPublishBlog(ctx, id); err != nil {
+
+	// Scheduled: published, with a date to come. Off the site and the sitemap
+	// until then.
+	later := now.Add(time.Hour)
+	if err := p.AdminPublishBlog(ctx, id, later); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ = p.AdminBlog(ctx, id); !b.PublishedAt.Equal(date) || !onSite() {
-		t.Fatalf("published again: %v, want its date %v", b.PublishedAt, date)
+	b, _ = p.AdminBlog(ctx, id)
+	rows, _ := p.AdminBlogs(ctx)
+	if b.Status != StatusPublished || !b.Scheduled || !b.PublishedAt.Equal(later) || onSite() || len(rows) != 1 || !rows[0].Scheduled {
+		t.Fatalf("scheduled: %+v, on the site %t, listed %+v", b, onSite(), rows)
+	}
+	if sm, err := p.Sitemap(ctx); err != nil || len(sm.Blogs) != 0 {
+		t.Fatalf("a scheduled post is in the sitemap: %+v, %v", sm, err)
+	}
+	for _, c := range []struct {
+		after, upTo time.Time
+		want        bool
+	}{
+		{now, later.Add(-time.Second), false},
+		{now, later, true},
+		{later.Add(-time.Second), later.Add(time.Minute), true},
+		{later, later.Add(time.Minute), false},
+	} {
+		slugs, err := p.BlogsGoneOut(ctx, c.after, c.upTo)
+		if err != nil || (len(slugs) == 1 && slugs[0] == "a-draft") != c.want || len(slugs) > 1 {
+			t.Errorf("gone out after %v, up to %v: %v, %v; want it %t", c.after.Sub(now), c.upTo.Sub(now), slugs, err, c.want)
+		}
+	}
+	if err := p.AdminUnpublishBlog(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if slugs, err := p.BlogsGoneOut(ctx, now, later); err != nil || len(slugs) != 0 {
+		t.Fatalf("a draft dated in the window went out: %v, %v", slugs, err)
 	}
 
 	for _, missing := range []string{"00000000-0000-4000-8000-000000000000", "nope"} {
-		if err := p.AdminPublishBlog(ctx, missing); !errors.Is(err, ErrNotFound) {
+		if err := p.AdminPublishBlog(ctx, missing, time.Now()); !errors.Is(err, ErrNotFound) {
 			t.Errorf("publish %q: %v", missing, err)
 		}
 		if err := p.AdminUnpublishBlog(ctx, missing); !errors.Is(err, ErrNotFound) {

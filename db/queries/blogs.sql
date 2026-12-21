@@ -66,6 +66,13 @@ select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_i
   join blog_categories c on c.id = b.category_id
  where b.id = $1;
 
+-- name: ListBlogsGoneOut :many
+-- The scheduled posts whose time came after one moment, up to another.
+select slug
+  from blog_posts
+ where status = 'published' and published_at > sqlc.arg('after') and published_at <= sqlc.arg('up_to')
+ order by published_at, id;
+
 -- name: ListBlogSitemapEntries :many
 -- Posts hidden from Google stay out of the sitemap.
 select slug, updated_at

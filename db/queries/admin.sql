@@ -47,13 +47,15 @@ select exists (select 1 from blog_categories
 
 -- name: AdminListBlogs :many
 select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name,
-       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at
+       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at,
+       coalesce(b.status = 'published' and b.published_at > now(), false)::bool as scheduled
   from blog_posts b join blog_categories c on c.id = b.category_id
  order by b.created_at desc, b.id;
 
 -- name: AdminGetBlog :one
 select id, title, slug, category_id, summary, content, cover_image_url, cover_image_alt,
-       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at, status, published_at
+       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at, status, published_at,
+       coalesce(status = 'published' and published_at > now(), false)::bool as scheduled
   from blog_posts where id = $1;
 
 -- name: AdminCreateBlog :one
@@ -63,9 +65,10 @@ values (sqlc.arg('title'), sqlc.arg('slug'), sqlc.arg('category_id'), sqlc.arg('
 returning id;
 
 -- name: AdminPublishBlog :execrows
--- Puts a post on the site. A post published before keeps its date.
-update blog_posts set status = 'published', published_at = coalesce(published_at, now()), updated_at = now()
- where id = $1;
+-- Publishes a post at published_at: on the site at once when that time has
+-- passed, or scheduled to go out then.
+update blog_posts set status = 'published', published_at = sqlc.arg('published_at'), updated_at = now()
+ where id = sqlc.arg('id');
 
 -- name: AdminUnpublishBlog :execrows
 -- Takes a post off the site, back to a draft. It keeps its date for when it's

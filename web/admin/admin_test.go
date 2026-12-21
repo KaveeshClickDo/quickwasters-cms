@@ -134,6 +134,7 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"POST /admin/blogs/{id}/image":     auth.Blog,
 		"POST /admin/blogs/{id}/pictures":  auth.Blog,
 		"POST /admin/blogs/{id}/seo":       auth.Blog,
+		"GET /admin/blogs/{id}/publish":    auth.Blog,
 		"POST /admin/blogs/{id}/publish":   auth.Blog,
 		"GET /admin/blogs/{id}/unpublish":  auth.Blog,
 		"POST /admin/blogs/{id}/unpublish": auth.Blog,

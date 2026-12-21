@@ -237,7 +237,8 @@ func (q *Queries) AdminDeleteBlogMedia(ctx context.Context, postID *string) ([]s
 
 const adminGetBlog = `-- name: AdminGetBlog :one
 select id, title, slug, category_id, summary, content, cover_image_url, cover_image_alt,
-       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at, status, published_at
+       seo_title, meta_description, canonical_url, structured_data, created_at, updated_at, status, published_at,
+       coalesce(status = 'published' and published_at > now(), false)::bool as scheduled
   from blog_posts where id = $1
 `
 
@@ -258,6 +259,7 @@ type AdminGetBlogRow struct {
 	UpdatedAt       time.Time
 	Status          string
 	PublishedAt     *time.Time
+	Scheduled       bool
 }
 
 func (q *Queries) AdminGetBlog(ctx context.Context, id string) (AdminGetBlogRow, error) {
@@ -280,6 +282,7 @@ func (q *Queries) AdminGetBlog(ctx context.Context, id string) (AdminGetBlogRow,
 		&i.UpdatedAt,
 		&i.Status,
 		&i.PublishedAt,
+		&i.Scheduled,
 	)
 	return i, err
 }
@@ -357,7 +360,8 @@ func (q *Queries) AdminListBlogCategories(ctx context.Context) ([]AdminListBlogC
 const adminListBlogs = `-- name: AdminListBlogs :many
 
 select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name,
-       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at
+       (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at,
+       coalesce(b.status = 'published' and b.published_at > now(), false)::bool as scheduled
   from blog_posts b join blog_categories c on c.id = b.category_id
  order by b.created_at desc, b.id
 `
@@ -373,6 +377,7 @@ type AdminListBlogsRow struct {
 	HasSeo        bool
 	Status        string
 	PublishedAt   *time.Time
+	Scheduled     bool
 }
 
 // ---- Blog posts --------------------------------------------------------------
@@ -396,6 +401,7 @@ func (q *Queries) AdminListBlogs(ctx context.Context) ([]AdminListBlogsRow, erro
 			&i.HasSeo,
 			&i.Status,
 			&i.PublishedAt,
+			&i.Scheduled,
 		); err != nil {
 			return nil, err
 		}
@@ -431,13 +437,19 @@ func (q *Queries) AdminPromoteUser(ctx context.Context, arg AdminPromoteUserPara
 }
 
 const adminPublishBlog = `-- name: AdminPublishBlog :execrows
-update blog_posts set status = 'published', published_at = coalesce(published_at, now()), updated_at = now()
- where id = $1
+update blog_posts set status = 'published', published_at = $1, updated_at = now()
+ where id = $2
 `
 
-// Puts a post on the site. A post published before keeps its date.
-func (q *Queries) AdminPublishBlog(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.Exec(ctx, adminPublishBlog, id)
+type AdminPublishBlogParams struct {
+	PublishedAt *time.Time
+	ID          string
+}
+
+// Publishes a post at published_at: on the site at once when that time has
+// passed, or scheduled to go out then.
+func (q *Queries) AdminPublishBlog(ctx context.Context, arg AdminPublishBlogParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminPublishBlog, arg.PublishedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}
