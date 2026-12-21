@@ -88,7 +88,7 @@ func addPost(t *testing.T, p *Postgres, tx pgx.Tx, slug, categoryID string, at t
 		t.Fatal(err)
 	}
 	// A new post is a draft: published, with its date.
-	if _, err := tx.Exec(ctx, "update blog_posts set status = 'published', published_at = $2, created_at = $2, updated_at = $2 where id = $1", id, at); err != nil {
+	if _, err := tx.Exec(ctx, "update blog_posts set status = 'published', published_at = $2, created_at = $2, updated_at = $2, content_updated_at = $2 where id = $1", id, at); err != nil {
 		t.Fatal(err)
 	}
 	return id

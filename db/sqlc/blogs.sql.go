@@ -46,7 +46,8 @@ func (q *Queries) CountSearchBlogs(ctx context.Context, patterns []string) (int6
 const getBlogBySlug = `-- name: GetBlogBySlug :one
 select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
-       coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
+       coalesce(b.published_at, b.created_at) as published_at,
+       greatest(b.content_updated_at, coalesce(b.published_at, b.created_at))::timestamptz as modified_at,
        c.id as category_id, c.name as category_name, c.slug as category_slug
   from blog_posts b
   join blog_categories c on c.id = b.category_id
@@ -67,7 +68,7 @@ type GetBlogBySlugRow struct {
 	Noindex         bool
 	StructuredData  json.RawMessage
 	PublishedAt     time.Time
-	UpdatedAt       time.Time
+	ModifiedAt      time.Time
 	CategoryID      string
 	CategoryName    string
 	CategorySlug    string
@@ -90,7 +91,7 @@ func (q *Queries) GetBlogBySlug(ctx context.Context, slug string) (GetBlogBySlug
 		&i.Noindex,
 		&i.StructuredData,
 		&i.PublishedAt,
-		&i.UpdatedAt,
+		&i.ModifiedAt,
 		&i.CategoryID,
 		&i.CategoryName,
 		&i.CategorySlug,
@@ -101,7 +102,8 @@ func (q *Queries) GetBlogBySlug(ctx context.Context, slug string) (GetBlogBySlug
 const getBlogForPreview = `-- name: GetBlogForPreview :one
 select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
-       coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
+       coalesce(b.published_at, b.created_at) as published_at,
+       greatest(b.content_updated_at, coalesce(b.published_at, b.created_at))::timestamptz as modified_at,
        c.id as category_id, c.name as category_name, c.slug as category_slug
   from blog_posts b
   join blog_categories c on c.id = b.category_id
@@ -122,7 +124,7 @@ type GetBlogForPreviewRow struct {
 	Noindex         bool
 	StructuredData  json.RawMessage
 	PublishedAt     time.Time
-	UpdatedAt       time.Time
+	ModifiedAt      time.Time
 	CategoryID      string
 	CategoryName    string
 	CategorySlug    string
@@ -146,7 +148,7 @@ func (q *Queries) GetBlogForPreview(ctx context.Context, id string) (GetBlogForP
 		&i.Noindex,
 		&i.StructuredData,
 		&i.PublishedAt,
-		&i.UpdatedAt,
+		&i.ModifiedAt,
 		&i.CategoryID,
 		&i.CategoryName,
 		&i.CategorySlug,
@@ -155,18 +157,19 @@ func (q *Queries) GetBlogForPreview(ctx context.Context, id string) (GetBlogForP
 }
 
 const listBlogSitemapEntries = `-- name: ListBlogSitemapEntries :many
-select slug, updated_at
+select slug, greatest(content_updated_at, published_at)::timestamptz as last_mod
   from blog_posts
  where status = 'published' and published_at <= now() and not noindex
  order by published_at desc, id
 `
 
 type ListBlogSitemapEntriesRow struct {
-	Slug      string
-	UpdatedAt time.Time
+	Slug    string
+	LastMod time.Time
 }
 
-// Posts hidden from Google stay out of the sitemap.
+// Posts hidden from Google stay out of the sitemap. A post's lastmod is when
+// its content last changed, or when it went out if that's later.
 func (q *Queries) ListBlogSitemapEntries(ctx context.Context) ([]ListBlogSitemapEntriesRow, error) {
 	rows, err := q.db.Query(ctx, listBlogSitemapEntries)
 	if err != nil {
@@ -176,7 +179,7 @@ func (q *Queries) ListBlogSitemapEntries(ctx context.Context) ([]ListBlogSitemap
 	items := []ListBlogSitemapEntriesRow{}
 	for rows.Next() {
 		var i ListBlogSitemapEntriesRow
-		if err := rows.Scan(&i.Slug, &i.UpdatedAt); err != nil {
+		if err := rows.Scan(&i.Slug, &i.LastMod); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

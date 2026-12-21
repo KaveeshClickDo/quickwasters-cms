@@ -90,7 +90,7 @@ func (q *Queries) ListBlogCategories(ctx context.Context) ([]ListBlogCategoriesR
 }
 
 const listBlogCategorySitemapEntries = `-- name: ListBlogCategorySitemapEntries :many
-select c.slug, max(b.updated_at)::timestamptz as last_mod
+select c.slug, max(greatest(b.content_updated_at, b.published_at))::timestamptz as last_mod
   from blog_categories c
   join blog_posts b
     on b.status = 'published' and b.published_at <= now()
@@ -107,7 +107,8 @@ type ListBlogCategorySitemapEntriesRow struct {
 }
 
 // The categories with a published post (as its main category or one of its
-// others), each with the newest change among those posts.
+// others), each with the newest change among those posts: when one's content
+// changed, or one went out.
 func (q *Queries) ListBlogCategorySitemapEntries(ctx context.Context) ([]ListBlogCategorySitemapEntriesRow, error) {
 	rows, err := q.db.Query(ctx, listBlogCategorySitemapEntries)
 	if err != nil {

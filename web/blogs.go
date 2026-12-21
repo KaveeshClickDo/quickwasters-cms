@@ -416,7 +416,7 @@ func (h *Handlers) blogPost(w http.ResponseWriter, r *http.Request, blog *reposi
 		m.Robots = "noindex, nofollow"
 	}
 	m.OG.Type = "article"
-	published, modified := h.isoTime(blog.PublishedAt), h.isoTime(blog.UpdatedAt)
+	published, modified := h.isoTime(blog.PublishedAt), h.isoTime(blog.ModifiedAt)
 	post := map[string]any{
 		"@type": "BlogPosting", "@id": own + "#article", "headline": blog.Title, "description": desc,
 		"datePublished": published, "dateModified": modified,

@@ -28,7 +28,7 @@ func (p *Postgres) Sitemap(ctx context.Context) (*SitemapSources, error) {
 		return nil, err
 	}
 	for _, b := range blogs {
-		s.Blogs = append(s.Blogs, SitemapEntry{URL: b.Slug, LastMod: b.UpdatedAt})
+		s.Blogs = append(s.Blogs, SitemapEntry{URL: b.Slug, LastMod: b.LastMod})
 	}
 	cats, err := p.q.ListBlogCategorySitemapEntries(ctx)
 	if err != nil {

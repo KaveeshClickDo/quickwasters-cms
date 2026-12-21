@@ -155,14 +155,15 @@ func Import(ctx context.Context, db Beginner, e *Export, m Addresses) (Summary, 
 			}
 			err := tx.QueryRow(ctx, `insert into blog_posts (slug, title, summary, content, status, published_at, category_id,
 					cover_image_url, cover_image_alt, seo_title, meta_description, canonical_url, noindex, share_image_url,
-					created_at, updated_at)
-				values ($1, $2, $3, $4, 'published', $5, $6, $7, $8, $9, $10, $11, $12, $13, $5, $14)
+					created_at, updated_at, content_updated_at)
+				values ($1, $2, $3, $4, 'published', $5, $6, $7, $8, $9, $10, $11, $12, $13, $5, $14, $14)
 				on conflict (slug) do update set title = excluded.title, summary = excluded.summary, content = excluded.content,
 					status = 'published', published_at = excluded.published_at, category_id = excluded.category_id,
 					cover_image_url = excluded.cover_image_url, cover_image_alt = excluded.cover_image_alt,
 					seo_title = excluded.seo_title, meta_description = excluded.meta_description,
 					canonical_url = excluded.canonical_url, noindex = excluded.noindex,
-					share_image_url = excluded.share_image_url, structured_data = null, updated_at = excluded.updated_at
+					share_image_url = excluded.share_image_url, structured_data = null, updated_at = excluded.updated_at,
+					content_updated_at = excluded.content_updated_at
 				returning id, (xmax = 0)`,
 				p.Slug, p.Title, p.SEO.Description, p.Content, p.PublishedAt, ids[p.MainCategory],
 				p.CoverURL, cover.Alt, p.SEO.Title, p.SEO.Description, p.Canonical, p.SEO.Noindex, p.ShareImageURL,

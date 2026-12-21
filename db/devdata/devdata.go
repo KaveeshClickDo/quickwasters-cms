@@ -78,8 +78,8 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, now time.Time) (added bool, e
 			}
 			var id string
 			err := tx.QueryRow(ctx, `insert into blog_posts (slug, title, summary, content, status, published_at, category_id,
-					author_name, seo_title, meta_description, noindex, structured_data, created_at, updated_at)
-				values ($1, $2, $3, $4, $5, $6, $7, 'Sample Author', $8, $9, $10, $11, $12, $12) returning id`,
+					author_name, seo_title, meta_description, noindex, structured_data, created_at, updated_at, content_updated_at)
+				values ($1, $2, $3, $4, $5, $6, $7, 'Sample Author', $8, $9, $10, $11, $12, $12, $12) returning id`,
 				p.Slug, p.Title, p.Summary, p.Content, status, published, ids[p.Category],
 				p.SEOTitle, p.MetaDescription, p.Noindex, jsonLD, created).Scan(&id)
 			if err != nil {

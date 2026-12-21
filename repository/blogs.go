@@ -32,7 +32,7 @@ type Blog struct {
 	Noindex         bool // "hide from Google": a noindex tag, and out of the sitemap
 	StructuredData  json.RawMessage
 	CategoryID      string
-	UpdatedAt       time.Time
+	ModifiedAt      time.Time // when its content last changed, or when it went out if that's later: its dateModified
 }
 
 // ListBlogs returns one page of published posts, newest first, optionally of
@@ -144,7 +144,7 @@ func (p *Postgres) BlogBySlug(ctx context.Context, slug string) (*Blog, error) {
 			CategoryName: r.CategoryName, CategorySlug: r.CategorySlug, PublishedAt: r.PublishedAt,
 		},
 		ImageAlt: r.CoverImageAlt, Content: r.Content, SEOTitle: r.SeoTitle, MetaDescription: r.MetaDescription,
-		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, UpdatedAt: r.UpdatedAt,
+		CanonicalURL: r.CanonicalUrl, Noindex: r.Noindex, StructuredData: r.StructuredData, CategoryID: r.CategoryID, ModifiedAt: r.ModifiedAt,
 	}, nil
 }
 

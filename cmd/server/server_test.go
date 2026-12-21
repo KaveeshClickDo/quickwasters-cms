@@ -78,15 +78,15 @@ func content() *fake.Content {
 		Blogs: []repository.Blog{{
 			BlogCard: repository.BlogCard{ID: "b1", Slug: "sofa-disposal-tips", Title: "Sofa <disposal> tips", Summary: "What to do with an old sofa.", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day},
 			Content:  `<p>Words here</p><img src="javascript:alert(1)"><script>alert(1)</script>`,
-			SEOTitle: "Sofa Disposal Tips - Quickwasters", MetaDescription: "How to get rid of a sofa.", CategoryID: "bc1", UpdatedAt: day,
+			SEOTitle: "Sofa Disposal Tips - Quickwasters", MetaDescription: "How to get rid of a sofa.", CategoryID: "bc1", ModifiedAt: day,
 			StructuredData: json.RawMessage(`{"@type":"BlogPosting","headline":"</script><b>x</b>"}`),
 		}, {
 			BlogCard: repository.BlogCard{ID: "b2", Slug: "no-seo", Title: "A post without SEO fields", Summary: "Its summary.", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-time.Hour),
 				ImageURL: "/wp-content/uploads/2016/09/a.jpg"}, // a cover moved from WordPress: a file on the site
-			ImageAlt: "An old sofa & a chair", Content: "<p>Text</p>", CategoryID: "bc1", UpdatedAt: day,
+			ImageAlt: "An old sofa & a chair", Content: "<p>Text</p>", CategoryID: "bc1", ModifiedAt: day,
 		}, {
 			BlogCard: repository.BlogCard{ID: "b3", Slug: "hidden-post", Title: "Hidden from Google", CategoryName: "Furniture", CategorySlug: "furniture", PublishedAt: day.Add(-2 * time.Hour)},
-			Content:  "<p>Text</p>", CategoryID: "bc1", UpdatedAt: day, Noindex: true,
+			Content:  "<p>Text</p>", CategoryID: "bc1", ModifiedAt: day, Noindex: true,
 		}},
 		BlogCats: []repository.BlogCategory{{ID: "bc1", Name: "Furniture", Slug: "furniture", Description: "Furniture removal."}, {ID: "bc2", Name: "Empty", Slug: "empty"}},
 	}

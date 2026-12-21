@@ -20,8 +20,9 @@ select id, name, slug, description, seo_title, meta_description
 
 -- name: ListBlogCategorySitemapEntries :many
 -- The categories with a published post (as its main category or one of its
--- others), each with the newest change among those posts.
-select c.slug, max(b.updated_at)::timestamptz as last_mod
+-- others), each with the newest change among those posts: when one's content
+-- changed, or one went out.
+select c.slug, max(greatest(b.content_updated_at, b.published_at))::timestamptz as last_mod
   from blog_categories c
   join blog_posts b
     on b.status = 'published' and b.published_at <= now()

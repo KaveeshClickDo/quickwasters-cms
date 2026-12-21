@@ -33,25 +33,26 @@ type BlogCategory struct {
 }
 
 type BlogPost struct {
-	ID              string
-	Slug            string
-	Title           string
-	Summary         string
-	Content         string
-	Status          string
-	PublishedAt     *time.Time
-	CategoryID      string
-	CoverImageUrl   string
-	CoverImageAlt   string
-	AuthorName      string
-	SeoTitle        string
-	MetaDescription string
-	CanonicalUrl    string
-	Noindex         bool
-	ShareImageUrl   string
-	StructuredData  json.RawMessage
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID               string
+	Slug             string
+	Title            string
+	Summary          string
+	Content          string
+	Status           string
+	PublishedAt      *time.Time
+	CategoryID       string
+	CoverImageUrl    string
+	CoverImageAlt    string
+	AuthorName       string
+	SeoTitle         string
+	MetaDescription  string
+	CanonicalUrl     string
+	Noindex          bool
+	ShareImageUrl    string
+	StructuredData   json.RawMessage
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	ContentUpdatedAt time.Time
 }
 
 type BlogPostCategory struct {
