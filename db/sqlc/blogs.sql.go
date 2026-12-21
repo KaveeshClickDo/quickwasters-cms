@@ -265,6 +265,7 @@ select b.slug,
               order by c.slug)::text[] as category_slugs
   from blog_posts b
  where b.status = 'published' and b.published_at > $1 and b.published_at <= $2
+   and b.updated_at < b.published_at
  order by b.published_at, b.id
 `
 
@@ -279,7 +280,9 @@ type ListBlogsGoneOutRow struct {
 }
 
 // The scheduled posts whose time came after one moment, up to another, with
-// their categories.
+// their categories. A post went out by itself only if it was last saved
+// before its time: one published with a date just gone was on the site from
+// that save, which emptied the cache and told the search engines.
 func (q *Queries) ListBlogsGoneOut(ctx context.Context, arg ListBlogsGoneOutParams) ([]ListBlogsGoneOutRow, error) {
 	rows, err := q.db.Query(ctx, listBlogsGoneOut, arg.After, arg.UpTo)
 	if err != nil {

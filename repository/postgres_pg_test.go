@@ -1184,6 +1184,14 @@ func TestBlogDrafts(t *testing.T) {
 	if slugs, err := p.BlogsGoneOut(ctx, now, later); err != nil || len(slugs) != 0 {
 		t.Fatalf("a draft dated in the window went out: %v, %v", slugs, err)
 	}
+	// Published with a date just gone (Publish's box works to the minute): on
+	// the site from that save, so it didn't go out by itself.
+	if err := p.AdminPublishBlog(ctx, id, now.Add(-30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if slugs, err := p.BlogsGoneOut(ctx, now.Add(-time.Minute), now); err != nil || len(slugs) != 0 {
+		t.Fatalf("a post published with a date just gone went out by itself: %v, %v", slugs, err)
+	}
 
 	for _, missing := range []string{"00000000-0000-4000-8000-000000000000", "nope"} {
 		if err := p.AdminPublishBlog(ctx, missing, time.Now()); !errors.Is(err, ErrNotFound) {
