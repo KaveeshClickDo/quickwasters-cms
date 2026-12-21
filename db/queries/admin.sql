@@ -75,6 +75,16 @@ update blog_posts set status = 'published', published_at = sqlc.arg('published_a
 -- published again.
 update blog_posts set status = 'draft', updated_at = now() where id = $1;
 
+-- name: AdminGetBlogPages :one
+-- A post's address and its categories': the pages that show it.
+select b.slug,
+       array(select c.slug from blog_categories c
+              where c.id = b.category_id
+                 or c.id in (select pc.category_id from blog_post_categories pc where pc.post_id = b.id)
+              order by c.slug)::text[] as category_slugs
+  from blog_posts b
+ where b.id = $1;
+
 -- name: AdminGetBlogWords :one
 -- A post's words before a save, to tell whether the save changes them, held
 -- until the save ends.

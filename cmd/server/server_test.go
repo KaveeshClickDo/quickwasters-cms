@@ -308,6 +308,23 @@ func TestRobots(t *testing.T) {
 	}
 }
 
+// The IndexNow key is served at the site's root, as IndexNow reads it, once
+// it's set; no other .txt address is.
+func TestIndexNowKeyFile(t *testing.T) {
+	key := strings.Repeat("a1", 16) // made up, and built so the secret scan doesn't take it for a real one
+	if rec := get(newEnv(t, nil, nil, content()).h, "/"+key+".txt"); rec.Code != http.StatusNotFound {
+		t.Errorf("with no key: %d", rec.Code)
+	}
+	h := newEnv(t, nil, nil, content(), func(c *config.Config) { c.IndexNowKey = key }).h
+	rec := get(h, "/"+key+".txt")
+	if rec.Code != http.StatusOK || rec.Body.String() != key || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("the key file: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	if rec := get(h, "/0000000000000000.txt"); rec.Code != http.StatusNotFound {
+		t.Errorf("another key: %d", rec.Code)
+	}
+}
+
 func TestPageCache(t *testing.T) {
 	data := content()
 	c := cache.New(100, 1<<20)

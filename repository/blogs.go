@@ -148,8 +148,30 @@ func (p *Postgres) BlogBySlug(ctx context.Context, slug string) (*Blog, error) {
 	}, nil
 }
 
-// BlogsGoneOut are the slugs of the scheduled posts whose time came after one
-// moment, up to and including another, oldest first.
-func (p *Postgres) BlogsGoneOut(ctx context.Context, after, upTo time.Time) ([]string, error) {
-	return p.q.ListBlogsGoneOut(ctx, sqlc.ListBlogsGoneOutParams{After: &after, UpTo: &upTo})
+// PostPages are the pages a post is on: its own, and its categories', which
+// list it.
+type PostPages struct {
+	Slug       string
+	Categories []string // its categories' slugs
+}
+
+// Paths are the addresses of the pages that change with a post: its own, the
+// blog's list and its categories'.
+func (p PostPages) Paths() []string {
+	out := []string{"/" + p.Slug + "/", "/blog/"}
+	for _, c := range p.Categories {
+		out = append(out, "/category/"+c+"/")
+	}
+	return out
+}
+
+// BlogsGoneOut are the scheduled posts whose time came after one moment, up
+// to and including another, oldest first.
+func (p *Postgres) BlogsGoneOut(ctx context.Context, after, upTo time.Time) ([]PostPages, error) {
+	rs, err := p.q.ListBlogsGoneOut(ctx, sqlc.ListBlogsGoneOutParams{After: &after, UpTo: &upTo})
+	out := make([]PostPages, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, PostPages{Slug: r.Slug, Categories: r.CategorySlugs})
+	}
+	return out, err
 }

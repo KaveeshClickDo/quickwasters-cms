@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -187,9 +188,17 @@ func (a *Admin) saveBlogDetails(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, err = a.Store.AdminSaveBlog(r.Context(), id, d.input())
+	in := d.input()
+	var pages []string // the pages it was on, when it's on the site
+	if onSite(b) {
+		pages = a.postPages(r, id)
+	}
+	_, err = a.Store.AdminSaveBlog(r.Context(), id, in)
 	if a.tabSaveFailed(w, r, err, f, render) {
 		return
+	}
+	if onSite(b) && (repository.WordsChanged(b.Title, b.Summary, b.Content, in) || in.Slug != b.Slug || in.CategoryID != b.CategoryID) {
+		a.tellSearchEngines(append(pages, a.postPages(r, id)...)...)
 	}
 	summary := "Saved the post " + quoted(d.Title)
 	if d.Title != b.Title {
@@ -270,6 +279,9 @@ func (a *Admin) uploadBlogImage(w http.ResponseWriter, r *http.Request) {
 		}
 		a.record(r, "post.image", "post", id, "Changed the cover image of "+quoted(b.Title))
 		a.removeFiles(r.Context(), old)
+		if onSite(b) {
+			a.tellSearchEngines(a.postPages(r, id)...)
+		}
 	}
 	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
@@ -352,11 +364,15 @@ func (a *Admin) saveBlogSEO(w http.ResponseWriter, r *http.Request) {
 	if _, ok := decodeTab(a, w, r, &d, checkSEO, render); !ok {
 		return
 	}
-	if err := a.Store.AdminSaveBlogSEO(r.Context(), id, d.input()); err != nil {
+	seo := d.input()
+	if err := a.Store.AdminSaveBlogSEO(r.Context(), id, seo); err != nil {
 		a.serviceError(w, "save the SEO settings", err)
 		return
 	}
 	a.record(r, "post.seo", "post", id, "Saved the SEO fields of "+quoted(b.Title))
+	if onSite(b) && (strings.TrimSpace(seo.Title) != b.SEO.Title || strings.TrimSpace(seo.Description) != b.SEO.Description) {
+		a.tellSearchEngines("/" + b.Slug + "/")
+	}
 	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
 		return
@@ -383,12 +399,17 @@ func (a *Admin) deleteBlog(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "delete this post", err)
 		return
 	}
+	var pages []string // the pages it was on, when it's on the site
+	if onSite(b) {
+		pages = a.postPages(r, id)
+	}
 	img, pictures, err := a.Store.AdminDeleteBlog(r.Context(), id)
 	if err != nil {
 		a.serviceError(w, "delete this post", err)
 		return
 	}
 	a.record(r, "post.delete", "post", id, "Deleted the post "+quoted(b.Title))
+	a.tellSearchEngines(pages...)
 	a.removeFiles(r.Context(), img)
 	if a.Files != nil {
 		for _, key := range pictures {
@@ -448,11 +469,25 @@ func (a *Admin) publishBlog(w http.ResponseWriter, r *http.Request) {
 		a.render(w, r, http.StatusUnprocessableEntity, views.BlogPublishForm(b, f))
 		return
 	}
+	// The box works to the minute: the post's own date, in that minute, is
+	// kept as it is (the dates of the posts moved from WordPress have
+	// seconds). A published post saved with its date is left alone.
+	if b.PublishedAt != nil && b.PublishedAt.Truncate(time.Minute).Equal(at) {
+		at = *b.PublishedAt
+		if b.Status == repository.StatusPublished {
+			a.flash(w, "success", "Nothing changed: the post keeps its date.")
+			a.redirect(w, r, "/admin/blogs/"+id)
+			return
+		}
+	}
 	if err := a.Store.AdminPublishBlog(r.Context(), id, at); err != nil {
 		a.serviceError(w, "publish this post", err)
 		return
 	}
 	scheduled := at.After(now)
+	if onSite(b) || !scheduled { // on the site before or after
+		a.tellSearchEngines(a.postPages(r, id)...)
+	}
 	switch {
 	case b.Status == repository.StatusPublished:
 		a.record(r, "post.date", "post", id, "Changed the date of the post "+quoted(b.Title)+" to "+views.DateTime(at))
@@ -525,6 +560,9 @@ func (a *Admin) unpublishBlog(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "take this post off the site", err)
 		return
 	}
+	if !b.Scheduled {
+		a.tellSearchEngines(a.postPages(r, id)...)
+	}
 	if b.Scheduled {
 		a.record(r, "post.unpublish", "post", id, "Stopped the post "+quoted(b.Title)+" going out on "+views.DateTime(*b.PublishedAt))
 		a.flash(w, "success", "Back to draft: the post won't go out.")
@@ -576,4 +614,33 @@ func previewNote(b *repository.AdminBlog) string {
 		return "Preview: this post is on the site, as shown here."
 	}
 	return "Preview of a draft: visitors can't see this post until it's published."
+}
+
+// onSite reports whether visitors see a post: published, and its time has
+// come.
+func onSite(b *repository.AdminBlog) bool {
+	return b.Status == repository.StatusPublished && !b.Scheduled
+}
+
+// postPages are the addresses of a post's pages (its own, /blog/ and its
+// categories'), to tell search engines of a change; none when IndexNow is
+// off, or when they can't be read, which is only logged: the change is made.
+func (a *Admin) postPages(r *http.Request, id string) []string {
+	if a.IndexNow == nil {
+		return nil
+	}
+	p, err := a.Store.AdminBlogPages(r.Context(), id)
+	if err != nil {
+		a.log(slog.LevelError, "admin: a post's pages, for IndexNow", "post", id, "err", err)
+		return nil
+	}
+	return p.Paths()
+}
+
+// tellSearchEngines queues a notice of the pages that changed (IndexNow),
+// when it's on. It never waits.
+func (a *Admin) tellSearchEngines(paths ...string) {
+	if a.IndexNow != nil && len(paths) > 0 {
+		a.IndexNow.Changed(paths...)
+	}
 }

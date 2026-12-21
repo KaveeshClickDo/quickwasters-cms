@@ -69,11 +69,19 @@ select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_i
  where b.id = $1;
 
 -- name: ListBlogsGoneOut :many
--- The scheduled posts whose time came after one moment, up to another.
-select slug
-  from blog_posts
- where status = 'published' and published_at > sqlc.arg('after') and published_at <= sqlc.arg('up_to')
- order by published_at, id;
+-- The scheduled posts whose time came after one moment, up to another, with
+-- their categories. A post went out by itself only if it was last saved
+-- before its time: one published with a date just gone was on the site from
+-- that save, which emptied the cache and told the search engines.
+select b.slug,
+       array(select c.slug from blog_categories c
+              where c.id = b.category_id
+                 or c.id in (select pc.category_id from blog_post_categories pc where pc.post_id = b.id)
+              order by c.slug)::text[] as category_slugs
+  from blog_posts b
+ where b.status = 'published' and b.published_at > sqlc.arg('after') and b.published_at <= sqlc.arg('up_to')
+   and b.updated_at < b.published_at
+ order by b.published_at, b.id;
 
 -- name: ListBlogSitemapEntries :many
 -- Posts hidden from Google stay out of the sitemap. A post's lastmod is when

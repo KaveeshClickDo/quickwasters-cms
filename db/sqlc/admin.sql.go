@@ -311,6 +311,29 @@ func (q *Queries) AdminGetBlogCategory(ctx context.Context, id string) (AdminGet
 	return i, err
 }
 
+const adminGetBlogPages = `-- name: AdminGetBlogPages :one
+select b.slug,
+       array(select c.slug from blog_categories c
+              where c.id = b.category_id
+                 or c.id in (select pc.category_id from blog_post_categories pc where pc.post_id = b.id)
+              order by c.slug)::text[] as category_slugs
+  from blog_posts b
+ where b.id = $1
+`
+
+type AdminGetBlogPagesRow struct {
+	Slug          string
+	CategorySlugs []string
+}
+
+// A post's address and its categories': the pages that show it.
+func (q *Queries) AdminGetBlogPages(ctx context.Context, id string) (AdminGetBlogPagesRow, error) {
+	row := q.db.QueryRow(ctx, adminGetBlogPages, id)
+	var i AdminGetBlogPagesRow
+	err := row.Scan(&i.Slug, &i.CategorySlugs)
+	return i, err
+}
+
 const adminGetBlogWords = `-- name: AdminGetBlogWords :one
 select title, summary, content from blog_posts where id = $1 for update
 `

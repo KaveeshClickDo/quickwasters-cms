@@ -249,9 +249,29 @@ func (p *Postgres) saveBlog(ctx context.Context, id string, in BlogInput) (strin
 	if err != nil {
 		return "", notFound(err)
 	}
-	changed := old.Title != in.Title || old.Summary != in.Summary || richtext.Fingerprint(old.Content) != richtext.Fingerprint(in.Content)
+	changed := WordsChanged(old.Title, old.Summary, old.Content, in)
 	return id, rows(p.q.AdminUpdateBlog(ctx, sqlc.AdminUpdateBlogParams{ID: id, Title: in.Title, Slug: in.Slug, CategoryID: in.CategoryID,
 		Summary: in.Summary, Content: in.Content, ContentChanged: changed}))
+}
+
+// WordsChanged reports whether saving in changes what a reader gets from a
+// post with title, summary and content, not only its markup: its
+// last-changed date moves when it does.
+func WordsChanged(title, summary, content string, in BlogInput) bool {
+	return title != in.Title || summary != in.Summary || richtext.Fingerprint(content) != richtext.Fingerprint(in.Content)
+}
+
+// AdminBlogPages are the pages a post is on, for telling search engines
+// they've changed.
+func (p *Postgres) AdminBlogPages(ctx context.Context, id string) (*PostPages, error) {
+	if !validID(id) {
+		return nil, ErrNotFound
+	}
+	r, err := p.q.AdminGetBlogPages(ctx, id)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return &PostPages{Slug: r.Slug, Categories: r.CategorySlugs}, nil
 }
 
 // AdminSetBlogImage sets the cover image and its alt text, and returns the

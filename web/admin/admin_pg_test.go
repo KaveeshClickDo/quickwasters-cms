@@ -485,6 +485,15 @@ func TestBlogPublishing(t *testing.T) {
 	if b := post(); b.Status != repository.StatusPublished || b.Scheduled || !b.PublishedAt.Equal(now) || logged("post.publish") != "Published the post “Old sofas”" || e.purges.n != purged+1 {
 		t.Fatalf("published: %+v; log %q; purged %d", b, logged("post.publish"), e.purges.n-purged)
 	}
+	// Its date saved unchanged: nothing changes, nothing is recorded.
+	purged = e.purges.n
+	w = publish(views.DateTimeInput(now))
+	if f := flashOf(t, w); w.Code != 204 || f.Message != "Nothing changed: the post keeps its date." || e.purges.n != purged {
+		t.Errorf("the same date: %d, %+v, purged %d", w.Code, f, e.purges.n-purged)
+	}
+	if n := countLog(t, e, id, "post.date"); n != 0 {
+		t.Errorf("the same date was recorded %d times", n)
+	}
 	expect(t, "a published post's page", e.get(page), 200, ">Published "+views.Day(now)+"<", `href="/old-sofas/"`, `hx-get="`+page+`/publish"`, "Change date", `hx-get="`+page+`/unpublish"`, "Back to draft")
 	expect(t, "the Change date box", e.get(page+"/publish"), 200, "Change the date", `value="`+views.DateTimeInput(now)+`"`, ">Save date<")
 
@@ -525,6 +534,16 @@ func TestBlogPublishing(t *testing.T) {
 	}
 	if b := post(); b.Scheduled || !b.PublishedAt.Equal(old) || logged("post.date") != "Changed the date of the post “Old sofas” to 4 Mar 2021, 10:30" {
 		t.Fatalf("an old date: %+v; log %q", b, logged("post.date"))
+	}
+	// A date with seconds, as the posts moved from WordPress have: the box
+	// shows its minute, and saving that keeps the seconds.
+	old = old.Add(42 * time.Second)
+	if _, err := e.tx.Exec(ctx, "update blog_posts set published_at = $2 where id = $1", id, old); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "the box, to the minute", e.get(page+"/publish"), 200, `value="2021-03-04T10:30"`)
+	if w = publish("2021-03-04T10:30"); flashOf(t, w).Message != "Nothing changed: the post keeps its date." || !post().PublishedAt.Equal(old) {
+		t.Errorf("an imported date saved: %+v, %v", flashOf(t, w), post().PublishedAt)
 	}
 
 	expect(t, "asks first", e.get(page+"/unpublish"), 200, "Take Old sofas off the site?", "/old-sofas/ will show", `hx-post="`+page+`/unpublish"`)
@@ -567,4 +586,14 @@ func TestBlogPublishing(t *testing.T) {
 	expect(t, "no such post", e.get("/admin/blogs/00000000-0000-4000-8000-000000000000/preview"), 404)
 	expect(t, "publish no such post", e.do("POST", "/admin/blogs/00000000-0000-4000-8000-000000000000/publish", url.Values{"published_at": {views.DateTimeInput(now)}}), 404)
 	expect(t, "the Publish box of no such post", e.get("/admin/blogs/00000000-0000-4000-8000-000000000000/publish"), 200, "This record no longer exists")
+}
+
+// countLog is how many changes of action the log has for subject.
+func countLog(t *testing.T, e *env, subject, action string) int {
+	t.Helper()
+	var n int
+	if err := e.tx.QueryRow(context.Background(), "select count(*) from audit_log where action = $1 and subject_id = $2", action, subject).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

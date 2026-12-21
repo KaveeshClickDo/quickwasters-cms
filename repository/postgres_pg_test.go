@@ -1174,7 +1174,7 @@ func TestBlogDrafts(t *testing.T) {
 		{later, later.Add(time.Minute), false},
 	} {
 		slugs, err := p.BlogsGoneOut(ctx, c.after, c.upTo)
-		if err != nil || (len(slugs) == 1 && slugs[0] == "a-draft") != c.want || len(slugs) > 1 {
+		if err != nil || (len(slugs) == 1 && slugs[0].Slug == "a-draft" && fmt.Sprint(slugs[0].Categories) == "[furniture]") != c.want || len(slugs) > 1 {
 			t.Errorf("gone out after %v, up to %v: %v, %v; want it %t", c.after.Sub(now), c.upTo.Sub(now), slugs, err, c.want)
 		}
 	}
@@ -1183,6 +1183,14 @@ func TestBlogDrafts(t *testing.T) {
 	}
 	if slugs, err := p.BlogsGoneOut(ctx, now, later); err != nil || len(slugs) != 0 {
 		t.Fatalf("a draft dated in the window went out: %v, %v", slugs, err)
+	}
+	// Published with a date just gone (Publish's box works to the minute): on
+	// the site from that save, so it didn't go out by itself.
+	if err := p.AdminPublishBlog(ctx, id, now.Add(-30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if slugs, err := p.BlogsGoneOut(ctx, now.Add(-time.Minute), now); err != nil || len(slugs) != 0 {
+		t.Fatalf("a post published with a date just gone went out by itself: %v, %v", slugs, err)
 	}
 
 	for _, missing := range []string{"00000000-0000-4000-8000-000000000000", "nope"} {

@@ -16,6 +16,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"quickwasters-cms/indexnow"
 )
 
 // Config is the whole application configuration.
@@ -46,6 +48,15 @@ type Config struct {
 	// PostcodesURL is the postcodes.io API (https://api.postcodes.io), asked
 	// for the borough of a quote's postcode. Empty: no lookup.
 	PostcodesURL string
+	// IndexNowKey turns IndexNow on (INDEXNOW_KEY): when a post's pages
+	// change, the CMS tells Bing and the other IndexNow search engines, and
+	// it serves the key at /{key}.txt to show the site is ours. 8 to 128
+	// letters, digits and dashes. Empty: nothing is sent, as on a test site.
+	IndexNowKey string
+	// IndexNowURL is where the notices go (INDEXNOW_URL): IndexNow's own
+	// address, which passes them to every search engine taking part, unless
+	// a test points it elsewhere.
+	IndexNowURL string
 }
 
 // ContactConfig says where enquiry emails go and who they come from.
@@ -146,6 +157,8 @@ func load(get func(string) string) (*Config, error) {
 		},
 		Mail:         MailConfig{ResendAPIKey: str("RESEND_API_KEY", ""), Off: on(str("MAIL_OFF", ""))},
 		PostcodesURL: strings.TrimRight(str("POSTCODES_IO_URL", ""), "/"),
+		IndexNowKey:  str("INDEXNOW_KEY", ""),
+		IndexNowURL:  str("INDEXNOW_URL", indexnow.Endpoint),
 	}
 	switch str("PAGE_CACHE", "") {
 	case "on":
@@ -219,6 +232,14 @@ func (c *Config) validate() error {
 			// copy of postcodes.io on the server itself may use http.
 			errs = append(errs, errors.New("POSTCODES_IO_URL must use https in production, unless it is on this server"))
 		}
+	}
+	if c.IndexNowKey != "" && !indexnow.ValidKey(c.IndexNowKey) {
+		errs = append(errs, errors.New("INDEXNOW_KEY must be 8 to 128 letters, digits and dashes"))
+	}
+	if u, err := url.Parse(c.IndexNowURL); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		errs = append(errs, fmt.Errorf("INDEXNOW_URL must be an absolute http(s) URL, got %q", c.IndexNowURL))
+	} else if c.Env == "prod" && u.Scheme != "https" && !loopback(u.Hostname()) {
+		errs = append(errs, errors.New("INDEXNOW_URL must use https in production"))
 	}
 	if c.Env == "prod" {
 		for _, req := range []struct{ key, value string }{

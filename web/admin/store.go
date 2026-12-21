@@ -24,6 +24,7 @@ type Store interface {
 	AdminPublishBlog(ctx context.Context, id string, at time.Time) error
 	AdminUnpublishBlog(ctx context.Context, id string) error
 	AdminBlogPreview(ctx context.Context, id string) (*repository.Blog, error)
+	AdminBlogPages(ctx context.Context, id string) (*repository.PostPages, error)
 	AdminSetBlogImage(ctx context.Context, id, url, alt string) (string, error)
 	AdminSetBlogImageAlt(ctx context.Context, id, alt string) error
 	AdminSaveBlogSEO(ctx context.Context, id string, in repository.SEOInput) error
