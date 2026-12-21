@@ -98,6 +98,62 @@ func (q *Queries) GetBlogBySlug(ctx context.Context, slug string) (GetBlogBySlug
 	return i, err
 }
 
+const getBlogForPreview = `-- name: GetBlogForPreview :one
+select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
+       b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,
+       coalesce(b.published_at, b.created_at) as published_at, b.updated_at,
+       c.id as category_id, c.name as category_name, c.slug as category_slug
+  from blog_posts b
+  join blog_categories c on c.id = b.category_id
+ where b.id = $1
+`
+
+type GetBlogForPreviewRow struct {
+	ID              string
+	Title           string
+	Slug            string
+	Summary         string
+	Content         string
+	CoverImageUrl   string
+	CoverImageAlt   string
+	SeoTitle        string
+	MetaDescription string
+	CanonicalUrl    string
+	Noindex         bool
+	StructuredData  json.RawMessage
+	PublishedAt     time.Time
+	UpdatedAt       time.Time
+	CategoryID      string
+	CategoryName    string
+	CategorySlug    string
+}
+
+// A post as its page shows it, whatever its status: for the admin's preview.
+func (q *Queries) GetBlogForPreview(ctx context.Context, id string) (GetBlogForPreviewRow, error) {
+	row := q.db.QueryRow(ctx, getBlogForPreview, id)
+	var i GetBlogForPreviewRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Slug,
+		&i.Summary,
+		&i.Content,
+		&i.CoverImageUrl,
+		&i.CoverImageAlt,
+		&i.SeoTitle,
+		&i.MetaDescription,
+		&i.CanonicalUrl,
+		&i.Noindex,
+		&i.StructuredData,
+		&i.PublishedAt,
+		&i.UpdatedAt,
+		&i.CategoryID,
+		&i.CategoryName,
+		&i.CategorySlug,
+	)
+	return i, err
+}
+
 const listBlogSitemapEntries = `-- name: ListBlogSitemapEntries :many
 select slug, updated_at
   from blog_posts

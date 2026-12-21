@@ -161,7 +161,7 @@ func NewHandler(d Deps) http.Handler {
 	if err != nil {
 		panic(err) // a 32-byte key always makes one
 	}
-	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure,
+	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure, Preview: h.BlogPreview,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
 		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now,
 		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox}

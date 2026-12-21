@@ -29,6 +29,10 @@ func (a *Admin) blogRoutes(t *routeTable) {
 	t.handle("POST /admin/blogs/{id}/image", auth.Blog, a.uploadBlogImage)
 	t.handle("POST /admin/blogs/{id}/pictures", auth.Blog, a.uploadBlogPicture)
 	t.handle("POST /admin/blogs/{id}/seo", auth.Blog, a.saveBlogSEO)
+	t.handle("POST /admin/blogs/{id}/publish", auth.Blog, a.publishBlog)
+	t.handle("GET /admin/blogs/{id}/unpublish", auth.Blog, a.confirmUnpublishBlog)
+	t.handle("POST /admin/blogs/{id}/unpublish", auth.Blog, a.unpublishBlog)
+	t.handle("GET /admin/blogs/{id}/preview", auth.Blog, a.previewBlog)
 	t.handle("GET /admin/blogs/{id}/delete", auth.Blog, a.confirmDeleteBlog)
 	t.handle("DELETE /admin/blogs/{id}", auth.Blog, a.deleteBlog)
 }
@@ -159,7 +163,7 @@ func (a *Admin) createBlog(w http.ResponseWriter, r *http.Request) {
 	}
 	a.record(r, "post.create", "post", id, "Created the post "+quoted(d.Title))
 	a.changed()
-	a.flash(w, "success", "Post created. Now add a cover image and the SEO fields.")
+	a.flash(w, "success", "Draft saved. Add its pictures, cover and SEO fields, then publish it.")
 	a.redirect(w, r, "/admin/blogs/"+id+"?tab=image")
 }
 
@@ -391,4 +395,85 @@ func (a *Admin) deleteBlog(w http.ResponseWriter, r *http.Request) {
 	}
 	a.changed()
 	saved(w, "Post deleted")
+}
+
+// publishBlog puts a post on the site. A post published before keeps its date.
+func (a *Admin) publishBlog(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	b, err := a.Store.AdminBlog(r.Context(), id)
+	if err != nil {
+		a.serviceError(w, "publish this post", err)
+		return
+	}
+	if err := a.Store.AdminPublishBlog(r.Context(), id); err != nil {
+		a.serviceError(w, "publish this post", err)
+		return
+	}
+	a.record(r, "post.publish", "post", id, "Published the post "+quoted(b.Title))
+	a.changed()
+	a.flash(w, "success", "Published: the post is on the site at /"+b.Slug+"/.")
+	a.redirect(w, r, "/admin/blogs/"+id)
+}
+
+// confirmUnpublishBlog asks before a post goes back to a draft.
+func (a *Admin) confirmUnpublishBlog(w http.ResponseWriter, r *http.Request) {
+	b, err := a.Store.AdminBlog(r.Context(), r.PathValue("id"))
+	if errors.Is(err, repository.ErrNotFound) {
+		a.render(w, r, http.StatusOK, views.NotFoundModal("Post"))
+		return
+	} else if err != nil {
+		a.serviceError(w, "open this post", err)
+		return
+	}
+	a.render(w, r, http.StatusOK, views.ConfirmAction("Take "+b.Title+" off the site?",
+		"/"+b.Slug+"/ will show \"page not found\" until the post is published again. The post, its pictures and its date are kept.",
+		"/admin/blogs/"+b.ID+"/unpublish", "Back to draft", "Saving…"))
+}
+
+// unpublishBlog takes a post off the site, back to a draft.
+func (a *Admin) unpublishBlog(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	b, err := a.Store.AdminBlog(r.Context(), id)
+	if err != nil {
+		a.serviceError(w, "take this post off the site", err)
+		return
+	}
+	if err := a.Store.AdminUnpublishBlog(r.Context(), id); err != nil {
+		a.serviceError(w, "take this post off the site", err)
+		return
+	}
+	a.record(r, "post.unpublish", "post", id, "Took the post "+quoted(b.Title)+" off the site")
+	a.changed()
+	a.flash(w, "success", "Back to draft: the post is off the site.")
+	a.redirect(w, r, "/admin/blogs/"+id)
+}
+
+// previewBlog shows a post as its page will look, with the site's header and
+// footer, for signed-in staff only: a draft before it's published, too.
+func (a *Admin) previewBlog(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	b, err := a.Store.AdminBlog(r.Context(), id)
+	if err == nil && a.Preview == nil {
+		err = repository.ErrNotFound
+	}
+	var post *repository.Blog
+	if err == nil {
+		post, err = a.Store.AdminBlogPreview(r.Context(), id)
+	}
+	if errors.Is(err, repository.ErrNotFound) {
+		a.pageStatus(w, r, http.StatusNotFound, "Not found", views.EmptyStateNotFound())
+		return
+	} else if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.Preview(w, r, post, previewNote(b))
+}
+
+// previewNote is what the preview says at its top.
+func previewNote(b *repository.AdminBlog) string {
+	if b.Status == repository.StatusPublished {
+		return "Preview: this post is on the site, as shown here."
+	}
+	return "Preview of a draft: visitors can't see this post until it's published."
 }

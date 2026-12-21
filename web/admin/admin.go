@@ -39,12 +39,15 @@ type Purger interface{ Purge() }
 type Admin struct {
 	Store    Store
 	Uploader *services.ImageUploader // nil: uploads unavailable
-	Files    storage.Store           // deletes replaced and removed images; may be nil
-	Cache    Purger
-	Prices   PriceSender  // emails prices from the enquiry inbox; nil: not set up
-	Private  PrivateFiles // customers' photos and videos; nil: not shown
-	Log      *slog.Logger
-	Secure   bool
+	// Preview draws a post as its page will look (web.Handlers.BlogPreview),
+	// for the editor's Preview; nil: no preview.
+	Preview func(w http.ResponseWriter, r *http.Request, b *repository.Blog, note string)
+	Files   storage.Store // deletes replaced and removed images; may be nil
+	Cache   Purger
+	Prices  PriceSender  // emails prices from the enquiry inbox; nil: not set up
+	Private PrivateFiles // customers' photos and videos; nil: not shown
+	Log     *slog.Logger
+	Secure  bool
 	// SiteDir is the website's site/ folder; a post can't take the address
 	// of a page there. Empty: only the site's own addresses are checked.
 	SiteDir string
