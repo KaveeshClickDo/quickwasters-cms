@@ -12,7 +12,7 @@ templ TwoStepPage(d TwoStepData) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card two-step-card">
-					@loginBrand()
+					@loginBrand(d.AssetVersion)
 					if d.Setup {
 						<div class="login-heading">
 							<h1>Set up two-step login</h1>
@@ -64,7 +64,7 @@ templ RecoveryCodesPage(d RecoveryCodesData) {
 		<body>
 			<main class="page login-page">
 				<section class="data-card login-card two-step-card">
-					@loginBrand()
+					@loginBrand(d.AssetVersion)
 					@recoveryCodes(d.Codes)
 					<a class="btn btn-primary" href={ templ.SafeURL(d.Next) }>I've kept them: continue</a>
 				</section>

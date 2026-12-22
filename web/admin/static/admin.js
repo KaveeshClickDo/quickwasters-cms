@@ -181,4 +181,161 @@
   document.addEventListener("focusin", function (event) {
     if (event.target.matches && event.target.matches("[data-select-all]")) event.target.select();
   });
+
+  // ---- Custom selects -------------------------------------------------------
+  // Every <select> becomes a themed button and listbox; the real <select>
+  // stays in the DOM (invisible) so its value, validation and htmx keep working.
+  var customSelectUID = 0;
+
+  function toArray(list) {
+    return Array.prototype.slice.call(list);
+  }
+
+  function optionLabel(select) {
+    var opt = select.options[select.selectedIndex];
+    return opt ? opt.textContent : "";
+  }
+
+  function closeCustomSelect(wrapper) {
+    var trigger = wrapper.querySelector(".custom-select-trigger");
+    wrapper.querySelector(".custom-select-panel").hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    wrapper.classList.remove("is-open");
+  }
+
+  function closeAllCustomSelects(except) {
+    document.querySelectorAll(".custom-select.is-open").forEach(function (wrapper) {
+      if (wrapper !== except) closeCustomSelect(wrapper);
+    });
+  }
+
+  function openCustomSelect(wrapper) {
+    closeAllCustomSelects(wrapper);
+    var panel = wrapper.querySelector(".custom-select-panel");
+    panel.hidden = false;
+    wrapper.querySelector(".custom-select-trigger").setAttribute("aria-expanded", "true");
+    wrapper.classList.add("is-open");
+    var active = panel.querySelector(".custom-select-option.is-selected") || panel.querySelector(".custom-select-option");
+    if (active) active.focus();
+  }
+
+  function selectCustomOption(wrapper, option) {
+    var select = wrapper.querySelector("select");
+    if (select.value !== option.dataset.value) {
+      select.value = option.dataset.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    wrapper.querySelectorAll(".custom-select-option").forEach(function (o) {
+      o.classList.toggle("is-selected", o === option);
+      o.setAttribute("aria-selected", String(o === option));
+    });
+    wrapper.querySelector(".custom-select-value").textContent = option.textContent;
+    closeCustomSelect(wrapper);
+    wrapper.querySelector(".custom-select-trigger").focus();
+  }
+
+  function buildCustomSelect(select) {
+    if (select.dataset.customSelect) return;
+    select.dataset.customSelect = "true";
+    var hadFocus = document.activeElement === select;
+
+    var wrapper = document.createElement("span");
+    wrapper.className = "custom-select";
+    select.parentNode.insertBefore(wrapper, select);
+
+    var trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "select custom-select-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    var label = select.getAttribute("aria-label");
+    if (label) trigger.setAttribute("aria-label", label);
+    if (select.disabled) trigger.disabled = true;
+    var value = document.createElement("span");
+    value.className = "custom-select-value";
+    value.textContent = optionLabel(select);
+    trigger.appendChild(value);
+    wrapper.appendChild(trigger);
+
+    var panel = document.createElement("div");
+    var panelID = "custom-select-panel-" + (++customSelectUID);
+    panel.id = panelID;
+    panel.className = "custom-select-panel";
+    panel.setAttribute("role", "listbox");
+    panel.hidden = true;
+    toArray(select.options).forEach(function (opt) {
+      var item = document.createElement("button");
+      item.type = "button";
+      item.className = "custom-select-option" + (opt.selected ? " is-selected" : "");
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(opt.selected));
+      item.dataset.value = opt.value;
+      item.textContent = opt.textContent;
+      panel.appendChild(item);
+    });
+    wrapper.appendChild(panel);
+    trigger.setAttribute("aria-controls", panelID);
+
+    // select is last: a <label> wrapping the field forwards a click on its
+    // text to the first labelable descendant, which must be the trigger, not
+    // the real select (that would pop open the browser's own picker).
+    select.tabIndex = -1;
+    wrapper.appendChild(select);
+    if (hadFocus) trigger.focus();
+  }
+
+  function enhanceSelects() {
+    document.querySelectorAll("select").forEach(buildCustomSelect);
+  }
+  enhanceSelects();
+  document.addEventListener("htmx:afterSwap", enhanceSelects);
+
+  document.addEventListener("click", function (event) {
+    var trigger = event.target.closest(".custom-select-trigger");
+    if (trigger) {
+      var wrapper = trigger.closest(".custom-select");
+      if (wrapper.classList.contains("is-open")) closeCustomSelect(wrapper);
+      else openCustomSelect(wrapper);
+      return;
+    }
+    var option = event.target.closest(".custom-select-option");
+    if (option) {
+      selectCustomOption(option.closest(".custom-select"), option);
+      return;
+    }
+    closeAllCustomSelects();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    var wrapper = event.target.closest(".custom-select");
+    if (!wrapper) return;
+    if (event.key === "Escape") {
+      closeCustomSelect(wrapper);
+      wrapper.querySelector(".custom-select-trigger").focus();
+      return;
+    }
+    var onTrigger = event.target.classList.contains("custom-select-trigger");
+    if (onTrigger && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      openCustomSelect(wrapper);
+      return;
+    }
+    if (event.target.classList.contains("custom-select-option") && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      var options = toArray(wrapper.querySelectorAll(".custom-select-option"));
+      var i = options.indexOf(event.target);
+      var next = event.key === "ArrowDown" ? options[i + 1] || options[0] : options[i - 1] || options[options.length - 1];
+      next.focus();
+    }
+  });
+
+  // Tabbing out of a custom select, or an htmx swap removing it, should
+  // leave no open panel behind.
+  document.addEventListener("focusout", function (event) {
+    var wrapper = event.target.closest(".custom-select");
+    if (!wrapper) return;
+    setTimeout(function () {
+      if (!wrapper.contains(document.activeElement)) closeCustomSelect(wrapper);
+    }, 0);
+  });
 })();
