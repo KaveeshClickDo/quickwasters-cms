@@ -5,7 +5,7 @@ name: quickwasters-cms
 
 services:
   db:
-    image: postgres:18.7-alpine   # the major version production runs
+    image: postgres:19.0-alpine   # the major version production runs
     # The name tells the development database apart from any other: tools/dev
     # adds sample data and its known owner login only to a database with it.
     command: ["postgres", "-c", "cluster_name=quickwasters-dev"]
