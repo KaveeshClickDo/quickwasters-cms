@@ -75,9 +75,8 @@ templ Page(shell Shell, collapsed bool) {
 						<div class="brand-mark">
 							@Icon("trash-2", 18)
 						</div>
-						<div class="brand-copy">
-							<strong>Quick Wasters</strong>
-							<span>Content admin</span>
+						<div class="brand-logo">
+							<img src={ "/admin/static/images/logo.webp?v=" + shell.AssetVersion } alt="Quick Wasters" width="219" height="76"/>
 						</div>
 						<button class="mobile-close" type="button" data-nav-close aria-label="Close navigation">
 							@Icon("x", 18)
@@ -142,10 +141,9 @@ templ Page(shell Shell, collapsed bool) {
 						<button type="button" data-nav-open aria-label="Open navigation">
 							@Icon("menu", 20)
 						</button>
-						<div class="brand-mark">
-							@Icon("trash-2", 15)
+						<div class="brand-logo">
+							<img src={ "/admin/static/images/logo.webp?v=" + shell.AssetVersion } alt="Quick Wasters admin" width="219" height="76"/>
 						</div>
-						<span>Quick Wasters admin</span>
 						<button class="mobile-theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark mode">
 							@themeIcons()
 						</button>

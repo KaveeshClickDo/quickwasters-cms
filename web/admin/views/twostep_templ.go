@@ -41,7 +41,7 @@ func TwoStepPage(d TwoStepData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = loginBrand().Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = loginBrand(d.AssetVersion).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -192,7 +192,7 @@ func RecoveryCodesPage(d RecoveryCodesData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = loginBrand().Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = loginBrand(d.AssetVersion).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
