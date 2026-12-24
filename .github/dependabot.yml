@@ -17,3 +17,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # PostgreSQL stays on the major version production runs (18): only its minor releases come here. A new major
+      # version is moved to by hand, when the server's database moves to it, so CI keeps testing what production runs.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

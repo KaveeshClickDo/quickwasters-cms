@@ -325,7 +325,8 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `ma
 staticcheck, govulncheck and gitleaks aren't in `go.mod`. The CI file runs each one at a fixed version with `go run`,
 and the same command works on your PC. Dependabot (`.github/dependabot.yml`) suggests updates every week for the Go
 modules (all in one pull request), the GitHub actions and the PostgreSQL image in `compose.yaml`, which CI uses too.
-The versions in those `go run` lines are updated by hand.
+It keeps PostgreSQL on the major version production runs (18) and offers only its minor releases; a new major version
+is moved to by hand, when the server's database moves to it. The versions in those `go run` lines are updated by hand.
 
 ## Rules
 - The browser gets plain HTML, CSS and JavaScript, with HTMX for forms and the admin. No JavaScript frameworks.
