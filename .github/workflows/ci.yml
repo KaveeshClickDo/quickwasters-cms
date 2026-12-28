@@ -15,6 +15,10 @@ jobs:
     defaults:
       run:
         shell: bash # runs with -o pipefail, so a command that fails inside a pipe fails the step
+    outputs:
+      # The program the build step made, for the publish job to match.
+      sha256: ${{ steps.build.outputs.sha256 }}
+      go: ${{ steps.build.outputs.go }}
 
     env:
       TEST_DATABASE_URL: postgres://qw:qw-dev@127.0.0.1:5432/qw?sslmode=disable
@@ -56,8 +60,16 @@ jobs:
             exit 1
           fi
 
-      - name: Build
-        run: go build -trimpath -o "$RUNNER_TEMP/quickwasters-cms" .
+      # The program the server runs, built as the deploy builds it. Its sha256 and Go version are noted on the run.
+      - name: Build (deploy/build.sh)
+        id: build
+        run: |
+          sh deploy/build.sh "$RUNNER_TEMP/quickwasters-cms"
+          sum=$(sha256sum "$RUNNER_TEMP/quickwasters-cms" | cut -d' ' -f1)
+          version=$(go env GOVERSION)
+          echo "sha256=$sum" >>"$GITHUB_OUTPUT"
+          echo "go=${version#go}" >>"$GITHUB_OUTPUT"
+          echo "::notice title=The program::sha256 $sum, built with $version"
 
       - name: Vet
         run: |
@@ -86,3 +98,58 @@ jobs:
 
       - name: Known vulnerabilities (govulncheck)
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  # Each commit of main, built again and put on the pre-release main-builds for the server's deploy: the program as
+  # quickwasters-cms-<commit>, and the Go version it was built with as quickwasters-cms-<commit>.go-version. The newest
+  # 10 builds are kept. This is the only job that may write to the repo, and it runs only on main.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to put files on the release
+    concurrency:
+      group: main-builds
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ needs.check.outputs.go }} # the check's Go, so the program comes out the same
+          cache: false
+
+      - name: Build again (deploy/build.sh), the same bytes as the check's
+        env:
+          CHECKED: ${{ needs.check.outputs.sha256 }}
+        run: |
+          out="$RUNNER_TEMP/quickwasters-cms-$GITHUB_SHA"
+          sh deploy/build.sh "$out"
+          sum=$(sha256sum "$out" | cut -d' ' -f1)
+          if [ "$sum" != "$CHECKED" ]; then
+            echo "This build's sha256 is $sum and the check's was $CHECKED: the same commit didn't build the same twice."
+            exit 1
+          fi
+          go env GOVERSION >"$out.go-version"
+
+      - name: Put it on the main-builds pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          out="$RUNNER_TEMP/quickwasters-cms-$GITHUB_SHA"
+          if ! gh release view main-builds >/dev/null 2>&1; then
+            gh release create main-builds --prerelease --target "$GITHUB_SHA" --title "Builds of main" \
+              --notes "The CMS program, built by CI from each commit of main for the server's deploy (deploy/deploy.sh). Each file is named after its commit; the newest 10 builds are kept. These aren't versioned releases."
+          fi
+          gh release upload main-builds "$out" "$out.go-version" --clobber
+          # Keep the newest 10 builds, two files each.
+          gh api "repos/$GH_REPO/releases/tags/main-builds" --jq '.assets | sort_by(.created_at) | reverse | .[20:] | .[].id' |
+            while read -r id; do gh api --method DELETE "repos/$GH_REPO/releases/assets/$id"; done

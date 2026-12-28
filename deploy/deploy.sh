@@ -5,12 +5,13 @@
 #   deploy/deploy.sh [--dry-run] [COMMIT]   build COMMIT (default: origin/main, fetched first) and deploy it
 #   deploy/deploy.sh --rollback             go back to the release before
 #
-# It builds a static Linux program from a clean copy of the commit (its migrations and page templates are inside it)
-# and copies it to a new folder on the server, /srv/qw/cms/releases/<time>-<commit>/. The "current" link moves to it
-# and the new program's migrations run (qw-cms migrate): if they fail, the link moves back and the running CMS was
-# never touched. Then the service restarts, and /healthz must answer within 20 seconds, or the release before comes
-# back. Migrations only go forward, so they stay after a rollback: each is written so the release before still works
-# with it. The last 5 releases are kept.
+# It builds a static Linux program from a clean copy of the commit (its migrations and page templates are inside it),
+# with the commit's deploy/build.sh as CI builds it, and copies it to a new folder on the server,
+# /srv/qw/cms/releases/<time>-<commit>/. The "current" link moves to it and the new program's migrations run
+# (qw-cms migrate): if they fail, the link moves back and the running CMS was never touched. Then the service
+# restarts, and /healthz must answer within 20 seconds, or the release before comes back. Migrations only go forward,
+# so they stay after a rollback: each is written so the release before still works with it. The last 5 releases are
+# kept.
 #
 # Settings: deploy/deploy.env (git leaves it out; deploy.env.example lists them) or the environment. --dry-run builds
 # the program and prints what would run on the server, and changes nothing.
@@ -103,13 +104,16 @@ short=$(git rev-parse --short=12 "$commit")
 rel="$(date -u +%Y%m%d-%H%M%S)-$short"
 echo "cms: $short ($(git log -1 --format=%s "$commit")) to $DEPLOY_HOST"
 
-# Build from a clean copy of the commit, so nothing that isn't committed goes to the server.
+# Build from a clean copy of the commit, so nothing that isn't committed goes to the server, with the commit's own
+# deploy/build.sh, as CI builds it (this checkout's, for a commit from before there was one).
 out="$PWD/deploy/.build/quickwasters-cms"
 mkdir -p deploy/.build
 src=$(mktemp -d)
 trap 'git worktree remove --force "$src" >/dev/null 2>&1 || rm -rf "$src"' EXIT
 git worktree add -q --detach "$src" "$commit"
-(cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$out" .)
+recipe="$src/deploy/build.sh"
+[ -f "$recipe" ] || recipe="$PWD/deploy/build.sh"
+(cd "$src" && sh "$recipe" "$out")
 [ "$(head -c 4 "$out" | od -An -c | tr -d ' ')" = '177ELF' ] || { echo "deploy: the build isn't a Linux program" >&2; exit 3; }
 echo "cms: built $(wc -c <"$out" | tr -d ' ') bytes"
 
