@@ -278,8 +278,9 @@ deploy/deploy.sh --rollback         # go back to the release before
 ```
 
 The SSH login is in `deploy/deploy.env`, which git leaves out (`deploy.env.example`). The program is built from a
-clean copy of the commit, as one static Linux file with its migrations and page templates inside, and copied to a new
-release folder on the server (`/srv/qw/cms/releases/`). The `current` link moves to it and its migrations run
+clean copy of the commit, as one static Linux file with its migrations and page templates inside, with the commit's
+`deploy/build.sh`, as CI builds it: the same commit and Go version give the same bytes on any computer. It's copied to
+a new release folder on the server (`/srv/qw/cms/releases/`). The `current` link moves to it and its migrations run
 (`qw-cms migrate`); if they fail, the link moves back and the running CMS is never touched. Then the service restarts
 and `/healthz` must answer within 20 seconds, or the release before comes back. Migrations only go forward, so each
 is written to leave the release before working. The last 5 releases are kept.
@@ -314,13 +315,18 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `ma
 1. A secret scan of every commit (gitleaks, with the exceptions in `.gitleaks.toml`).
 2. gofmt.
 3. A check that the generated code is up to date.
-4. The build.
+4. The build, with `deploy/build.sh` as the deploy builds it. The program's sha256 and Go version are noted on the run.
 5. vet.
 6. staticcheck.
 7. The migrations, run with the built program.
 8. Every test, with the race detector. The database tests run on PostgreSQL 18, and no test may be skipped.
 9. `sqlc vet`.
 10. govulncheck.
+
+After a push to `main` passes them, a second job builds the program again, which must give the same sha256, and puts
+it on the pre-release `main-builds`: the program as `quickwasters-cms-<commit>`, and the Go version it was built with
+as `quickwasters-cms-<commit>.go-version`. The newest 10 builds are kept. It's the only job that may write to the
+repo, and it runs only on `main`.
 
 staticcheck, govulncheck and gitleaks aren't in `go.mod`. The CI file runs each one at a fixed version with `go run`,
 and the same command works on your PC. Dependabot (`.github/dependabot.yml`) suggests updates every week for the Go
