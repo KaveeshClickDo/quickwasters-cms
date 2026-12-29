@@ -274,16 +274,24 @@ rows the map doesn't have are left as they are. The CMS answers old addresses fr
 deploy/deploy.sh --dry-run          # build and print what would run on the server; nothing changes
 deploy/deploy.sh                    # build and deploy origin/main
 deploy/deploy.sh <commit>           # another commit
+deploy/deploy.sh --upload           # send the program from this PC, not CI's build of it
 deploy/deploy.sh --rollback         # go back to the release before
 ```
 
 The SSH login is in `deploy/deploy.env`, which git leaves out (`deploy.env.example`). The program is built from a
 clean copy of the commit, as one static Linux file with its migrations and page templates inside, with the commit's
-`deploy/build.sh`, as CI builds it: the same commit and Go version give the same bytes on any computer. It's copied to
-a new release folder on the server (`/srv/qw/cms/releases/`). The `current` link moves to it and its migrations run
-(`qw-cms migrate`); if they fail, the link moves back and the running CMS is never touched. Then the service restarts
-and `/healthz` must answer within 20 seconds, or the release before comes back. Migrations only go forward, so each
-is written to leave the release before working. The last 5 releases are kept.
+`deploy/build.sh`, as CI builds it: the same commit and Go version give the same bytes on any computer.
+
+The program doesn't cross this PC's connection. CI puts its build of each commit of `main` on the pre-release
+`main-builds` (see "Checks"), so the commit is built here with the Go version CI used, and the server downloads CI's
+build, which goes on only if its sha256 is the same as this build's; if not, the deploy stops and nothing changes. If
+GitHub has no build of the commit (one that isn't on `main`, or CI still running), this PC can't get that Go version,
+or the server can't download the program, it's sent from this PC instead, as `--upload` always does.
+
+Either way, the program goes into a new release folder on the server (`/srv/qw/cms/releases/`). The `current` link
+moves to it and its migrations run (`qw-cms migrate`); if they fail, the link moves back and the running CMS is never
+touched. Then the service restarts and `/healthz` must answer within 20 seconds, or the release before comes back.
+Migrations only go forward, so each is written to leave the release before working. The last 5 releases are kept.
 
 On the server: `deploy/quickwasters-cms.service` runs the CMS as its own user (`qwcms`), with its settings in
 `/etc/quickwasters/cms.env` and write access to `/srv/qw/data` only (uploads and customers' files);
