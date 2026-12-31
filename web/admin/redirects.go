@@ -108,7 +108,7 @@ func ternaryStr(ok bool, yes, no string) string {
 }
 
 // siteOwn are the addresses the site answers itself: a rule may not start at one.
-var siteOwn = []string{"/admin", "/api/", "/assets/", "/uploads/", "/parts/", "/errors/", "/wp-admin", "/wp-login"}
+var siteOwn = []string{"/admin", "/api/", "/assets/", "/uploads/", "/parts/", "/errors/", "/gallery/", "/wp-admin", "/wp-login"}
 
 // siteOwnExact are single addresses the site answers itself.
 var siteOwnExact = []string{"/", "/blog/", "/healthz", "/robots.txt", "/llms.txt", "/sitemap.xml", "/sitemap-blog.xml", "/sitemap-pages.xml", "/feed/"}

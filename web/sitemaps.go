@@ -34,6 +34,18 @@ func (h *Handlers) BlogSitemap(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	entries = append([]repository.SitemapEntry{blog}, entries...)
+	// The gallery, once it has jobs, with the time the latest of them changed.
+	if h.GalleryJobs != nil {
+		_, jobs, changed, err := h.GalleryJobs.GalleryJobs(r.Context(), 0, 0)
+		if err != nil {
+			h.Log.Error("sitemap: the gallery", "err", err)
+			http.Error(w, "Error generating sitemap", http.StatusInternalServerError)
+			return
+		}
+		if jobs > 0 {
+			entries = append(entries, repository.SitemapEntry{URL: site + "/gallery/", LastMod: changed})
+		}
+	}
 
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")

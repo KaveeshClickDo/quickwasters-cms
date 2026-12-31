@@ -163,7 +163,16 @@ Each page writes its own search tags:
 `/blog/` shows 12 posts a page and a category 10, as the old site did, so the old list addresses
 (`/category/recycling/page/3/`) keep their posts.
 
-The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, every published post not hidden from Google, and every
+The gallery (`/gallery/`, then `/gallery/page/2/`) shows the published jobs from the admin's gallery, newest first, 12
+a page, in the blog's look with its banner and the quote box: each job's before and after photos, labelled, with what
+the job was and the area, in words for screen readers and search engines too ("Before: Garden clearance in Camden").
+The photos come as their WebP copies, each named in the srcset by the width it really has, so a narrow photo isn't
+offered as a wide one. While no job is published the gallery is a 404 and out of the sitemap, so no empty page is
+offered to search engines; the website's footer links to it once there are jobs. Its structured data is a
+CollectionPage with its BreadcrumbList, and its share picture the newest job's after photo. No post or redirect may
+start at its address.
+
+The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, the gallery once it has jobs, every published post not hidden from Google, and every
 category with a published post, each with the date and time its content last changed (`/blog/` and a category: their
 newest post). The website's `/sitemap.xml` lists it next to the sitemap of the website's own pages. `robots.txt` lets
 crawlers read everything but `/api/` and names `/sitemap.xml`. The owner's AI switches in Settings add one group per

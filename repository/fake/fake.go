@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"quickwasters-cms/repository"
 )
@@ -18,6 +19,8 @@ type Content struct {
 	Redirects map[string]repository.Redirect // by old address
 	Hits      map[string]int                 // counted by Redirect, by old address
 	Bar       repository.Availability        // the availability bar
+	Gallery   []repository.GalleryItem       // the gallery page's jobs, newest first
+	GalleryAt time.Time                      // when the latest of them changed
 	Err       error
 }
 
@@ -144,3 +147,12 @@ func (f *Content) Sitemap(context.Context) (*repository.SitemapSources, error) {
 
 // Availability is the availability bar the test set.
 func (f *Content) Availability(context.Context) (repository.Availability, error) { return f.Bar, f.Err }
+
+// GalleryJobs is one page of the gallery's jobs, how many there are, and when the latest changed.
+func (f *Content) GalleryJobs(_ context.Context, limit, offset int) ([]repository.GalleryItem, int, time.Time, error) {
+	if f.Err != nil {
+		return nil, 0, time.Time{}, f.Err
+	}
+	start, end := min(max(offset, 0), len(f.Gallery)), min(max(offset, 0)+max(limit, 0), len(f.Gallery))
+	return f.Gallery[start:end], len(f.Gallery), f.GalleryAt, nil
+}

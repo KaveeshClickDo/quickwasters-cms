@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -301,6 +302,75 @@ func TestSitemap(t *testing.T) {
 	}
 	if strings.Index(body, "/blog/</loc>") > strings.Index(body, "/sofa-disposal-tips/</loc>") {
 		t.Error("/blog/ isn't listed first")
+	}
+}
+
+// The gallery page: a 404 and out of the sitemap while it has no jobs; then its jobs, newest first, 12 a page, with
+// their photos' copies, words for each photo, the website's parts and the quote box, its share picture and its place
+// in the sitemap; its addresses written without their final slash go to it, and its page 1 is /gallery/.
+func TestGallery(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	for _, p := range []string{"/gallery/", "/gallery", "/gallery/page/2/"} {
+		if rec := get(e.h, p); rec.Code != http.StatusNotFound {
+			t.Errorf("no jobs: GET %s = %d, want 404", p, rec.Code)
+		}
+	}
+	if strings.Contains(get(e.h, "/sitemap-blog.xml").Body.String(), "/gallery/") {
+		t.Error("the sitemap names an empty gallery")
+	}
+
+	data := content()
+	data.GalleryAt = day
+	for i := 1; i <= 13; i++ {
+		g := repository.GalleryItem{ID: fmt.Sprint(i), Title: fmt.Sprintf("Garden <clearance> %d", i), Area: "Camden", Status: repository.GalleryPublished,
+			After: repository.GalleryPhoto{Key: fmt.Sprintf("public/images/gallery/after-%d.jpg", i), Width: 1600, Height: 1200}}
+		if i == 1 {
+			g.Before = &repository.GalleryPhoto{Key: "public/images/gallery/before-1.jpg", Width: 800, Height: 600}
+		}
+		data.Gallery = append(data.Gallery, g)
+	}
+	e = newEnv(t, nil, nil, data)
+	rec := get(e.h, "/gallery/")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gallery/ = %d", rec.Code)
+	}
+	up := "https://www.example.test/uploads/public/images/gallery/"
+	for _, want := range []string{
+		"<title>Before and After Gallery - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/gallery/">`,
+		`id="qw-gallery-title">Before and after</h1>`, `<body class="qw-blog qw-gallery">`, `"@type":"CollectionPage"`, `"@type":"BreadcrumbList"`,
+		`<img src="` + up + `before-1.jpg.w1080.webp" srcset="` + up + `before-1.jpg.w640.webp 640w, ` + up + `before-1.jpg.w1080.webp 800w"`,
+		`width="800" height="600" alt="Before: Garden &lt;clearance&gt; 1 in Camden"`,
+		up + `after-1.jpg.w1920.webp 1600w"`, `width="1080" height="810" alt="After: Garden &lt;clearance&gt; 1 in Camden"`,
+		`<meta property="og:image" content="` + up + `after-1.jpg.w1080.webp">`, "Garden &lt;clearance&gt; 12", `rel="next"`,
+		`<!--# include virtual="/parts/blog-quote.html" -->`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET /gallery/: body lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Garden &lt;clearance&gt; 13<") {
+		t.Error("page 1 shows a 13th job")
+	}
+	for _, part := range []string{"head", "schema", "header", "footer"} {
+		if strings.Count(body, `<!--# include virtual="/parts/`+part+`.html" -->`) != 1 {
+			t.Errorf("the %s include line isn't there once", part)
+		}
+	}
+	if rec := get(e.h, "/gallery/page/2/"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Before and After Gallery - Page 2 - Quick Wasters</title>") ||
+		!strings.Contains(rec.Body.String(), "Garden &lt;clearance&gt; 13") {
+		t.Errorf("GET /gallery/page/2/ = %d", rec.Code)
+	}
+	for p, want := range map[string]int{"/gallery/page/3/": 404, "/gallery/page/x/": 404, "/gallery/page/1/": 301, "/gallery": 301, "/gallery/page/2": 301} {
+		if rec := get(e.h, p); rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", p, rec.Code, want)
+		}
+	}
+	if rec := get(e.h, "/gallery"); rec.Header().Get("Location") != "/gallery/" {
+		t.Errorf("/gallery goes to %q", rec.Header().Get("Location"))
+	}
+	if !strings.Contains(get(e.h, "/sitemap-blog.xml").Body.String(), "<loc>https://www.example.test/gallery/</loc>\n    <lastmod>2026-05-06T14:03:42+00:00</lastmod>") {
+		t.Error("the sitemap lacks the gallery")
 	}
 }
 

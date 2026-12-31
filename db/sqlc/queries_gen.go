@@ -91,6 +91,8 @@ var AllQueries = map[string]string{
 	"DeleteUserSessions":             deleteUserSessions,
 	"DeleteUserTokens":               deleteUserTokens,
 	"EnableTOTP":                     enableTOTP,
+	"GalleryJobs":                    galleryJobs,
+	"GalleryJobsCount":               galleryJobsCount,
 	"GetAISwitches":                  getAISwitches,
 	"GetAvailability":                getAvailability,
 	"GetBlogBySlug":                  getBlogBySlug,

@@ -257,6 +257,7 @@ func (a *Admin) saveGalleryItem(w http.ResponseWriter, r *http.Request) {
 		a.record(r, "gallery.update", "gallery", g.ID, "Changed the words of "+quoted(title)+" in the gallery")
 		if g.Published() {
 			a.changed()
+			a.tellSearchEngines("/gallery/")
 		}
 	}
 	a.flash(w, "success", "Saved.")
@@ -280,6 +281,7 @@ func (a *Admin) publishGalleryItem(w http.ResponseWriter, r *http.Request) {
 	if went {
 		a.record(r, "gallery.publish", "gallery", g.ID, "Put "+quoted(g.Title)+" in the gallery")
 		a.changed()
+		a.tellSearchEngines("/gallery/")
 	}
 	a.flash(w, "success", "Published: it shows on the website's gallery.")
 	a.redirect(w, r, "/admin/gallery/"+g.ID)
@@ -324,6 +326,7 @@ func (a *Admin) deleteGalleryItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.Published() {
 		a.changed()
+		a.tellSearchEngines("/gallery/")
 	}
 	a.flash(w, "success", "Deleted "+quoted(g.Title)+".")
 	a.redirect(w, r, "/admin/gallery")

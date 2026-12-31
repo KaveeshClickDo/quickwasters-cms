@@ -61,7 +61,8 @@ type Deps struct {
 // for every visitor. Only 200 responses are stored, so an unknown address
 // never fills the cache.
 func cachedPaths(path string) bool {
-	if path == "/sitemap-blog.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") {
+	if path == "/sitemap-blog.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") ||
+		strings.HasPrefix(path, "/gallery/page/") {
 		return true
 	}
 	// A post: "/post-name/".
@@ -152,6 +153,9 @@ func NewHandler(d Deps) http.Handler {
 	if b, ok := d.Content.(web.AvailabilitySettings); ok {
 		h.Availability = b
 	}
+	if g, ok := d.Content.(web.GallerySource); ok {
+		h.GalleryJobs = g
+	}
 	var uploader *services.ImageUploader
 	if d.Store != nil {
 		uploader = &services.ImageUploader{Store: d.Store, MaxFiles: 5, MaxBytes: 5 << 20}
@@ -176,10 +180,12 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /blog/page/{n}/{$}", h.Blogs)
 	mux.HandleFunc("GET /category/{slug}/{$}", h.BlogCategory)
 	mux.HandleFunc("GET /category/{slug}/page/{n}/{$}", h.BlogCategory)
+	mux.HandleFunc("GET /gallery/{$}", h.Gallery)
+	mux.HandleFunc("GET /gallery/page/{n}/{$}", h.Gallery)
 	// The same addresses without their final slash go to the fallback, which
 	// adds the slash (301) only when the page is there. Left to the router,
 	// they would get a 307 to a page that may not be there.
-	for _, pattern := range []string{"GET /blog", "GET /blog/page/{n}", "GET /category/{slug}", "GET /category/{slug}/page/{n}"} {
+	for _, pattern := range []string{"GET /blog", "GET /blog/page/{n}", "GET /category/{slug}", "GET /category/{slug}/page/{n}", "GET /gallery", "GET /gallery/page/{n}"} {
 		mux.HandleFunc(pattern, h.Fallback)
 	}
 	// The blog's sitemap; the website's /sitemap.xml lists it next to its own.

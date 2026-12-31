@@ -1,0 +1,27 @@
+{{/* /gallery/ and /gallery/page/N/: a GalleryPage. The banner's photo and the
+     quote box are website parts; the look is the website's blog.css. */}}
+{{define "content"}}<section class="qw-blog-hero" aria-labelledby="qw-gallery-title">
+{{include "/parts/blog-banner.html"}}
+<div class="qw-container qw-blog-hero-content">
+{{template "crumbs" .Crumbs}}<h1 class="qw-blog-hero-title" id="qw-gallery-title">{{.Page.Heading}}</h1>
+<p class="qw-blog-hero-subtitle">{{.Page.Intro}}</p>
+</div>
+{{template "blog-wave"}}</section>
+<section class="qw-gallery-body">
+<div class="qw-container">
+<ul class="qw-gallery-grid">
+{{range .Page.Jobs}}<li class="qw-gallery-job">
+<figure>
+<div class="qw-gallery-photos{{if .Before}} qw-gallery-pair{{end}}">
+{{with .Before}}<div class="qw-gallery-photo"><img src="{{.Src}}" srcset="{{.Srcset}}" sizes="{{.Sizes}}" width="{{.Width}}" height="{{.Height}}" alt="{{.Alt}}" loading="lazy" decoding="async"><span class="qw-gallery-label">Before</span></div>
+{{end}}{{with .After}}<div class="qw-gallery-photo"><img src="{{.Src}}" srcset="{{.Srcset}}" sizes="{{.Sizes}}" width="{{.Width}}" height="{{.Height}}" alt="{{.Alt}}" loading="lazy" decoding="async"><span class="qw-gallery-label">After</span></div>
+{{end}}</div>
+<figcaption><strong>{{.Title}}</strong>{{with .Area}}<span>{{.}}</span>{{end}}</figcaption>
+</figure>
+</li>
+{{end}}</ul>
+{{template "pager" .Page.Pager}}
+{{include "/parts/blog-quote.html"}}
+</div>
+</section>
+{{template "blog-top"}}{{end}}

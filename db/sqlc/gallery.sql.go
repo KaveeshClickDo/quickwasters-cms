@@ -318,3 +318,88 @@ func (q *Queries) AdminUpdateGalleryItem(ctx context.Context, arg AdminUpdateGal
 	}
 	return result.RowsAffected(), nil
 }
+
+const galleryJobs = `-- name: GalleryJobs :many
+
+select g.id, g.title, g.area, g.published_at,
+       a.storage_key as after_key, a.width as after_width, a.height as after_height,
+       coalesce(b.storage_key, '')::text as before_key, coalesce(b.width, 0)::int as before_width,
+       coalesce(b.height, 0)::int as before_height
+  from gallery_items g
+  join media a on a.id = g.after_media_id
+  left join media b on b.id = g.before_media_id
+ where g.status = 'published'
+ order by g.published_at desc, g.id
+ limit $1::int offset $2::int
+`
+
+type GalleryJobsParams struct {
+	Lim int32
+	Off int32
+}
+
+type GalleryJobsRow struct {
+	ID           string
+	Title        string
+	Area         string
+	PublishedAt  *time.Time
+	AfterKey     string
+	AfterWidth   int32
+	AfterHeight  int32
+	BeforeKey    string
+	BeforeWidth  int32
+	BeforeHeight int32
+}
+
+// ---- The gallery page ---------------------------------------------------------
+// One page of the gallery page: the published jobs, newest first.
+func (q *Queries) GalleryJobs(ctx context.Context, arg GalleryJobsParams) ([]GalleryJobsRow, error) {
+	rows, err := q.db.Query(ctx, galleryJobs, arg.Lim, arg.Off)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GalleryJobsRow{}
+	for rows.Next() {
+		var i GalleryJobsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Area,
+			&i.PublishedAt,
+			&i.AfterKey,
+			&i.AfterWidth,
+			&i.AfterHeight,
+			&i.BeforeKey,
+			&i.BeforeWidth,
+			&i.BeforeHeight,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const galleryJobsCount = `-- name: GalleryJobsCount :one
+select count(*)::int as total, coalesce(max(updated_at), 'epoch'::timestamptz)::timestamptz as changed
+  from gallery_items
+ where status = 'published'
+`
+
+type GalleryJobsCountRow struct {
+	Total   int32
+	Changed time.Time
+}
+
+// How many jobs the gallery page has, and when the latest of them last changed
+// (the epoch when it has none).
+func (q *Queries) GalleryJobsCount(ctx context.Context) (GalleryJobsCountRow, error) {
+	row := q.db.QueryRow(ctx, galleryJobsCount)
+	var i GalleryJobsCountRow
+	err := row.Scan(&i.Total, &i.Changed)
+	return i, err
+}

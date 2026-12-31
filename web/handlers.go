@@ -32,6 +32,7 @@ type Handlers struct {
 	FormLimit    *httpx.Limiter       // forms per address
 	Crawlers     CrawlerSettings      // the AI crawler switches for robots.txt; nil: both on
 	Availability AvailabilitySettings // the availability bar; nil: none
+	GalleryJobs  GallerySource        // the gallery page's jobs; nil: no gallery
 	Now          func() time.Time     // tests; nil means time.Now
 }
 

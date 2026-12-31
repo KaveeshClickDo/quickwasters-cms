@@ -121,3 +121,50 @@ func TestGallery(t *testing.T) {
 		}
 	}
 }
+
+// The gallery page reads only the published jobs, newest first, a page at a time, with how many there are and when
+// the latest of them changed; a limit of 0 reads only those two.
+func TestGalleryJobs(t *testing.T) {
+	r, tx := testRepo(t)
+	ctx := context.Background()
+	if _, err := tx.Exec(ctx, "delete from gallery_items"); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, n, _, err := r.GalleryJobs(ctx, 12, 0); err != nil || n != 0 || len(jobs) != 0 {
+		t.Fatalf("none: %v %d %v", jobs, n, err)
+	}
+	add := func(title string) string {
+		id, err := r.AdminAddGalleryItem(ctx, GalleryInput{Title: title, After: GalleryUpload{Key: "public/images/gallery/" + title + ".jpg",
+			ContentType: "image/jpeg", Bytes: 1, Width: 10, Height: 10}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	older, newer, draft := add("older"), add("newer"), add("draft")
+	for _, id := range []string{older, newer} {
+		if _, err := r.AdminPublishGalleryItem(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One transaction has one now(): the older job is made older.
+	if _, err := tx.Exec(ctx, "update gallery_items set published_at = published_at - interval '1 hour' where id = $1", older); err != nil {
+		t.Fatal(err)
+	}
+	jobs, n, changed, err := r.GalleryJobs(ctx, 1, 0)
+	if err != nil || n != 2 || len(jobs) != 1 || jobs[0].ID != newer || !jobs[0].Published() || changed.IsZero() {
+		t.Fatalf("page 1: %+v %d %v %v", jobs, n, changed, err)
+	}
+	if jobs, _, _, _ := r.GalleryJobs(ctx, 1, 1); len(jobs) != 1 || jobs[0].ID != older {
+		t.Errorf("page 2: %+v", jobs)
+	}
+	if jobs, n, _, err := r.GalleryJobs(ctx, 0, 0); err != nil || n != 2 || len(jobs) != 0 {
+		t.Errorf("the count alone: %v %d %v", jobs, n, err)
+	}
+	all, _, _, _ := r.GalleryJobs(ctx, 12, 0)
+	for _, j := range all {
+		if j.ID == draft {
+			t.Error("a draft is on the page")
+		}
+	}
+}

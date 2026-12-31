@@ -187,3 +187,25 @@ func (p *Postgres) AdminCountGalleryDrafts(ctx context.Context) (int, error) {
 	n, err := p.q.AdminCountGalleryDrafts(ctx)
 	return int(n), dbErr(err)
 }
+
+// GalleryJobs is one page of the gallery page's jobs, the published ones, newest first; how many it has in all; and
+// when the latest of them last changed, for the sitemap. A limit of 0 reads only the count and the time.
+func (p *Postgres) GalleryJobs(ctx context.Context, limit, offset int) ([]GalleryItem, int, time.Time, error) {
+	c, err := p.q.GalleryJobsCount(ctx)
+	if err != nil {
+		return nil, 0, time.Time{}, dbErr(err)
+	}
+	jobs := []GalleryItem{}
+	if c.Total == 0 || limit <= 0 {
+		return jobs, int(c.Total), c.Changed, nil
+	}
+	rs, err := p.q.GalleryJobs(ctx, sqlc.GalleryJobsParams{Lim: int32(limit), Off: int32(max(offset, 0))})
+	if err != nil {
+		return nil, 0, time.Time{}, dbErr(err)
+	}
+	for _, r := range rs {
+		jobs = append(jobs, galleryItem(r.ID, r.Title, r.Area, GalleryPublished, r.PublishedAt, time.Time{}, "", "",
+			r.AfterKey, r.AfterWidth, r.AfterHeight, r.BeforeKey, r.BeforeWidth, r.BeforeHeight))
+	}
+	return jobs, int(c.Total), c.Changed, nil
+}

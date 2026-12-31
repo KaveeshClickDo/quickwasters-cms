@@ -76,3 +76,25 @@ returning storage_key;
 -- name: AdminCountGalleryDrafts :one
 -- The photos waiting to be checked.
 select count(*)::int from gallery_items where status = 'draft';
+
+-- ---- The gallery page ---------------------------------------------------------
+
+-- name: GalleryJobs :many
+-- One page of the gallery page: the published jobs, newest first.
+select g.id, g.title, g.area, g.published_at,
+       a.storage_key as after_key, a.width as after_width, a.height as after_height,
+       coalesce(b.storage_key, '')::text as before_key, coalesce(b.width, 0)::int as before_width,
+       coalesce(b.height, 0)::int as before_height
+  from gallery_items g
+  join media a on a.id = g.after_media_id
+  left join media b on b.id = g.before_media_id
+ where g.status = 'published'
+ order by g.published_at desc, g.id
+ limit sqlc.arg('lim')::int offset sqlc.arg('off')::int;
+
+-- name: GalleryJobsCount :one
+-- How many jobs the gallery page has, and when the latest of them last changed
+-- (the epoch when it has none).
+select count(*)::int as total, coalesce(max(updated_at), 'epoch'::timestamptz)::timestamptz as changed
+  from gallery_items
+ where status = 'published';
