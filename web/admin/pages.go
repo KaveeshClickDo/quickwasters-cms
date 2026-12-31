@@ -23,6 +23,7 @@ func (a *Admin) routes(t *routeTable) {
 	c.res.register(a, t, auth.Blog)
 
 	a.blogRoutes(t)
+	a.redirectRoutes(t)
 	a.enquiryRoutes(t)
 	a.emailRoutes(t)
 	a.staffRoutes(t)

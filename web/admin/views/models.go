@@ -59,6 +59,7 @@ var Nav = []NavGroup{
 	{"Content", []NavItem{
 		{"/admin/blogs", "Blog posts", "book-open", "", auth.Blog},
 		{"/admin/blog-categories", "Blog categories", "folder", "", auth.Blog},
+		{"/admin/redirects", "Redirects", "route", "", auth.OwnerOnly},
 	}},
 	{"Staff", []NavItem{
 		{"/admin/staff", "Staff accounts", "users", "", auth.OwnerOnly},

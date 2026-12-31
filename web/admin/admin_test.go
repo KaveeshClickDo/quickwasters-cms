@@ -150,6 +150,14 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/blog-categories/{id}/delete": auth.Blog,
 		"DELETE /admin/blog-categories/{id}":     auth.Blog,
 
+		"GET /admin/redirects":             auth.OwnerOnly,
+		"GET /admin/redirects/new":         auth.OwnerOnly,
+		"POST /admin/redirects":            auth.OwnerOnly,
+		"GET /admin/redirects/{id}/edit":   auth.OwnerOnly,
+		"PATCH /admin/redirects/{id}":      auth.OwnerOnly,
+		"GET /admin/redirects/{id}/delete": auth.OwnerOnly,
+		"DELETE /admin/redirects/{id}":     auth.OwnerOnly,
+
 		"GET /admin/enquiries":                             auth.Inbox,
 		"GET /admin/emails":                                auth.Inbox,
 		"GET /admin/settings":                              auth.OwnerOnly,
@@ -220,7 +228,7 @@ func TestNavFollowsTheRole(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	for role, want := range map[string]string{
-		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Content/Blog posts, Content/Blog categories, Staff/Staff accounts, Staff/Change log, Staff/Settings",
+		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Content/Blog posts, Content/Blog categories, Content/Redirects, Staff/Staff accounts, Staff/Change log, Staff/Settings",
 		auth.RoleOffice: "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails",
 		auth.RoleWriter: "Overview/Dashboard, Overview/Your account, Content/Blog posts, Content/Blog categories",
 		auth.RoleCrew:   "Overview/Dashboard, Overview/Your account",

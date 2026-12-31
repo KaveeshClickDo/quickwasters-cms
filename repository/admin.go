@@ -26,7 +26,7 @@ var ErrInUse = errors.New("still in use")
 // uniqueFields maps unique constraints to the form field they guard.
 var uniqueFields = map[string]string{
 	"blog_posts_slug_key": "slug", "blog_categories_name_key": "name", "blog_categories_slug_key": "slug",
-	"users_email_key": "email",
+	"users_email_key": "email", "redirects_from_path_key": "from",
 }
 
 // dbErr turns unique violations into ErrDuplicate and "no rows" into ErrNotFound.

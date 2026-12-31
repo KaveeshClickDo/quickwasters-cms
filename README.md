@@ -196,6 +196,8 @@ address on in one hop before it shows the 404 page (`web/redirects.go`), in this
   or a post under `/blog/` (`/blog/post-name/`). Only when the page is there: a post, a list page, or a page of the
   website, found in `SITE_DIR`.
 
+The owner sees and changes the rules in the admin's Redirects (`web/admin/README.md`), with their hits and last hit.
+
 ## Generated code
 The generated Go is committed. After changing an `.sql` file in `db/queries/` or `db/migrations/`, run:
 
