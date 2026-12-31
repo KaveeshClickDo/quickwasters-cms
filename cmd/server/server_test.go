@@ -44,6 +44,10 @@ func (*fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
 
 func (*fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
 
+func (*fakeAdmin) AdminUnsentEmails(context.Context) (repository.UnsentEmails, error) {
+	return repository.UnsentEmails{}, nil
+}
+
 func (*fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
 	return repository.AdminEnquiryPage{}, nil
 }

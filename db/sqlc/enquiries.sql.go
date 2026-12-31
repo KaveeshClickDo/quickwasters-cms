@@ -295,8 +295,8 @@ func (q *Queries) AdminListEnquiryBoroughs(ctx context.Context) ([]string, error
 }
 
 const adminListEnquiryEmails = `-- name: AdminListEnquiryEmails :many
-select o.kind, o.to_addr, o.subject, o.body_text, o.status, o.last_error, o.created_at,
-       coalesce(u.name, '')::text as sent_by
+select o.id, o.kind, o.to_addr, o.subject, o.body_text, o.status, o.last_error, o.created_at,
+       o.attempts, o.next_attempt_at, coalesce(u.name, '')::text as sent_by
   from email_outbox o
   join enquiries e on e.id = o.enquiry_id
   left join users u on u.id = o.sent_by
@@ -305,17 +305,21 @@ select o.kind, o.to_addr, o.subject, o.body_text, o.status, o.last_error, o.crea
 `
 
 type AdminListEnquiryEmailsRow struct {
-	Kind      string
-	ToAddr    string
-	Subject   string
-	BodyText  string
-	Status    string
-	LastError string
-	CreatedAt time.Time
-	SentBy    string
+	ID            string
+	Kind          string
+	ToAddr        string
+	Subject       string
+	BodyText      string
+	Status        string
+	LastError     string
+	CreatedAt     time.Time
+	Attempts      int32
+	NextAttemptAt time.Time
+	SentBy        string
 }
 
-// An enquiry's emails, oldest first, with the name of who sent each.
+// An enquiry's emails, oldest first, with the name of who sent each, and for
+// one not sent yet its tries and when the next one is.
 func (q *Queries) AdminListEnquiryEmails(ctx context.Context, number *int64) ([]AdminListEnquiryEmailsRow, error) {
 	rows, err := q.db.Query(ctx, adminListEnquiryEmails, number)
 	if err != nil {
@@ -326,6 +330,7 @@ func (q *Queries) AdminListEnquiryEmails(ctx context.Context, number *int64) ([]
 	for rows.Next() {
 		var i AdminListEnquiryEmailsRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Kind,
 			&i.ToAddr,
 			&i.Subject,
@@ -333,6 +338,8 @@ func (q *Queries) AdminListEnquiryEmails(ctx context.Context, number *int64) ([]
 			&i.Status,
 			&i.LastError,
 			&i.CreatedAt,
+			&i.Attempts,
+			&i.NextAttemptAt,
 			&i.SentBy,
 		); err != nil {
 			return nil, err
@@ -540,29 +547,33 @@ func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (C
 
 const logEnquiryEmail = `-- name: LogEnquiryEmail :exec
 insert into email_outbox (kind, to_addr, reply_to, subject, body_text, body_html, enquiry_id,
-                          status, attempts, last_error, sent_at, sent_by)
+                          status, attempts, next_attempt_at, last_error, sent_at, sent_by)
 select $1, $2, $3, $4, $5,
        $6, e.id, $7,
-       case when $7::text = 'skipped' then 0 else 1 end, $8,
-       case when $7::text = 'sent' then now() end, $9::uuid
-  from enquiries e where e.number = $10
+       case when $7::text = 'skipped' then 0 else 1 end,
+       coalesce($8::timestamptz, now()), $9,
+       case when $7::text = 'sent' then now() end, $10::uuid
+  from enquiries e where e.number = $11
 `
 
 type LogEnquiryEmailParams struct {
-	Kind      string
-	ToAddr    string
-	ReplyTo   string
-	Subject   string
-	BodyText  string
-	BodyHtml  string
-	Status    string
-	LastError string
-	SentBy    *string
-	Number    *int64
+	Kind          string
+	ToAddr        string
+	ReplyTo       string
+	Subject       string
+	BodyText      string
+	BodyHtml      string
+	Status        string
+	NextAttemptAt *time.Time
+	LastError     string
+	SentBy        *string
+	Number        *int64
 }
 
-// An email about an enquiry, as it was sent, for the enquiry's history. An
-// enquiry that isn't there (erased meanwhile) keeps nothing.
+// An email about an enquiry, as it was sent, for the enquiry's history. A
+// form's email that couldn't be sent is pending, to be tried again at
+// next_attempt_at (emails.sql). An enquiry that isn't there (erased
+// meanwhile) keeps nothing.
 func (q *Queries) LogEnquiryEmail(ctx context.Context, arg LogEnquiryEmailParams) error {
 	_, err := q.db.Exec(ctx, logEnquiryEmail,
 		arg.Kind,
@@ -572,6 +583,7 @@ func (q *Queries) LogEnquiryEmail(ctx context.Context, arg LogEnquiryEmailParams
 		arg.BodyText,
 		arg.BodyHtml,
 		arg.Status,
+		arg.NextAttemptAt,
 		arg.LastError,
 		arg.SentBy,
 		arg.Number,

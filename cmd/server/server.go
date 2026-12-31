@@ -81,7 +81,31 @@ type enquiryEmails struct{ store repository.Enquiries }
 
 func (l enquiryEmails) LogEnquiryEmail(ctx context.Context, e services.SentEmail) error {
 	return l.store.LogEnquiryEmail(ctx, repository.EnquiryEmailIn{Number: e.Number, Kind: e.Kind, To: e.To, ReplyTo: e.ReplyTo,
-		Subject: e.Subject, Text: e.Text, HTML: e.HTML, Status: e.Status, Error: e.Error, SentBy: e.SentBy})
+		Subject: e.Subject, Text: e.Text, HTML: e.HTML, Status: e.Status, Error: e.Error, SentBy: e.SentBy, NextAttempt: e.NextAttempt})
+}
+
+// outboxStore gives the email sender (services.Outbox) the database's outbox.
+type outboxStore struct{ repo repository.Outbox }
+
+func (s outboxStore) DueEmails(ctx context.Context, limit int) ([]services.OutboxEmail, error) {
+	rs, err := s.repo.DueEmails(ctx, limit)
+	out := make([]services.OutboxEmail, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, services.OutboxEmail{ID: r.ID, Kind: r.Kind, To: r.To, ReplyTo: r.ReplyTo, Subject: r.Subject, HTML: r.HTML, Tries: r.Tries})
+	}
+	return out, err
+}
+
+func (s outboxStore) EmailSent(ctx context.Context, id string) error {
+	return s.repo.EmailSent(ctx, id)
+}
+
+func (s outboxStore) EmailNotSent(ctx context.Context, id, reason string, next time.Time, giveUp bool) error {
+	return s.repo.EmailNotSent(ctx, id, reason, next, giveUp)
+}
+
+func (s outboxStore) EmailSkipped(ctx context.Context, id string) error {
+	return s.repo.EmailSkipped(ctx, id)
 }
 
 // NewHandler builds the router with its middleware.
@@ -94,7 +118,7 @@ func NewHandler(d Deps) http.Handler {
 	sessions := &auth.Sessions{Store: d.Accounts, Secure: secure, ClientIP: clientIP, Now: d.Now, Log: d.Log}
 	// Enquiries' emails: the forms' to the office and the customer, and the
 	// prices the office sends from the inbox.
-	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
+	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log, Now: d.Now}
 	if d.Enquiries != nil {
 		enquiryMail.Emails = enquiryEmails{d.Enquiries}
 	}
@@ -306,6 +330,8 @@ func Run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go watchSchedule(ctx, repo, pageCache.Purge, notify, log)
+	// The forms' emails that couldn't be sent, tried again for about a day.
+	go (&services.Outbox{Store: outboxStore{repo}, Mail: sender, From: cfg.Contact.FromEmail, Log: log}).Run(ctx)
 	if notices != nil {
 		go notices.Run(ctx, indexnow.Settle)
 	}

@@ -24,6 +24,7 @@ func (a *Admin) routes(t *routeTable) {
 
 	a.blogRoutes(t)
 	a.enquiryRoutes(t)
+	a.emailRoutes(t)
 	a.staffRoutes(t)
 	a.accountRoutes(t)
 	a.changeLogRoutes(t)
@@ -60,6 +61,10 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Latest = latest.Rows
+		if d.Emails, err = a.Store.AdminUnsentEmails(r.Context()); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	a.page(w, r, "Dashboard", views.Dashboard(d))
 }

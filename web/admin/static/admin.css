@@ -2149,6 +2149,22 @@ a.file-view:focus-visible {
   .change-what { grid-area: what; }
   .change-from { grid-area: from; }
 }
+/* The sending log (/admin/emails): the change log's table, with what became of each email last. */
+.email-table .change-what strong,
+.email-table .change-what small {
+  display: block;
+}
+.email-table .change-what small {
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.email-outcome form,
+.email-retry {
+  margin-top: 6px;
+}
+@media (max-width: 780px) {
+  .email-outcome { grid-area: from; }
+}
 /* The staff screen. On phones each account is a card: the name and the role,
    the status and the last sign-in, then the buttons. */
 .staff-you {

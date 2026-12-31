@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"quickwasters-cms/db/sqlc"
 )
@@ -55,10 +56,13 @@ type Enquiries interface {
 
 var _ Enquiries = (*Postgres)(nil)
 
-// Email statuses in an enquiry's history: sent, not sent (the error says
-// why), or not sent because emails are switched off on the server.
+// Email statuses in an enquiry's history: sent; not sent yet, to be tried
+// again (a form's email: the error says why the last try failed); not sent
+// (the error says why); or not sent because emails are switched off on the
+// server.
 const (
 	EmailSent    = "sent"
+	EmailPending = "pending"
 	EmailFailed  = "failed"
 	EmailSkipped = "skipped"
 )
@@ -71,20 +75,27 @@ type EnquiryEmailIn struct {
 	Kind                 string
 	To, ReplyTo, Subject string
 	Text, HTML           string // the body as text (for the history) and as sent
-	Status, Error        string // EmailSent, EmailFailed with Error, or EmailSkipped
+	Status, Error        string // EmailSent, EmailPending or EmailFailed with Error, or EmailSkipped
 	SentBy               string // the staff member who sent it; "" for the emails a form sends
+	// NextAttempt is when an EmailPending one is tried again; zero: now.
+	NextAttempt time.Time
 }
 
 // LogEnquiryEmail keeps an email about an enquiry. An enquiry that isn't
 // there keeps nothing, and that's no error.
 func (p *Postgres) LogEnquiryEmail(ctx context.Context, e EnquiryEmailIn) error {
 	switch e.Status {
-	case EmailSent, EmailFailed, EmailSkipped:
+	case EmailSent, EmailPending, EmailFailed, EmailSkipped:
 	default:
 		return fmt.Errorf("repository: an email's status %q", e.Status)
 	}
+	var next *time.Time
+	if e.Status == EmailPending && !e.NextAttempt.IsZero() {
+		next = &e.NextAttempt
+	}
 	return dbErr(p.q.LogEnquiryEmail(ctx, sqlc.LogEnquiryEmailParams{Number: &e.Number, Kind: e.Kind, ToAddr: e.To, ReplyTo: e.ReplyTo,
-		Subject: e.Subject, BodyText: e.Text, BodyHtml: e.HTML, Status: e.Status, LastError: e.Error, SentBy: staffID(e.SentBy)}))
+		Subject: e.Subject, BodyText: e.Text, BodyHtml: e.HTML, Status: e.Status, NextAttemptAt: next, LastError: e.Error,
+		SentBy: staffID(e.SentBy)}))
 }
 
 // CreateEnquiry keeps the enquiry and its files' rows in one transaction. A

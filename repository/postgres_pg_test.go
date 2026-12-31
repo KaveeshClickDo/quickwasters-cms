@@ -1064,8 +1064,8 @@ func TestEnquiryEmails(t *testing.T) {
 			t.Fatalf("LogEnquiryEmail %s: %v", e.Kind, err)
 		}
 	}
-	if err := r.LogEnquiryEmail(ctx, EnquiryEmailIn{Number: number, Kind: "office", Status: "pending"}); err == nil {
-		t.Error("an email kept as pending: only sent, failed or skipped")
+	if err := r.LogEnquiryEmail(ctx, EnquiryEmailIn{Number: number, Kind: "office", Status: "bounced"}); err == nil {
+		t.Error("an email kept as bounced: only sent, pending, failed or skipped")
 	}
 	got, err := r.AdminEnquiryEmails(ctx, number)
 	if err != nil {

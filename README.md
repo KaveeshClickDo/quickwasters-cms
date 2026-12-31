@@ -110,7 +110,9 @@ The contact (`/contact-us/`), quote (`/quote-price/`) and data request (`/privac
 UK phone numbers and postcodes, and the answers a list offers. A post that passes is kept as an enquiry (the
 `enquiries` table, with every other answer in the form's order) before any email is sent, so nothing is lost if
 sending fails. Then the office gets every answer by email, with replies going to the customer, and the customer gets a
-copy with the enquiry's reference. The quote form's photos and videos are checked by their first bytes (phones' HEIC
+copy with the enquiry's reference. Either email that can't be sent is kept as pending, and the server's sender
+(`services.Outbox`) tries it again, a minute later and then less and less often, 8 tries over about 22 hours, until it
+goes; the admin's sending log, `/admin/emails`, shows what became of each. The quote form's photos and videos are checked by their first bytes (phones' HEIC
 photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, in the order they were sent. Nothing public serves that folder: the
 admin shows the files to signed-in staff. The office works the enquiries in the admin's inbox, `/admin/enquiries`
 (`web/admin/README.md`).

@@ -42,12 +42,21 @@ type Enquiries struct {
 	From   string
 	TZ     *time.Location
 	Log    *slog.Logger
-	Emails EmailLog // keeps each email for the enquiry's history; nil keeps none
+	Emails EmailLog         // keeps each email for the enquiry's history; nil keeps none
+	Now    func() time.Time // nil: time.Now
+}
+
+func (s *Enquiries) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // SentEmail is an email about an enquiry as it was sent, for the enquiry's
-// history. Status is "sent", "failed" (Error says why) or "skipped" (emails
-// are switched off on this server).
+// history. Status is "sent", "pending" (a form's email that couldn't be sent,
+// tried again at NextAttempt by the Outbox; Error says why), "failed" (Error
+// says why) or "skipped" (emails are switched off on this server).
 type SentEmail struct {
 	Number                     int64
 	Kind                       string // office, confirmation, price or reply
@@ -55,6 +64,7 @@ type SentEmail struct {
 	Text                       string // the body as text
 	Status, Error              string
 	SentBy                     string // the staff member's ID; "" for the emails a form sends
+	NextAttempt                time.Time
 }
 
 // EmailLog keeps the emails about enquiries (the database's outbox).
@@ -63,8 +73,10 @@ type EmailLog interface {
 }
 
 // send sends one email about an enquiry and keeps it for the enquiry's
-// history, whether it went or not. Keeping it is best effort: the email
-// matters more than its copy.
+// history, whether it went or not. A form's email (sentBy "") that couldn't
+// be sent is kept as pending, for the Outbox to try again, as nobody is
+// waiting on it; one a person sends is told at once. Keeping it is best
+// effort: the email matters more than its copy.
 func (s *Enquiries) send(ctx context.Context, number int64, kind, sentBy string, m mail.Message) error {
 	err := s.Mail.Send(ctx, m)
 	if s.Emails == nil {
@@ -73,6 +85,8 @@ func (s *Enquiries) send(ctx context.Context, number int64, kind, sentBy string,
 	rec := SentEmail{Number: number, Kind: kind, To: strings.Join(m.To, ", "), ReplyTo: m.ReplyTo, Subject: m.Subject,
 		HTML: m.HTML, Text: PlainText(m.HTML), Status: "sent", SentBy: sentBy}
 	switch {
+	case err != nil && sentBy == "":
+		rec.Status, rec.Error, rec.NextAttempt = "pending", err.Error(), s.now().Add(RetryDelay(1))
 	case err != nil:
 		rec.Status, rec.Error = "failed", err.Error()
 	case mail.IsOff(s.Mail):
@@ -85,8 +99,9 @@ func (s *Enquiries) send(ctx context.Context, number int64, kind, sentBy string,
 	return err
 }
 
-// Notify sends both emails. The enquiry is kept already, so a failure here
-// loses nothing: the error says only that the office wasn't told.
+// Notify sends both emails, each on its own: one that can't be sent is tried
+// again later (see send). The enquiry is kept already, so a failure here loses
+// nothing: the error says only that the office wasn't told yet.
 func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
 	if s.To == "" || s.From == "" {
 		return fmt.Errorf("enquiry email is not configured")
@@ -98,12 +113,10 @@ func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
 	if err != nil {
 		return err
 	}
-	if err := s.send(ctx, e.Number, "office", "", mail.Message{
+	officeErr := s.send(ctx, e.Number, "office", "", mail.Message{
 		From: s.From, To: []string{s.To}, ReplyTo: e.Email,
 		Subject: fmt.Sprintf("%s %d from %s", e.Form, e.Number, e.Name), HTML: office,
-	}); err != nil {
-		return fmt.Errorf("enquiry %d to the office: %w", e.Number, err)
-	}
+	})
 	receipt, err := EnquiryConfirmationHTML(e)
 	if err == nil {
 		err = s.send(ctx, e.Number, "confirmation", "", mail.Message{
@@ -113,6 +126,9 @@ func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
 	}
 	if err != nil && s.Log != nil {
 		s.Log.Warn("enquiry confirmation not sent", "enquiry", e.Number, "err", err)
+	}
+	if officeErr != nil {
+		return fmt.Errorf("enquiry %d to the office: %w", e.Number, officeErr)
 	}
 	return nil
 }

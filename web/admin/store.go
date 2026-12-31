@@ -37,6 +37,9 @@ type Store interface {
 	AdminSetEnquiryStatus(ctx context.Context, number int64, status, userID string) (bool, error)
 	AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error
 	AdminEnquiryEmails(ctx context.Context, number int64) ([]repository.EnquiryEmail, error)
+	AdminEmails(ctx context.Context, f repository.EmailFilter) (repository.EmailPage, error)
+	AdminUnsentEmails(ctx context.Context) (repository.UnsentEmails, error)
+	AdminRetryEmail(ctx context.Context, number int64, id string) (string, error)
 	AdminRecordPrice(ctx context.Context, number int64, pence int32, userID, note string) (string, error)
 	AdminDeleteEnquiry(ctx context.Context, id string) error
 

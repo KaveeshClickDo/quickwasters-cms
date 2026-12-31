@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"quickwasters-cms/mail"
 )
@@ -68,6 +69,29 @@ func TestEmailsKeptForTheHistory(t *testing.T) {
 	}
 	if last := kept.got[len(kept.got)-1]; last.Status != "skipped" || last.Error != "" {
 		t.Errorf("emails off: %+v", last)
+	}
+}
+
+// A form's emails are each tried, and one that couldn't be sent is kept as
+// pending, to be tried again a minute later: the customer's confirmation too
+// when the office's email failed.
+func TestFormEmailsWaitForAnotherTry(t *testing.T) {
+	kept := &keptEmails{}
+	now := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	s := &Enquiries{Mail: &priceMail{err: errors.New("the email service is down")}, To: "office@example.test", From: "website@example.test",
+		Emails: kept, Now: func() time.Time { return now }}
+	err := s.Notify(context.Background(), Enquiry{Number: 8, Form: "Quote request", Name: "Eve", Email: "eve@example.com"})
+	if err == nil || !strings.Contains(err.Error(), "the email service is down") {
+		t.Errorf("Notify: %v", err)
+	}
+	if len(kept.got) != 2 {
+		t.Fatalf("%d kept, want 2", len(kept.got))
+	}
+	for i, kind := range []string{"office", "confirmation"} {
+		e := kept.got[i]
+		if e.Kind != kind || e.Status != "pending" || e.Error != "the email service is down" || !e.NextAttempt.Equal(now.Add(time.Minute)) {
+			t.Errorf("%s: %+v", kind, e)
+		}
 	}
 }
 
