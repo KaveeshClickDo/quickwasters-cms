@@ -101,6 +101,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `compose.yaml`, `tools/dev/` | Development: PostgreSQL in Docker, and the command that sets up the database and runs the CMS (`go run ./tools/dev`) |
 | `.github/` | CI (`workflows/ci.yml`) and Dependabot |
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
+| `tools/cover-copies/` | Made, once, the smaller copies of the covers moved from WordPress, which the website keeps for the blog's cards |
 | `tools/querylist/`, `internal/querylist/` | Generates the list of queries the start-up check prepares |
 
 ## The website's forms
@@ -162,6 +163,11 @@ Each page writes its own search tags:
 
 `/blog/` shows 12 posts a page and a category 10, as the old site did, so the old list addresses
 (`/category/recycling/page/3/`) keep their posts.
+
+A card's picture, and the sidebar's, comes in the size it's shown at (`cardset`): a picture the CMS stores, by its
+WebP variants; a cover moved from WordPress, a file of the website, by the copies made of it once at 640 and 1080
+pixels (`tools/cover-copies`, kept in the website next to each cover), while both are there. A cover with none (a small
+JPEG already) loads as it is, and a post's own page keeps its cover in full.
 
 The gallery (`/gallery/`, then `/gallery/page/2/`) shows the published jobs from the admin's gallery, newest first, 12
 a page, in the blog's look with its banner and the quote box: each job's before and after photos, labelled, with what

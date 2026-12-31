@@ -52,6 +52,20 @@ func TestMakeWidthsAndNoUpscale(t *testing.T) {
 	}
 }
 
+// MakeWidths encodes only the widths asked for, as Make does: the covers' copies are 640 and 1080 pixels wide.
+func TestMakeWidthsAsked(t *testing.T) {
+	vs, err := MakeWidths(bytes.NewReader(testJPEG(t, 900, 600, true)), []int{640, 1080})
+	if err != nil || len(vs) != 2 {
+		t.Fatalf("%d variants, %v", len(vs), err)
+	}
+	for i, want := range []struct{ width, pixels int }{{640, 640}, {1080, 900}} {
+		img, _, err := image.Decode(bytes.NewReader(vs[i].Data))
+		if err != nil || vs[i].Width != want.width || img.Bounds().Dx() != want.pixels || bytes.Contains(vs[i].Data, []byte("GPSLatitude")) {
+			t.Errorf("copy %d: %d pixels wide, %v", vs[i].Width, img.Bounds().Dx(), err)
+		}
+	}
+}
+
 func TestMakeStripsEXIF(t *testing.T) {
 	src := testJPEG(t, 800, 600, true)
 	if !bytes.Contains(src, []byte("GPSLatitude")) {

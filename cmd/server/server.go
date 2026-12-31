@@ -72,7 +72,7 @@ func cachedPaths(path string) bool {
 
 // Templates loads the public page templates with the application's functions.
 func Templates(cfg *config.Config, log *slog.Logger) (*web.Views, error) {
-	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()}
+	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix(), SiteDir: cfg.SiteDir}
 	return web.NewViews(cfg.TemplateDir, web.Funcs(cfg.Timezone, images), log)
 }
 
@@ -140,7 +140,7 @@ func NewHandler(d Deps) http.Handler {
 	}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
-		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()},
+		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix(), SiteDir: cfg.SiteDir},
 		Secret: d.Secret, ClientIP: clientIP,
 		Enquiries:    enquiryMail,
 		EnquiryStore: d.Enquiries, Private: d.Private, Boroughs: d.Boroughs,

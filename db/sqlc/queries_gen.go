@@ -80,6 +80,7 @@ var AllQueries = map[string]string{
 	"ClaimDueEmails":                 claimDueEmails,
 	"CountBlogs":                     countBlogs,
 	"CountSearchBlogs":               countSearchBlogs,
+	"CoverFiles":                     coverFiles,
 	"CreateAuditEntry":               createAuditEntry,
 	"CreateEnquiry":                  createEnquiry,
 	"CreateSession":                  createSession,
