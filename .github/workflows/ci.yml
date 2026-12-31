@@ -36,9 +36,9 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          # The newest Go 1.26, so govulncheck counts every fix to the standard
+          # The newest Go 1.27, so govulncheck counts every fix to the standard
           # library. (go.mod's go line is only the oldest Go that builds this.)
-          go-version: 1.26.x
+          go-version: 1.27.x
           check-latest: true
           cache-dependency-path: go.sum
 
