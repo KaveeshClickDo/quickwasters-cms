@@ -36,6 +36,9 @@ type DashboardData struct {
 	Emails repository.UnsentEmails      // the forms' emails not sent yet, or not at all this week
 	// What the person's role may use, so the dashboard shows only that.
 	Inbox, Blog, Staff bool
+	// The gallery: Gallery for those who check its photos, with how many wait; Upload for the crew, who upload them.
+	Gallery, Upload bool
+	GalleryDrafts   int
 }
 
 // Intro is the line under the dashboard's heading, by what the role may use.
@@ -49,6 +52,8 @@ func (d DashboardData) Intro() string {
 		return "The enquiries at a glance."
 	case d.Blog:
 		return "The blog at a glance."
+	case d.Upload:
+		return "The photos of your jobs, for the website's gallery."
 	}
 	return "You're signed in."
 }
@@ -61,6 +66,9 @@ templ Dashboard(d DashboardData) {
 				if d.Inbox {
 					@stat("New enquiries", itoa(d.Counts.NewEnquiries), ternary(d.Counts.NewEnquiries == 0, "Nothing waiting", "Waiting for the office"), InboxURL("new", "", "", "", 1), "inbox")
 				}
+				if d.Gallery {
+					@stat("Gallery photos", itoa(d.GalleryDrafts), ternary(d.GalleryDrafts == 0, "Nothing waiting", "Waiting to be checked"), "/admin/gallery?status=draft", "image")
+				}
 				if d.Blog {
 					@stat("Blog posts", itoa(d.Counts.Blogs), "", "/admin/blogs", "book-open")
 					@stat("Blog categories", itoa(d.Counts.BlogCategories), "", "/admin/blog-categories", "folder")
@@ -69,8 +77,24 @@ templ Dashboard(d DashboardData) {
 					@stat("Staff accounts", itoa(d.Counts.Users), "", "/admin/staff", "users")
 				}
 			</div>
+		} else if d.Upload {
+			<section class="card" aria-labelledby="dashboard-upload">
+				<div class="card-header">
+					<div>
+						<h2 id="dashboard-upload">Photos of your jobs</h2>
+						<p>Before and after, for the website's gallery. The office checks each one first.</p>
+					</div>
+				</div>
+				<div class="card-body dashboard-upload">
+					<a class="btn btn-primary" href="/admin/gallery/new">
+						@Icon("upload", 16)
+						Upload photos
+					</a>
+					<a class="btn btn-secondary" href="/admin/gallery">Your uploads</a>
+				</div>
+			</section>
 		} else {
-			@EmptyState("users", "Nothing here for your role yet", "The admin has no pages for the crew yet.")
+			@EmptyState("users", "Nothing here for your role yet", "The admin has no pages for your role yet.")
 		}
 		if d.Inbox && (d.Emails.Waiting > 0 || d.Emails.Failed > 0) {
 			<div class="dashboard-notices">

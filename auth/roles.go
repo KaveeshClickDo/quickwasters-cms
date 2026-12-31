@@ -22,6 +22,11 @@ var (
 	Inbox = Access{RoleOwner, RoleOffice}
 	// Blog: the posts and their categories.
 	Blog = Access{RoleOwner, RoleWriter}
+	// Gallery: the gallery's photos of jobs. The crew upload them, and see and may delete their own until they're
+	// published; the office and the owner see every one.
+	Gallery = Access{RoleOwner, RoleOffice, RoleCrew}
+	// GalleryCheck: checking the gallery's photos, then publishing or deleting them.
+	GalleryCheck = Access{RoleOwner, RoleOffice}
 	// OwnerOnly: exporting and deleting enquiries, which hold customers' details, and the staff accounts.
 	OwnerOnly = Access{RoleOwner}
 )

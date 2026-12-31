@@ -1,0 +1,181 @@
+package views
+
+// ---- The gallery ------------------------------------------------------------------
+
+templ galleryUploadButton() {
+	<a class="btn btn-primary" href="/admin/gallery/new">
+		@Icon("upload", 16)
+		Upload photos
+	</a>
+}
+
+templ GalleryPage(d GalleryData) {
+	<div class="page">
+		@PageHeader("Content", "Gallery", d.Intro(), galleryUploadButton())
+		if d.CanCheck {
+			<div class="toolbar">
+				@FilterForm("/admin/gallery") {
+					@StatusFilter("status", d.Status, "Every job", GalleryStatuses)
+				}
+				<span class="toolbar-count" id="result-count">{ d.Count }</span>
+			</div>
+		}
+		@Results(d.Path, "") {
+			if len(d.Cards) == 0 {
+				if d.Status != "" || d.Page > 1 {
+					@EmptyState("image", "No matches", "Try the other filter.")
+				} else {
+					@EmptyState("image", "No photos yet", "Photos of jobs, before and after, uploaded from a phone.")
+				}
+			} else {
+				<ul class="gallery-grid">
+					for _, c := range d.Cards {
+						<li class="gallery-card">
+							<a href={ templ.SafeURL("/admin/gallery/" + c.ID) }>
+								{{ w, h := Size(c.GalleryItem.After, 640) }}
+								<img src={ c.After.Small } alt={ "After: " + c.Title } width={ w } height={ h } loading="lazy"/>
+								<span class="gallery-card-body">
+									<strong>{ c.Title }</strong>
+									<small>{ c.Where() }</small>
+									<span class="gallery-card-tags">
+										@Badge(GalleryStatusBadge(c.Status))
+										if c.Before != nil {
+											@Badge(ToneNeutral, "Before and after")
+										}
+									</span>
+								</span>
+							</a>
+						</li>
+					}
+				</ul>
+				if d.Pages > 1 {
+					@Pager("Pages of the gallery", d.Page, d.Pages, d.PageURL)
+				}
+			}
+		}
+	</div>
+}
+
+templ GalleryNewPage(d GalleryNewData) {
+	<div class="page">
+		@PageHeader("Content", "Upload a job's photos", "From a phone or a computer. The office checks the photos before they go on the website's gallery.", nil)
+		<div class="account-grid">
+			<div class="account-col">
+				<section class="card" aria-labelledby="gallery-new">
+					<div class="card-header">
+						<div>
+							<h2 id="gallery-new">The job</h2>
+							<p>Ask the customer first, and keep faces, house numbers and number plates out of the photos.</p>
+						</div>
+					</div>
+					<form class="form-grid card-body" method="post" action="/admin/gallery" enctype="multipart/form-data">
+						@FormError(d.Form.Error)
+						if !d.CanUpload {
+							<p class="callout callout-warning full">Photo uploads aren't set up on this server.</p>
+						}
+						@FieldSpan("full", "Photo after the job", "JPEG, PNG or WebP, up to 8 MB.", d.Form.Err("after")) {
+							<input type="file" name="after" accept="image/jpeg,image/png,image/webp" required/>
+						}
+						@FieldSpan("full", "Photo before the job, if you have one", "", d.Form.Err("before")) {
+							<input type="file" name="before" accept="image/jpeg,image/png,image/webp"/>
+						}
+						@FieldSpan("full", "What the job was", "Such as: Garden clearance, or Sofa and bed removal.", d.Form.Err("title")) {
+							<input type="text" name="title" maxlength="80" required autocomplete="off" value={ d.Form.Value("title") }/>
+						}
+						@FieldSpan("full", "Area", "The borough or the area, such as Camden.", d.Form.Err("area")) {
+							<input type="text" name="area" maxlength="60" list="gallery-areas" autocomplete="off" value={ d.Form.Value("area") }/>
+						}
+						<datalist id="gallery-areas">
+							for _, b := range LondonBoroughs {
+								<option value={ b }></option>
+							}
+						</datalist>
+						@SaveActions("Upload")
+					</form>
+				</section>
+			</div>
+		</div>
+	</div>
+}
+
+templ GalleryItemPage(d GalleryItemData) {
+	<div class="page">
+		@PageHeader("Content", d.Card.Title, d.Card.Where(), nil)
+		<div class="gallery-item">
+			<div class="gallery-photos">
+				if d.Card.Before != nil {
+					<figure>
+						{{ w, h := Size(*d.Card.GalleryItem.Before, 1080) }}
+						<a href={ templ.SafeURL(d.Card.Before.Original) } target="_blank" rel="noopener">
+							<img src={ d.Card.Before.Large } alt={ "Before: " + d.Card.Title } width={ w } height={ h }/>
+						</a>
+						<figcaption>Before</figcaption>
+					</figure>
+				}
+				<figure>
+					{{ w, h := Size(d.Card.GalleryItem.After, 1080) }}
+					<a href={ templ.SafeURL(d.Card.After.Original) } target="_blank" rel="noopener">
+						<img src={ d.Card.After.Large } alt={ "After: " + d.Card.Title } width={ w } height={ h }/>
+					</a>
+					<figcaption>After</figcaption>
+				</figure>
+			</div>
+			<div class="account-col">
+				<section class="card" aria-labelledby="gallery-status">
+					<div class="card-header">
+						<div>
+							<h2 id="gallery-status">On the website</h2>
+						</div>
+						@Badge(GalleryStatusBadge(d.Card.Status))
+					</div>
+					<div class="card-body">
+						if d.Card.Published() {
+							<p>It shows on the website's gallery, since { DateTime(*d.Card.PublishedAt) }.</p>
+						} else if d.CanCheck {
+							<p>Check the photos first: the customer agreed, and no faces, house numbers or number plates show.</p>
+							<form class="gallery-publish" method="post" action={ templ.SafeURL("/admin/gallery/" + d.Card.ID + "/publish") }>
+								<button type="submit" class="btn btn-primary">
+									@Icon("circle-check", 15)
+									Publish on the gallery
+								</button>
+							</form>
+						} else {
+							<p>Waiting for the office to check it.</p>
+						}
+						if d.CanChange {
+							<button type="button" class="btn btn-secondary gallery-delete" hx-get={ "/admin/gallery/" + d.Card.ID + "/delete" } hx-target="#modal">
+								@Icon("trash-2", 15)
+								Delete
+							</button>
+						}
+					</div>
+				</section>
+				if d.CanChange {
+					<section class="card" aria-labelledby="gallery-words">
+						<div class="card-header">
+							<div>
+								<h2 id="gallery-words">The words</h2>
+								<p>They show under the photos, and describe them for search engines and screen readers.</p>
+							</div>
+						</div>
+						<form class="form-grid card-body" method="post" action={ templ.SafeURL("/admin/gallery/" + d.Card.ID) }>
+							@FormError(d.Form.Error)
+							@FieldSpan("full", "What the job was", "", d.Form.Err("title")) {
+								<input type="text" name="title" maxlength="80" required autocomplete="off" value={ d.Form.Value("title") }/>
+							}
+							@FieldSpan("full", "Area", "", d.Form.Err("area")) {
+								<input type="text" name="area" maxlength="60" list="gallery-areas" autocomplete="off" value={ d.Form.Value("area") }/>
+							}
+							<datalist id="gallery-areas">
+								for _, b := range LondonBoroughs {
+									<option value={ b }></option>
+								}
+							</datalist>
+							@SaveActions("Save")
+						</form>
+					</section>
+				}
+			</div>
+		</div>
+	</div>
+}

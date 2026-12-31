@@ -17,6 +17,7 @@ var ChangeKinds = []StatusOption{
 	{"category", "Blog categories", ToneNeutral},
 	{"setting", "Settings", ToneNeutral},
 	{"redirect", "Redirects", ToneNeutral},
+	{"gallery", "Gallery", ToneNeutral},
 }
 
 // ChangeLogData is the change log page.
@@ -96,6 +97,8 @@ func ChangeURL(r repository.AuditRow) string {
 		return "/admin/redirects"
 	case "availability":
 		return "/admin/availability"
+	case "gallery":
+		return "/admin/gallery/" + url.PathEscape(r.SubjectID)
 	}
 	return ""
 }

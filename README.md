@@ -172,6 +172,11 @@ off for OAI-SearchBot, Claude-SearchBot and PerplexityBot (`web.Robots`). Both a
 fetch a page because a person asked are never shut out. When the switches can't be read, both count as on, as nginx's
 saved copy of `robots.txt` (the website's `site/errors/robots.txt`) has it.
 
+The gallery's photos of jobs are uploaded in the admin (`/admin/gallery`): the crew upload them from a phone, and each
+waits as a draft until the office or the owner checks it and publishes it. They're kept like the blog's pictures, in
+the `media` table and the public store (`public/images/gallery/`), upright, without their metadata, with their WebP
+copies.
+
 The availability bar (`/parts/availability.html`) is a line such as "Next slot: today 2pm to 4pm" that the office or
 the owner puts up in the admin until a time they choose. The website's header part includes it, so nginx asks the CMS
 for it with each page; nginx keeps the address to itself, so it can't be opened from outside. While the bar is up the

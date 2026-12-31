@@ -32,6 +32,9 @@ type NavItem struct {
 // CountNewEnquiries is the count of enquiries waiting for the office.
 const CountNewEnquiries = "new-enquiries"
 
+// CountGalleryDrafts is the count of the gallery's photos waiting to be checked.
+const CountGalleryDrafts = "gallery-drafts"
+
 // NavCount is the number shown beside a sidebar link; 0 shows none.
 func NavCount(shell Shell, item NavItem) int {
 	if item.Count == "" {
@@ -60,6 +63,7 @@ var Nav = []NavGroup{
 	{"Content", []NavItem{
 		{"/admin/blogs", "Blog posts", "book-open", "", auth.Blog},
 		{"/admin/blog-categories", "Blog categories", "folder", "", auth.Blog},
+		{"/admin/gallery", "Gallery", "image", CountGalleryDrafts, auth.Gallery},
 		{"/admin/redirects", "Redirects", "route", "", auth.OwnerOnly},
 	}},
 	{"Staff", []NavItem{

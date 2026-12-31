@@ -42,6 +42,13 @@ type Store interface {
 	AdminSetOfficeEmails(ctx context.Context, emails []string, by string) error
 	AdminSetAISwitches(ctx context.Context, search, training bool, by string) error
 	Availability(ctx context.Context) (repository.Availability, error)
+	AdminGalleryItems(ctx context.Context, f repository.GalleryFilter) (repository.GalleryPage, error)
+	AdminGalleryItem(ctx context.Context, id string) (repository.GalleryItem, error)
+	AdminAddGalleryItem(ctx context.Context, in repository.GalleryInput) (string, error)
+	AdminUpdateGalleryItem(ctx context.Context, id, title, area string) error
+	AdminPublishGalleryItem(ctx context.Context, id string) (bool, error)
+	AdminDeleteGalleryItem(ctx context.Context, id string) ([]string, error)
+	AdminCountGalleryDrafts(ctx context.Context) (int, error)
 	AdminSetAvailability(ctx context.Context, a repository.Availability, by string) error
 	AdminRedirects(ctx context.Context, f repository.RedirectFilter) (repository.RedirectPage, error)
 	AdminRedirect(ctx context.Context, id string) (repository.AdminRedirect, error)
