@@ -72,17 +72,21 @@ templ Dashboard(d DashboardData) {
 		} else {
 			@EmptyState("users", "Nothing here for your role yet", "The admin has no pages for the crew yet.")
 		}
-		if d.Inbox && d.Emails.Waiting > 0 {
-			<p class="callout callout-warning">
-				{ ternary(d.Emails.Waiting == 1, "1 email from the forms couldn't be sent yet", itoa(d.Emails.Waiting)+" emails from the forms couldn't be sent yet") }, and will be tried again.
-				<a href="/admin/emails?status=pending">See which</a>
-			</p>
-		}
-		if d.Inbox && d.Emails.Failed > 0 {
-			<p class="callout callout-danger">
-				{ ternary(d.Emails.Failed == 1, "1 email from the forms couldn't be sent", itoa(d.Emails.Failed)+" emails from the forms couldn't be sent") } this week, after every try.
-				<a href="/admin/emails?status=failed">See which</a>
-			</p>
+		if d.Inbox && (d.Emails.Waiting > 0 || d.Emails.Failed > 0) {
+			<div class="dashboard-notices">
+				if d.Emails.Waiting > 0 {
+					<p class="callout callout-warning">
+						{ ternary(d.Emails.Waiting == 1, "1 email from the forms couldn't be sent yet", itoa(d.Emails.Waiting)+" emails from the forms couldn't be sent yet") }, and will be tried again.
+						<a href="/admin/emails?status=pending">See which</a>
+					</p>
+				}
+				if d.Emails.Failed > 0 {
+					<p class="callout callout-danger">
+						{ ternary(d.Emails.Failed == 1, "1 email from the forms couldn't be sent", itoa(d.Emails.Failed)+" emails from the forms couldn't be sent") } this week, after every try.
+						<a href="/admin/emails?status=failed">See which</a>
+					</p>
+				}
+			</div>
 		}
 		if d.Inbox {
 			@latestEnquiries(d.Latest)

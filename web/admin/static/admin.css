@@ -2149,6 +2149,15 @@ a.file-view:focus-visible {
   .change-what { grid-area: what; }
   .change-from { grid-area: from; }
 }
+/* The dashboard's notices about the forms' emails, above the latest enquiries. */
+.dashboard-notices {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.dashboard-notices .callout {
+  margin-top: 0;
+}
 /* The sending log (/admin/emails): the change log's table, with what became of each email last. */
 .email-table .change-what strong,
 .email-table .change-what small {
