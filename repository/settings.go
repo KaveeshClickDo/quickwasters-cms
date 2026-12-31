@@ -11,8 +11,10 @@ import (
 type Settings struct {
 	// OfficeEmails are where the forms' emails go; empty: the server's CONTACT_TO_EMAIL.
 	OfficeEmails []string
-	UpdatedAt    time.Time
-	UpdatedBy    string // the staff member's name; "" before any change, or for former staff
+	// AISearch and AITraining: whether robots.txt lets AI search engines and AI companies' training crawlers in.
+	AISearch, AITraining bool
+	UpdatedAt            time.Time
+	UpdatedBy            string // the staff member's name; "" before any change, or for former staff
 }
 
 // AdminSettings reads the settings.
@@ -21,7 +23,7 @@ func (p *Postgres) AdminSettings(ctx context.Context) (Settings, error) {
 	if err != nil {
 		return Settings{}, dbErr(err)
 	}
-	return Settings{OfficeEmails: r.EnquiryTo, UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy}, nil
+	return Settings{OfficeEmails: r.EnquiryTo, AISearch: r.AiSearchCrawlers, AITraining: r.AiTrainingCrawlers, UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy}, nil
 }
 
 // OfficeEmails are where the forms' emails go: empty for the server's address.
@@ -36,4 +38,18 @@ func (p *Postgres) AdminSetOfficeEmails(ctx context.Context, emails []string, by
 		emails = []string{}
 	}
 	return dbErr(p.q.SetOfficeEmails(ctx, sqlc.SetOfficeEmailsParams{Emails: emails, UpdatedBy: staffID(by)}))
+}
+
+// AISwitches says whether robots.txt lets AI search engines and AI training crawlers in.
+func (p *Postgres) AISwitches(ctx context.Context) (search, training bool, err error) {
+	r, err := p.q.GetAISwitches(ctx)
+	if err != nil {
+		return true, true, dbErr(err)
+	}
+	return r.AiSearchCrawlers, r.AiTrainingCrawlers, nil
+}
+
+// AdminSetAISwitches keeps whether robots.txt lets AI search engines and AI training crawlers in, and who changed it.
+func (p *Postgres) AdminSetAISwitches(ctx context.Context, search, training bool, by string) error {
+	return dbErr(p.q.SetAISwitches(ctx, sqlc.SetAISwitchesParams{AiSearch: search, AiTraining: training, UpdatedBy: staffID(by)}))
 }

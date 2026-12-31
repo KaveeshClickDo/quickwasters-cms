@@ -28,6 +28,40 @@ func (a *Admin) settingsRoutes(t *routeTable) {
 	t.handle("GET /admin/settings", auth.OwnerOnly, a.settingsPage)
 	t.handle("POST /admin/settings/office-emails", auth.OwnerOnly, a.saveOfficeEmails)
 	t.handle("POST /admin/settings/test-email", auth.OwnerOnly, a.sendTestEmail)
+	t.handle("POST /admin/settings/ai", auth.OwnerOnly, a.saveAISwitches)
+}
+
+// saveAISwitches keeps whether robots.txt lets AI search engines and AI training crawlers in.
+func (a *Admin) saveAISwitches(w http.ResponseWriter, r *http.Request) {
+	if !readSmallForm(w, r) {
+		return
+	}
+	search, training := r.PostFormValue("ai_search") == "on", r.PostFormValue("ai_training") == "on"
+	cur, err := a.Store.AdminSettings(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if search != cur.AISearch || training != cur.AITraining {
+		if err := a.Store.AdminSetAISwitches(r.Context(), search, training, staffID(r)); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		onOff := func(on bool) string {
+			if on {
+				return "on"
+			}
+			return "off"
+		}
+		if search != cur.AISearch {
+			a.record(r, "setting.ai_search", "setting", "ai_search", "Turned AI search "+onOff(search))
+		}
+		if training != cur.AITraining {
+			a.record(r, "setting.ai_training", "setting", "ai_training", "Turned AI training "+onOff(training))
+		}
+	}
+	a.flash(w, "success", "Saved: robots.txt says so from now on.")
+	a.redirect(w, r, "/admin/settings")
 }
 
 func (a *Admin) settingsPage(w http.ResponseWriter, r *http.Request) {

@@ -56,8 +56,47 @@ func lastMod(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-07
 // Robots serves GET /robots.txt: crawlers may read every page, but not the
 // form handlers under /api/, and the sitemap is named.
 func (h *Handlers) Robots(w http.ResponseWriter, r *http.Request) {
+	search, training := true, true
+	if h.Crawlers != nil {
+		s, t, err := h.Crawlers.AISwitches(r.Context())
+		if err != nil {
+			// The default, as nginx's saved copy is: a passing database fault doesn't shut search engines out.
+			h.Log.Error("robots.txt: the AI crawler switches couldn't be read: both on", "err", err)
+		} else {
+			search, training = s, t
+		}
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprintf(w, "User-agent: *\nDisallow: /api/\n\nSitemap: %s/sitemap.xml\n", h.Config.SiteURL)
+	fmt.Fprint(w, Robots(h.Config.SiteURL, search, training))
+}
+
+// AITrainingBots and AISearchBots are the crawlers the owner's AI switches shut out: the training ones of OpenAI,
+// Anthropic, Google, Apple and Common Crawl, and the search ones of OpenAI, Anthropic and Perplexity. The bots that
+// fetch a page because a person asked (ChatGPT-User, Claude-User, Perplexity-User) are never shut out.
+var (
+	AITrainingBots = []string{"GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot"}
+	AISearchBots   = []string{"OAI-SearchBot", "Claude-SearchBot", "PerplexityBot"}
+)
+
+// Robots is robots.txt: everything but the form handlers for every crawler, then one group shutting each AI bot
+// out that a switch is off for. A bot with its own group ignores the * group (RFC 9309), and Disallow: / leaves it
+// nothing to repeat.
+func Robots(siteURL string, search, training bool) string {
+	var b strings.Builder
+	b.WriteString("User-agent: *\nDisallow: /api/\n")
+	shut := func(bots []string) {
+		for _, bot := range bots {
+			fmt.Fprintf(&b, "\nUser-agent: %s\nDisallow: /\n", bot)
+		}
+	}
+	if !training {
+		shut(AITrainingBots)
+	}
+	if !search {
+		shut(AISearchBots)
+	}
+	fmt.Fprintf(&b, "\nSitemap: %s/sitemap.xml\n", siteURL)
+	return b.String()
 }
 
 var xmlReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")

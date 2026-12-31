@@ -10,6 +10,23 @@ import (
 	"time"
 )
 
+const getAISwitches = `-- name: GetAISwitches :one
+select ai_search_crawlers, ai_training_crawlers from settings
+`
+
+type GetAISwitchesRow struct {
+	AiSearchCrawlers   bool
+	AiTrainingCrawlers bool
+}
+
+// Whether robots.txt lets AI search engines and AI training crawlers in.
+func (q *Queries) GetAISwitches(ctx context.Context) (GetAISwitchesRow, error) {
+	row := q.db.QueryRow(ctx, getAISwitches)
+	var i GetAISwitchesRow
+	err := row.Scan(&i.AiSearchCrawlers, &i.AiTrainingCrawlers)
+	return i, err
+}
+
 const getOfficeEmails = `-- name: GetOfficeEmails :one
 select enquiry_to from settings
 `
@@ -24,23 +41,49 @@ func (q *Queries) GetOfficeEmails(ctx context.Context) ([]string, error) {
 
 const getSettings = `-- name: GetSettings :one
 
-select s.enquiry_to, s.updated_at, coalesce(u.name, '')::text as updated_by
+select s.enquiry_to, s.ai_search_crawlers, s.ai_training_crawlers, s.updated_at,
+       coalesce(u.name, '')::text as updated_by
   from settings s
   left join users u on u.id = s.updated_by
 `
 
 type GetSettingsRow struct {
-	EnquiryTo []string
-	UpdatedAt time.Time
-	UpdatedBy string
+	EnquiryTo          []string
+	AiSearchCrawlers   bool
+	AiTrainingCrawlers bool
+	UpdatedAt          time.Time
+	UpdatedBy          string
 }
 
 // The settings staff change in the admin (settings, one row).
 func (q *Queries) GetSettings(ctx context.Context) (GetSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getSettings)
 	var i GetSettingsRow
-	err := row.Scan(&i.EnquiryTo, &i.UpdatedAt, &i.UpdatedBy)
+	err := row.Scan(
+		&i.EnquiryTo,
+		&i.AiSearchCrawlers,
+		&i.AiTrainingCrawlers,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
 	return i, err
+}
+
+const setAISwitches = `-- name: SetAISwitches :exec
+update settings
+   set ai_search_crawlers = $1, ai_training_crawlers = $2, updated_at = now(),
+       updated_by = $3::uuid
+`
+
+type SetAISwitchesParams struct {
+	AiSearch   bool
+	AiTraining bool
+	UpdatedBy  *string
+}
+
+func (q *Queries) SetAISwitches(ctx context.Context, arg SetAISwitchesParams) error {
+	_, err := q.db.Exec(ctx, setAISwitches, arg.AiSearch, arg.AiTraining, arg.UpdatedBy)
+	return err
 }
 
 const setOfficeEmails = `-- name: SetOfficeEmails :exec

@@ -31,7 +31,7 @@ func TestSettingsPage(t *testing.T) {
 	e.adm.OfficeDefault = "server@example.test"
 	tm := &fakeTestMail{}
 	e.adm.TestMail = tm
-	e.exec("update settings set enquiry_to = '{}', updated_by = null")
+	e.exec("update settings set enquiry_to = '{}', ai_search_crawlers = true, ai_training_crawlers = true, updated_by = null")
 	// The changes made in one transaction share a time, so each is looked for by its words.
 	logged := func(summary string) bool {
 		var n int
@@ -93,5 +93,25 @@ func TestSettingsPage(t *testing.T) {
 	e.do("POST", "/admin/settings/test-email", nil)
 	if strings.Join(tm.to, " ") != "server@example.test" {
 		t.Errorf("test with none set: %v", tm.to)
+	}
+
+	// The AI switches: both on at first; an unticked box turns its kind off, and the change log says which.
+	expect(t, "the switches", e.get("/admin/settings"), 200, "AI search and AI training", `name="ai_search" checked`, `name="ai_training" checked`)
+	if f := flashOf(t, e.do("POST", "/admin/settings/ai", url.Values{"ai_search": {"on"}})); f.Kind != "success" {
+		t.Errorf("saved: %+v", f)
+	}
+	if s, _ := e.store.AdminSettings(ctx); !s.AISearch || s.AITraining {
+		t.Errorf("kept: search %v, training %v", s.AISearch, s.AITraining)
+	}
+	if !logged("Turned AI training off") || logged("Turned AI search on") {
+		t.Error("the change log doesn't say training went off, alone")
+	}
+	expect(t, "shown", e.get("/admin/settings"), 200, `name="ai_search" checked`)
+	if strings.Contains(e.get("/admin/settings").Body.String(), `name="ai_training" checked`) {
+		t.Error("training still shown on")
+	}
+	e.do("POST", "/admin/settings/ai", url.Values{"ai_search": {"on"}, "ai_training": {"on"}})
+	if !logged("Turned AI training on") {
+		t.Error("training back on isn't in the change log")
 	}
 }

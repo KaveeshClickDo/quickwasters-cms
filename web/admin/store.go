@@ -40,6 +40,7 @@ type Store interface {
 	AdminEmails(ctx context.Context, f repository.EmailFilter) (repository.EmailPage, error)
 	AdminSettings(ctx context.Context) (repository.Settings, error)
 	AdminSetOfficeEmails(ctx context.Context, emails []string, by string) error
+	AdminSetAISwitches(ctx context.Context, search, training bool, by string) error
 	AdminUnsentEmails(ctx context.Context) (repository.UnsentEmails, error)
 	AdminRetryEmail(ctx context.Context, number int64, id string) (string, error)
 	AdminRecordPrice(ctx context.Context, number int64, pence int32, userID, note string) (string, error)

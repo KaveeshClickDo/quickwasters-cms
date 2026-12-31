@@ -31,7 +31,7 @@ func SettingsPage(d SettingsData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = PageHeader("Staff", "Settings", "Where the website's forms send their emails.", nil).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = PageHeader("Staff", "Settings", "Where the website's forms send their emails, and what AI crawlers may do.", nil).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -142,7 +142,35 @@ func SettingsPage(d SettingsData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</section></div></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</section><section class=\"card\" aria-labelledby=\"settings-ai\"><div class=\"card-header\"><div><h2 id=\"settings-ai\">AI search and AI training</h2><p>What robots.txt lets AI companies' crawlers do with the site.</p></div></div><form class=\"form-grid card-body\" method=\"post\" action=\"/admin/settings/ai\"><label class=\"check-row full\"><input type=\"checkbox\" name=\"ai_search\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if d.Settings.AISearch {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, " checked")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "> <span><strong>AI search</strong> <small>ChatGPT search, Claude and Perplexity may read the site and show it in their answers, with links. Recommended: on.</small></span></label> <label class=\"check-row full\"><input type=\"checkbox\" name=\"ai_training\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if d.Settings.AITraining {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, " checked")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "> <span><strong>AI training</strong> <small>OpenAI, Anthropic, Google, Apple and Common Crawl may use the site's words to train their models. Off doesn't change Google Search.</small></span></label><p class=\"muted full\">The bots that fetch a page because a person asked for it are never shut out. <a href=\"/robots.txt\" target=\"_blank\" rel=\"noopener\">See robots.txt</a></p>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = SaveActions("Save").Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</form></section></div></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

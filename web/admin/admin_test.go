@@ -155,6 +155,7 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/settings":                              auth.OwnerOnly,
 		"POST /admin/settings/office-emails":               auth.OwnerOnly,
 		"POST /admin/settings/test-email":                  auth.OwnerOnly,
+		"POST /admin/settings/ai":                          auth.OwnerOnly,
 		"POST /admin/enquiries/{number}/emails/{id}/retry": auth.Inbox,
 		"GET /admin/enquiries/{number}":                    auth.Inbox,
 		"POST /admin/enquiries/{number}/status":            auth.Inbox,

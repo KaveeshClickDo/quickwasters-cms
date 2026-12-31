@@ -40,4 +40,21 @@ func TestSettings(t *testing.T) {
 	if got, err := r.OfficeEmails(ctx); err != nil || len(got) != 0 {
 		t.Errorf("back to none: %v %v", got, err)
 	}
+
+	// The AI switches: both on unless turned off.
+	if err := r.AdminSetAISwitches(ctx, true, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if search, training, err := r.AISwitches(ctx); err != nil || !search || !training {
+		t.Errorf("both on: %v %v %v", search, training, err)
+	}
+	if err := r.AdminSetAISwitches(ctx, true, false, staff); err != nil {
+		t.Fatal(err)
+	}
+	if search, training, err := r.AISwitches(ctx); err != nil || !search || training {
+		t.Errorf("training off: %v %v %v", search, training, err)
+	}
+	if s, err := r.AdminSettings(ctx); err != nil || !s.AISearch || s.AITraining || s.UpdatedBy != "Owen Owner" {
+		t.Errorf("settings: %+v %v", s, err)
+	}
 }

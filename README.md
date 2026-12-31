@@ -166,7 +166,11 @@ Each page writes its own search tags:
 The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, every published post not hidden from Google, and every
 category with a published post, each with the date and time its content last changed (`/blog/` and a category: their
 newest post). The website's `/sitemap.xml` lists it next to the sitemap of the website's own pages. `robots.txt` lets
-crawlers read everything but `/api/` and names `/sitemap.xml`.
+crawlers read everything but `/api/` and names `/sitemap.xml`. The owner's AI switches in Settings add one group per
+bot that shuts it out: AI training off for GPTBot, ClaudeBot, Google-Extended, Applebot-Extended and CCBot, AI search
+off for OAI-SearchBot, Claude-SearchBot and PerplexityBot (`web.Robots`). Both are on at first, as before. The bots that
+fetch a page because a person asked are never shut out. When the switches can't be read, both count as on, as nginx's
+saved copy of `robots.txt` (the website's `site/errors/robots.txt`) has it.
 
 A post is a draft until it's published, at a date and time in London time: one that has passed puts it on the site,
 one to come schedules it. A draft or scheduled post is nowhere on the site, not even in the sitemap. Once a minute

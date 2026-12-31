@@ -146,6 +146,9 @@ func NewHandler(d Deps) http.Handler {
 		FormLimit: httpx.NewLimiter(5, 10*time.Minute),
 		Now:       d.Now,
 	}
+	if c, ok := d.Content.(web.CrawlerSettings); ok {
+		h.Crawlers = c
+	}
 	var uploader *services.ImageUploader
 	if d.Store != nil {
 		uploader = &services.ImageUploader{Store: d.Store, MaxFiles: 5, MaxBytes: 5 << 20}
