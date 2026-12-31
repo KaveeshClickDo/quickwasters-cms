@@ -1,8 +1,8 @@
 # quickwasters-cms
 
 The CMS behind quickwasters.co.uk, written in Go with PostgreSQL. It runs the staff admin (`/admin`), the blog pages,
-the form endpoints (`/api/forms/…`), the blog's sitemap (`/sitemap-blog.xml`), `robots.txt` and the redirects for
-old addresses. The rest of the site is plain files in `quickwasters-website`, served by nginx. nginx sends the CMS
+the form endpoints (`/api/forms/…`), the blog's sitemap (`/sitemap-blog.xml`), `robots.txt`, the availability bar
+and the redirects for old addresses. The rest of the site is plain files in `quickwasters-website`, served by nginx. nginx sends the CMS
 every address it has no file for, so visitors never talk to the CMS directly.
 
 ## Run it (development)
@@ -83,7 +83,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the website's forms (`forms.go`), the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
+| `web/` | The public side: blog list, category and post pages, the website's forms (`forms.go`), the blog's sitemap, `robots.txt`, the availability bar's part (`parts.go`), old addresses, 404 and error pages, with their SEO tags and structured data |
 | `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
@@ -171,6 +171,12 @@ bot that shuts it out: AI training off for GPTBot, ClaudeBot, Google-Extended, A
 off for OAI-SearchBot, Claude-SearchBot and PerplexityBot (`web.Robots`). Both are on at first, as before. The bots that
 fetch a page because a person asked are never shut out. When the switches can't be read, both count as on, as nginx's
 saved copy of `robots.txt` (the website's `site/errors/robots.txt`) has it.
+
+The availability bar (`/parts/availability.html`) is a line such as "Next slot: today 2pm to 4pm" that the office or
+the owner puts up in the admin until a time they choose. The website's header part includes it, so nginx asks the CMS
+for it with each page; nginx keeps the address to itself, so it can't be opened from outside. While the bar is up the
+answer is the line, and otherwise empty, so the bar goes by itself on time, with nothing to clear. When the CMS can't
+answer, the page shows no bar.
 
 A post is a draft until it's published, at a date and time in London time: one that has passed puts it on the site,
 one to come schedules it. A draft or scheduled post is nowhere on the site, not even in the sitemap. Once a minute

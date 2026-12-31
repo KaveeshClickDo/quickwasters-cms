@@ -26,6 +26,7 @@ func (a *Admin) routes(t *routeTable) {
 	a.redirectRoutes(t)
 	a.enquiryRoutes(t)
 	a.emailRoutes(t)
+	a.availabilityRoutes(t)
 	a.staffRoutes(t)
 	a.accountRoutes(t)
 	a.changeLogRoutes(t)

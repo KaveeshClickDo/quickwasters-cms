@@ -17,6 +17,7 @@ type Content struct {
 	BlogCats  []repository.BlogCategory
 	Redirects map[string]repository.Redirect // by old address
 	Hits      map[string]int                 // counted by Redirect, by old address
+	Bar       repository.Availability        // the availability bar
 	Err       error
 }
 
@@ -140,3 +141,6 @@ func (f *Content) Sitemap(context.Context) (*repository.SitemapSources, error) {
 	}
 	return s, f.Err
 }
+
+// Availability is the availability bar the test set.
+func (f *Content) Availability(context.Context) (repository.Availability, error) { return f.Bar, f.Err }

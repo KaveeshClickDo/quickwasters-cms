@@ -149,6 +149,9 @@ func NewHandler(d Deps) http.Handler {
 	if c, ok := d.Content.(web.CrawlerSettings); ok {
 		h.Crawlers = c
 	}
+	if b, ok := d.Content.(web.AvailabilitySettings); ok {
+		h.Availability = b
+	}
 	var uploader *services.ImageUploader
 	if d.Store != nil {
 		uploader = &services.ImageUploader{Store: d.Store, MaxFiles: 5, MaxBytes: 5 << 20}
@@ -182,6 +185,7 @@ func NewHandler(d Deps) http.Handler {
 	// The blog's sitemap; the website's /sitemap.xml lists it next to its own.
 	mux.HandleFunc("GET /sitemap-blog.xml", h.BlogSitemap)
 	mux.HandleFunc("GET /robots.txt", h.Robots)
+	mux.HandleFunc("GET /parts/availability.html", h.AvailabilityPart)
 	if key := cfg.IndexNowKey; key != "" {
 		// The IndexNow key, at the site's root, shows the search engines the
 		// notices come from the site. nginx sends a .txt it hasn't got here.

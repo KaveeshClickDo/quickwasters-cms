@@ -19,9 +19,6 @@ templ SettingsPage(d SettingsData) {
 						@FieldSpan("full", "Email addresses", d.OfficeHint(), d.Office.Err("office_emails")) {
 							<textarea name="office_emails" rows="3" maxlength="1000" autocomplete="off" spellcheck="false">{ d.Office.Value("office_emails") }</textarea>
 						}
-						if d.Settings.UpdatedBy != "" {
-							<p class="muted full">Last changed by { d.Settings.UpdatedBy } on { DateTime(d.Settings.UpdatedAt) }.</p>
-						}
 						@SaveActions("Save")
 					</form>
 					if d.CanTest {

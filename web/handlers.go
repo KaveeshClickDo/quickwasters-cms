@@ -29,9 +29,10 @@ type Handlers struct {
 	Private      storage.Private      // keeps the photos and videos sent with them
 	Boroughs     BoroughFinder        // finds a quote's borough from its postcode; nil: no lookup
 	ClientIP     func(*http.Request) string
-	FormLimit    *httpx.Limiter   // forms per address
-	Crawlers     CrawlerSettings  // the AI crawler switches for robots.txt; nil: both on
-	Now          func() time.Time // tests; nil means time.Now
+	FormLimit    *httpx.Limiter       // forms per address
+	Crawlers     CrawlerSettings      // the AI crawler switches for robots.txt; nil: both on
+	Availability AvailabilitySettings // the availability bar; nil: none
+	Now          func() time.Time     // tests; nil means time.Now
 }
 
 // CrawlerSettings says whether robots.txt lets AI search engines and AI training crawlers in (the owner's

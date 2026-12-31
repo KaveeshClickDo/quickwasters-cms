@@ -64,7 +64,7 @@ func TestSettingsPage(t *testing.T) {
 	if !logged("Had the forms' emails sent to Office@example.test, boss@example.test") {
 		t.Errorf("not in the change log: %q", "Had the forms' emails sent to Office@example.test, boss@example.test")
 	}
-	expect(t, "shown", e.get("/admin/settings"), 200, "Office@example.test\nboss@example.test", "Last changed by Ada")
+	expect(t, "shown", e.get("/admin/settings"), 200, "Office@example.test\nboss@example.test")
 
 	// A test email: to the saved addresses, by who asked, and in the change log.
 	w = e.do("POST", "/admin/settings/test-email", nil)

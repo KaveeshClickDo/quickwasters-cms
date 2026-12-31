@@ -312,6 +312,17 @@ func TestRobots(t *testing.T) {
 	}
 }
 
+// The availability bar answers at the address the website's header part includes, while it's up.
+func TestAvailabilityBar(t *testing.T) {
+	data := content()
+	until := time.Now().Add(time.Hour)
+	data.Bar = repository.Availability{Text: "Next slot: today 2pm to 4pm", Until: &until}
+	rec := get(newEnv(t, nil, nil, data).h, "/parts/availability.html")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<p class="qw-availability-text">Next slot: today 2pm to 4pm</p>`) {
+		t.Errorf("= %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 // The IndexNow key is served at the site's root, as IndexNow reads it, once
 // it's set; no other .txt address is.
 func TestIndexNowKeyFile(t *testing.T) {

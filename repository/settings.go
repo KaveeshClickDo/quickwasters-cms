@@ -53,3 +53,30 @@ func (p *Postgres) AISwitches(ctx context.Context) (search, training bool, err e
 func (p *Postgres) AdminSetAISwitches(ctx context.Context, search, training bool, by string) error {
 	return dbErr(p.q.SetAISwitches(ctx, sqlc.SetAISwitchesParams{AiSearch: search, AiTraining: training, UpdatedBy: staffID(by)}))
 }
+
+// Availability is the availability bar at the top of every page, as the office or the owner set it: its words and
+// when it stops showing.
+type Availability struct {
+	Text  string
+	Until *time.Time // nil: no bar
+}
+
+// ShowsAt reports whether the bar shows at t: it has words, and its time hasn't passed.
+func (a Availability) ShowsAt(t time.Time) bool {
+	return a.Text != "" && a.Until != nil && t.Before(*a.Until)
+}
+
+// Availability reads the availability bar.
+func (p *Postgres) Availability(ctx context.Context) (Availability, error) {
+	r, err := p.q.GetAvailability(ctx)
+	if err != nil {
+		return Availability{}, dbErr(err)
+	}
+	return Availability{Text: r.AvailabilityText, Until: r.AvailabilityUntil}, nil
+}
+
+// AdminSetAvailability keeps the availability bar's words and end, and who changed them; no words and no end take it
+// down.
+func (p *Postgres) AdminSetAvailability(ctx context.Context, a Availability, by string) error {
+	return dbErr(p.q.SetAvailability(ctx, sqlc.SetAvailabilityParams{Text: a.Text, Until: a.Until, UpdatedBy: staffID(by)}))
+}

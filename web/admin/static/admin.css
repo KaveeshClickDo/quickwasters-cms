@@ -2336,3 +2336,17 @@ a.file-view:focus-visible {
 .field .money-field input {
   padding-left: 26px;
 }
+
+/* The availability bar's page: the bar as the website shows it. */
+.availability-preview {
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  color: var(--on-primary);
+  background: var(--primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.availability-remove {
+  margin-top: 12px;
+}

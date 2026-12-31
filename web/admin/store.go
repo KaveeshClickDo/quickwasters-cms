@@ -41,6 +41,8 @@ type Store interface {
 	AdminSettings(ctx context.Context) (repository.Settings, error)
 	AdminSetOfficeEmails(ctx context.Context, emails []string, by string) error
 	AdminSetAISwitches(ctx context.Context, search, training bool, by string) error
+	Availability(ctx context.Context) (repository.Availability, error)
+	AdminSetAvailability(ctx context.Context, a repository.Availability, by string) error
 	AdminRedirects(ctx context.Context, f repository.RedirectFilter) (repository.RedirectPage, error)
 	AdminRedirect(ctx context.Context, id string) (repository.AdminRedirect, error)
 	AdminSaveRedirect(ctx context.Context, id string, in repository.RedirectInput) (string, error)

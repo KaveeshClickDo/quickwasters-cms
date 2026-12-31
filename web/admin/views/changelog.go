@@ -94,6 +94,8 @@ func ChangeURL(r repository.AuditRow) string {
 		return "/admin/settings"
 	case "redirect":
 		return "/admin/redirects"
+	case "availability":
+		return "/admin/availability"
 	}
 	return ""
 }

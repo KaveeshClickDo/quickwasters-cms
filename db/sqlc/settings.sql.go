@@ -27,6 +27,23 @@ func (q *Queries) GetAISwitches(ctx context.Context) (GetAISwitchesRow, error) {
 	return i, err
 }
 
+const getAvailability = `-- name: GetAvailability :one
+select availability_text, availability_until from settings
+`
+
+type GetAvailabilityRow struct {
+	AvailabilityText  string
+	AvailabilityUntil *time.Time
+}
+
+// The availability bar: its words and when it ends. No words: no bar.
+func (q *Queries) GetAvailability(ctx context.Context) (GetAvailabilityRow, error) {
+	row := q.db.QueryRow(ctx, getAvailability)
+	var i GetAvailabilityRow
+	err := row.Scan(&i.AvailabilityText, &i.AvailabilityUntil)
+	return i, err
+}
+
 const getOfficeEmails = `-- name: GetOfficeEmails :one
 select enquiry_to from settings
 `
@@ -83,6 +100,24 @@ type SetAISwitchesParams struct {
 
 func (q *Queries) SetAISwitches(ctx context.Context, arg SetAISwitchesParams) error {
 	_, err := q.db.Exec(ctx, setAISwitches, arg.AiSearch, arg.AiTraining, arg.UpdatedBy)
+	return err
+}
+
+const setAvailability = `-- name: SetAvailability :exec
+update settings
+   set availability_text = $1, availability_until = $2::timestamptz, updated_at = now(),
+       updated_by = $3::uuid
+`
+
+type SetAvailabilityParams struct {
+	Text      string
+	Until     *time.Time
+	UpdatedBy *string
+}
+
+// The bar's words and end; none take it down.
+func (q *Queries) SetAvailability(ctx context.Context, arg SetAvailabilityParams) error {
+	_, err := q.db.Exec(ctx, setAvailability, arg.Text, arg.Until, arg.UpdatedBy)
 	return err
 }
 

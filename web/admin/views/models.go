@@ -55,6 +55,7 @@ var Nav = []NavGroup{
 	{"Office", []NavItem{
 		{"/admin/enquiries", "Enquiries", "inbox", CountNewEnquiries, auth.Inbox},
 		{"/admin/emails", "Emails", "mail", "", auth.Inbox},
+		{"/admin/availability", "Availability bar", "calendar", "", auth.Inbox},
 	}},
 	{"Content", []NavItem{
 		{"/admin/blogs", "Blog posts", "book-open", "", auth.Blog},
