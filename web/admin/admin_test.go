@@ -152,6 +152,9 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 
 		"GET /admin/enquiries":                             auth.Inbox,
 		"GET /admin/emails":                                auth.Inbox,
+		"GET /admin/settings":                              auth.OwnerOnly,
+		"POST /admin/settings/office-emails":               auth.OwnerOnly,
+		"POST /admin/settings/test-email":                  auth.OwnerOnly,
 		"POST /admin/enquiries/{number}/emails/{id}/retry": auth.Inbox,
 		"GET /admin/enquiries/{number}":                    auth.Inbox,
 		"POST /admin/enquiries/{number}/status":            auth.Inbox,
@@ -216,7 +219,7 @@ func TestNavFollowsTheRole(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	for role, want := range map[string]string{
-		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Content/Blog posts, Content/Blog categories, Staff/Staff accounts, Staff/Change log",
+		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Content/Blog posts, Content/Blog categories, Staff/Staff accounts, Staff/Change log, Staff/Settings",
 		auth.RoleOffice: "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails",
 		auth.RoleWriter: "Overview/Dashboard, Overview/Your account, Content/Blog posts, Content/Blog categories",
 		auth.RoleCrew:   "Overview/Dashboard, Overview/Your account",

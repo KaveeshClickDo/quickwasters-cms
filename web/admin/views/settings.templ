@@ -1,0 +1,43 @@
+package views
+
+// ---- Settings ---------------------------------------------------------------------
+
+templ SettingsPage(d SettingsData) {
+	<div class="page">
+		@PageHeader("Staff", "Settings", "Where the website's forms send their emails.", nil)
+		<div class="account-grid">
+			<div class="account-col">
+				<section class="card" aria-labelledby="settings-office">
+					<div class="card-header">
+						<div>
+							<h2 id="settings-office">The office's email</h2>
+							<p>Quote requests, contact messages and data requests come here, with every answer.</p>
+						</div>
+					</div>
+					<form class="form-grid card-body" method="post" action="/admin/settings/office-emails">
+						@FormError(d.Office.Error)
+						@FieldSpan("full", "Email addresses", d.OfficeHint(), d.Office.Err("office_emails")) {
+							<textarea name="office_emails" rows="3" maxlength="1000" autocomplete="off" spellcheck="false">{ d.Office.Value("office_emails") }</textarea>
+						}
+						if d.Settings.UpdatedBy != "" {
+							<p class="muted full">Last changed by { d.Settings.UpdatedBy } on { DateTime(d.Settings.UpdatedAt) }.</p>
+						}
+						@SaveActions("Save")
+					</form>
+					if d.CanTest {
+						<form class="card-body settings-test" method="post" action="/admin/settings/test-email">
+							<p>Send a test to the saved addresses, to check the emails arrive. Look in the spam folder too.</p>
+							if d.EmailOff {
+								<p class="callout callout-warning">Emails are switched off on this server, so a test goes nowhere.</p>
+							}
+							<button type="submit" class="btn btn-secondary">
+								@Icon("send", 15)
+								Send a test email
+							</button>
+						</form>
+					}
+				</section>
+			</div>
+		</div>
+	</div>
+}

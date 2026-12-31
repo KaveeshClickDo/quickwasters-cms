@@ -2149,6 +2149,16 @@ a.file-view:focus-visible {
   .change-what { grid-area: what; }
   .change-from { grid-area: from; }
 }
+/* Settings: the test email, under the office's addresses. */
+.settings-test {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  border-top: 1px solid var(--border);
+}
+.settings-test p {
+  margin: 0;
+}
 /* The dashboard's notices about the forms' emails, above the latest enquiries. */
 .dashboard-notices {
   display: grid;

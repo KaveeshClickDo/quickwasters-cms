@@ -66,10 +66,14 @@ type Admin struct {
 	// Staff accounts.
 	StaffMail StaffMailer // emails invites; nil: not set up
 	// EmailOff: emails only go to the log (development), so the owner is shown an invite's link to pass on.
-	EmailOff   bool
-	TwoStepBox *auth.SecretBox  // seals the two-step secrets
-	ResetLimit *httpx.Limiter   // "Forgot your password?" requests, by address and by email; nil: none
-	Now        func() time.Time // nil: time.Now
+	EmailOff bool
+	// Settings: the server's CONTACT_TO_EMAIL, where the forms' emails go when Settings names none, and what emails
+	// a test from there (nil: not set up).
+	OfficeDefault string
+	TestMail      TestMailer
+	TwoStepBox    *auth.SecretBox  // seals the two-step secrets
+	ResetLimit    *httpx.Limiter   // "Forgot your password?" requests, by address and by email; nil: none
+	Now           func() time.Time // nil: time.Now
 
 	assetVersion string
 	routeAccess  map[string]auth.Access // the guarded addresses' roles, for the tests

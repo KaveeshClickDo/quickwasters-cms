@@ -63,6 +63,7 @@ var Nav = []NavGroup{
 	{"Staff", []NavItem{
 		{"/admin/staff", "Staff accounts", "users", "", auth.OwnerOnly},
 		{"/admin/change-log", "Change log", "clock-3", "", auth.OwnerOnly},
+		{"/admin/settings", "Settings", "list-checks", "", auth.OwnerOnly},
 	}},
 }
 

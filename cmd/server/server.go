@@ -84,6 +84,11 @@ func (l enquiryEmails) LogEnquiryEmail(ctx context.Context, e services.SentEmail
 		Subject: e.Subject, Text: e.Text, HTML: e.HTML, Status: e.Status, Error: e.Error, SentBy: e.SentBy, NextAttempt: e.NextAttempt})
 }
 
+// officeEmails reads where the forms' emails go (repository.Postgres).
+type officeEmails interface {
+	OfficeEmails(ctx context.Context) ([]string, error)
+}
+
 // outboxStore gives the email sender (services.Outbox) the database's outbox.
 type outboxStore struct{ repo repository.Outbox }
 
@@ -121,6 +126,16 @@ func NewHandler(d Deps) http.Handler {
 	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log, Now: d.Now}
 	if d.Enquiries != nil {
 		enquiryMail.Emails = enquiryEmails{d.Enquiries}
+	}
+	// Where the forms' emails go, as the owner set it in the admin's Settings.
+	if o, ok := d.Enquiries.(officeEmails); ok {
+		enquiryMail.Office = func(ctx context.Context) []string {
+			a, err := o.OfficeEmails(ctx)
+			if err != nil && d.Log != nil {
+				d.Log.Error("the office's addresses couldn't be read: the server's is used", "err", err)
+			}
+			return a
+		}
 	}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
@@ -198,7 +213,7 @@ func NewHandler(d Deps) http.Handler {
 	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure, Preview: h.BlogPreview,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
 		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now,
-		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox}
+		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox, OfficeDefault: cfg.Contact.ToEmail, TestMail: enquiryMail}
 	if d.IndexNow != nil {
 		adm.IndexNow = d.IndexNow
 	}

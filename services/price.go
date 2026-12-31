@@ -42,7 +42,7 @@ func (s *Enquiries) SendPrice(ctx context.Context, p PriceEmail) error {
 		return err
 	}
 	return s.send(ctx, p.Number, "price", p.SentBy, mail.Message{
-		From: s.From, To: []string{p.Email}, ReplyTo: s.To,
+		From: s.From, To: []string{p.Email}, ReplyTo: s.replyTo(ctx),
 		Subject: PriceSubject(p.Number), HTML: html,
 	})
 }

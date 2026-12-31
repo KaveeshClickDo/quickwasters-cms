@@ -37,13 +37,36 @@ type Enquiry struct {
 // Enquiries sends the emails about an enquiry: every answer to the office (it
 // must go) and a confirmation to the visitor (best effort).
 type Enquiries struct {
-	Mail   mail.Sender
-	To     string
+	Mail mail.Sender
+	To   string // the office's address when Office gives none (the server's CONTACT_TO_EMAIL)
+	// Office gives where the forms' emails go, as the owner set it in the admin; nil or none: To.
+	Office func(ctx context.Context) []string
 	From   string
 	TZ     *time.Location
 	Log    *slog.Logger
 	Emails EmailLog         // keeps each email for the enquiry's history; nil keeps none
 	Now    func() time.Time // nil: time.Now
+}
+
+// office is where the office's emails go: the addresses set in the admin, or To.
+func (s *Enquiries) office(ctx context.Context) []string {
+	if s.Office != nil {
+		if a := s.Office(ctx); len(a) > 0 {
+			return a
+		}
+	}
+	if s.To == "" {
+		return nil
+	}
+	return []string{s.To}
+}
+
+// replyTo is the address a customer's reply goes to: the office's first.
+func (s *Enquiries) replyTo(ctx context.Context) string {
+	if a := s.office(ctx); len(a) > 0 {
+		return a[0]
+	}
+	return ""
 }
 
 func (s *Enquiries) now() time.Time {
@@ -103,7 +126,8 @@ func (s *Enquiries) send(ctx context.Context, number int64, kind, sentBy string,
 // again later (see send). The enquiry is kept already, so a failure here loses
 // nothing: the error says only that the office wasn't told yet.
 func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
-	if s.To == "" || s.From == "" {
+	inbox := s.office(ctx)
+	if len(inbox) == 0 || s.From == "" {
 		return fmt.Errorf("enquiry email is not configured")
 	}
 	if s.TZ != nil {
@@ -114,13 +138,13 @@ func (s *Enquiries) Notify(ctx context.Context, e Enquiry) error {
 		return err
 	}
 	officeErr := s.send(ctx, e.Number, "office", "", mail.Message{
-		From: s.From, To: []string{s.To}, ReplyTo: e.Email,
+		From: s.From, To: inbox, ReplyTo: e.Email,
 		Subject: fmt.Sprintf("%s %d from %s", e.Form, e.Number, e.Name), HTML: office,
 	})
 	receipt, err := EnquiryConfirmationHTML(e)
 	if err == nil {
 		err = s.send(ctx, e.Number, "confirmation", "", mail.Message{
-			From: s.From, To: []string{e.Email}, ReplyTo: s.To,
+			From: s.From, To: []string{e.Email}, ReplyTo: inbox[0],
 			Subject: fmt.Sprintf("We've received your %s (%d)", strings.ToLower(e.Form), e.Number), HTML: receipt,
 		})
 	}

@@ -28,6 +28,7 @@ func (a *Admin) routes(t *routeTable) {
 	a.staffRoutes(t)
 	a.accountRoutes(t)
 	a.changeLogRoutes(t)
+	a.settingsRoutes(t)
 	t.handle("/admin/", auth.AnyStaff, func(w http.ResponseWriter, r *http.Request) {
 		a.page(w, r, "Not found", views.EmptyStateNotFound())
 	})
