@@ -41,7 +41,7 @@ func (s *Enquiries) SendReply(ctx context.Context, p ReplyEmail) error {
 		return err
 	}
 	return s.send(ctx, p.Number, "reply", p.SentBy, mail.Message{
-		From: s.From, To: []string{p.Email}, ReplyTo: s.To,
+		From: s.From, To: []string{p.Email}, ReplyTo: s.replyTo(ctx),
 		Subject: strings.TrimSpace(p.Subject), HTML: html,
 	})
 }

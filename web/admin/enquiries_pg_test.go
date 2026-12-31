@@ -632,6 +632,9 @@ func TestEnquiryEmailsShown(t *testing.T) {
 		if err := e.store.LogEnquiryEmail(ctx, m); err != nil {
 			t.Fatal(err)
 		}
+		// Kept in one transaction, the emails would share a time: each is made older as the next comes, as
+		// separate sends are, so the order they were sent in is the one the page must show.
+		e.exec("update email_outbox o set created_at = o.created_at - interval '1 second' from enquiries q where q.id = o.enquiry_id and q.number = $1", quote)
 	}
 	body := e.get(page).Body.String()
 	var at []int

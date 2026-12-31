@@ -90,3 +90,11 @@ select slug, greatest(content_updated_at, published_at)::timestamptz as last_mod
   from blog_posts
  where status = 'published' and published_at <= now() and not noindex
  order by published_at desc, id;
+
+-- name: CoverFiles :many
+-- The posts' covers that are files of the website (moved from WordPress), for
+-- tools/cover-copies.
+select distinct cover_image_url::text
+  from blog_posts
+ where cover_image_url like '/%'
+ order by 1;

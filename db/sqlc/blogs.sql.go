@@ -43,6 +43,35 @@ func (q *Queries) CountSearchBlogs(ctx context.Context, patterns []string) (int6
 	return count, err
 }
 
+const coverFiles = `-- name: CoverFiles :many
+select distinct cover_image_url::text
+  from blog_posts
+ where cover_image_url like '/%'
+ order by 1
+`
+
+// The posts' covers that are files of the website (moved from WordPress), for
+// tools/cover-copies.
+func (q *Queries) CoverFiles(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, coverFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var cover_image_url string
+		if err := rows.Scan(&cover_image_url); err != nil {
+			return nil, err
+		}
+		items = append(items, cover_image_url)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBlogBySlug = `-- name: GetBlogBySlug :one
 select b.id, b.title, b.slug, b.summary, b.content, b.cover_image_url, b.cover_image_alt,
        b.seo_title, b.meta_description, b.canonical_url, b.noindex, b.structured_data,

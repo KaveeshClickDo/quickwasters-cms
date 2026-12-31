@@ -327,11 +327,18 @@ func (p *Postgres) AdminRecordPrice(ctx context.Context, number int64, pence int
 // AdminAddEnquiryNote adds a note by the staff member userID to an enquiry.
 // EnquiryEmail is one email in an enquiry's history.
 type EnquiryEmail struct {
+	ID                      string
 	Kind, To, Subject, Text string
 	Status, Error           string
 	SentBy                  string // the staff member's name; "" for the emails a form sends, or former staff
 	At                      time.Time
+	Tries                   int       // how many times it was tried
+	NextAttempt             time.Time // when an EmailPending one is tried again
 }
+
+// FromForm reports whether it's one of the emails a form sends (to the office
+// and the customer's copy), which are tried again when they can't be sent.
+func (m EnquiryEmail) FromForm() bool { return m.Kind == "office" || m.Kind == "confirmation" }
 
 // AdminEnquiryEmails lists an enquiry's emails, oldest first.
 func (p *Postgres) AdminEnquiryEmails(ctx context.Context, number int64) ([]EnquiryEmail, error) {
@@ -341,7 +348,8 @@ func (p *Postgres) AdminEnquiryEmails(ctx context.Context, number int64) ([]Enqu
 	}
 	out := make([]EnquiryEmail, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, EnquiryEmail{Kind: r.Kind, To: r.ToAddr, Subject: r.Subject, Text: r.BodyText, Status: r.Status, Error: r.LastError, SentBy: r.SentBy, At: r.CreatedAt})
+		out = append(out, EnquiryEmail{ID: r.ID, Kind: r.Kind, To: r.ToAddr, Subject: r.Subject, Text: r.BodyText, Status: r.Status,
+			Error: r.LastError, SentBy: r.SentBy, At: r.CreatedAt, Tries: int(r.Attempts), NextAttempt: r.NextAttemptAt})
 	}
 	return out, nil
 }

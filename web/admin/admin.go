@@ -66,10 +66,14 @@ type Admin struct {
 	// Staff accounts.
 	StaffMail StaffMailer // emails invites; nil: not set up
 	// EmailOff: emails only go to the log (development), so the owner is shown an invite's link to pass on.
-	EmailOff   bool
-	TwoStepBox *auth.SecretBox  // seals the two-step secrets
-	ResetLimit *httpx.Limiter   // "Forgot your password?" requests, by address and by email; nil: none
-	Now        func() time.Time // nil: time.Now
+	EmailOff bool
+	// Settings: the server's CONTACT_TO_EMAIL, where the forms' emails go when Settings names none, and what emails
+	// a test from there (nil: not set up).
+	OfficeDefault string
+	TestMail      TestMailer
+	TwoStepBox    *auth.SecretBox  // seals the two-step secrets
+	ResetLimit    *httpx.Limiter   // "Forgot your password?" requests, by address and by email; nil: none
+	Now           func() time.Time // nil: time.Now
 
 	assetVersion string
 	routeAccess  map[string]auth.Access // the guarded addresses' roles, for the tests
@@ -158,18 +162,30 @@ func (a *Admin) pageStatus(w http.ResponseWriter, r *http.Request, status int, t
 }
 
 // navCounts are the numbers the sidebar shows beside its links: the new
-// enquiries, for the roles that use the inbox. A failed count leaves the number
+// enquiries, for the roles that use the inbox, and the gallery's photos waiting
+// to be checked, for those who check them. A failed count leaves the number
 // out; the page still opens.
 func (a *Admin) navCounts(r *http.Request) map[string]int {
-	if a.Store == nil || !auth.FromContext(r.Context()).May(auth.Inbox) {
+	u := auth.FromContext(r.Context())
+	if a.Store == nil {
 		return nil
 	}
-	n, err := a.Store.AdminCountNewEnquiries(r.Context())
-	if err != nil {
-		a.log(slog.LevelWarn, "admin: new enquiries count", "err", err)
-		return nil
+	counts := map[string]int{}
+	if u.May(auth.Inbox) {
+		if n, err := a.Store.AdminCountNewEnquiries(r.Context()); err != nil {
+			a.log(slog.LevelWarn, "admin: new enquiries count", "err", err)
+		} else {
+			counts[views.CountNewEnquiries] = n
+		}
 	}
-	return map[string]int{views.CountNewEnquiries: n}
+	if u.May(auth.GalleryCheck) {
+		if n, err := a.Store.AdminCountGalleryDrafts(r.Context()); err != nil {
+			a.log(slog.LevelWarn, "admin: gallery drafts count", "err", err)
+		} else {
+			counts[views.CountGalleryDrafts] = n
+		}
+	}
+	return counts
 }
 
 const (

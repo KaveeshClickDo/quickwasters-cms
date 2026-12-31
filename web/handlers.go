@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -28,8 +29,17 @@ type Handlers struct {
 	Private      storage.Private      // keeps the photos and videos sent with them
 	Boroughs     BoroughFinder        // finds a quote's borough from its postcode; nil: no lookup
 	ClientIP     func(*http.Request) string
-	FormLimit    *httpx.Limiter   // forms per address
-	Now          func() time.Time // tests; nil means time.Now
+	FormLimit    *httpx.Limiter       // forms per address
+	Crawlers     CrawlerSettings      // the AI crawler switches for robots.txt; nil: both on
+	Availability AvailabilitySettings // the availability bar; nil: none
+	GalleryJobs  GallerySource        // the gallery page's jobs; nil: no gallery
+	Now          func() time.Time     // tests; nil means time.Now
+}
+
+// CrawlerSettings says whether robots.txt lets AI search engines and AI training crawlers in (the owner's
+// Settings, repository.Postgres).
+type CrawlerSettings interface {
+	AISwitches(ctx context.Context) (search, training bool, err error)
 }
 
 func (h *Handlers) now() time.Time {

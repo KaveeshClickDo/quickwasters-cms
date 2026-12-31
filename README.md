@@ -1,8 +1,8 @@
 # quickwasters-cms
 
 The CMS behind quickwasters.co.uk, written in Go with PostgreSQL. It runs the staff admin (`/admin`), the blog pages,
-the form endpoints (`/api/forms/…`), the blog's sitemap (`/sitemap-blog.xml`), `robots.txt` and the redirects for
-old addresses. The rest of the site is plain files in `quickwasters-website`, served by nginx. nginx sends the CMS
+the form endpoints (`/api/forms/…`), the blog's sitemap (`/sitemap-blog.xml`), `robots.txt`, the availability bar
+and the redirects for old addresses. The rest of the site is plain files in `quickwasters-website`, served by nginx. nginx sends the CMS
 every address it has no file for, so visitors never talk to the CMS directly.
 
 ## Run it (development)
@@ -83,7 +83,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 |---|---|
 | `main.go`, `cmd/server/` | Start-up, routes and middleware; the `migrate`, `create-admin`, `import-blog` and `import-redirects` commands |
 | `config/` | Reads and checks the settings |
-| `web/` | The public side: blog list, category and post pages, the website's forms (`forms.go`), the blog's sitemap, `robots.txt`, old addresses, 404 and error pages, with their SEO tags and structured data |
+| `web/` | The public side: blog list, category and post pages, the website's forms (`forms.go`), the blog's sitemap, `robots.txt`, the availability bar's part (`parts.go`), old addresses, 404 and error pages, with their SEO tags and structured data |
 | `web/templates/` | The public page templates (`html/template`), in the old site's theme markup: `layout/` is shared, `pages/` has one file per page |
 | `web/admin/` | The staff admin: templ and HTMX (see its README) |
 | `repository/` | All database reads and writes; `fake/` is an in-memory copy for tests |
@@ -101,6 +101,7 @@ the site uses itself (`/blog/`, `/admin/`). In production, the first owner accou
 | `compose.yaml`, `tools/dev/` | Development: PostgreSQL in Docker, and the command that sets up the database and runs the CMS (`go run ./tools/dev`) |
 | `.github/` | CI (`workflows/ci.yml`) and Dependabot |
 | `tools/parity/` | Compares the old and new sites address by address (status, redirects, SEO tags) |
+| `tools/cover-copies/` | Made, once, the smaller copies of the covers moved from WordPress, which the website keeps for the blog's cards |
 | `tools/querylist/`, `internal/querylist/` | Generates the list of queries the start-up check prepares |
 
 ## The website's forms
@@ -110,7 +111,9 @@ The contact (`/contact-us/`), quote (`/quote-price/`) and data request (`/privac
 UK phone numbers and postcodes, and the answers a list offers. A post that passes is kept as an enquiry (the
 `enquiries` table, with every other answer in the form's order) before any email is sent, so nothing is lost if
 sending fails. Then the office gets every answer by email, with replies going to the customer, and the customer gets a
-copy with the enquiry's reference. The quote form's photos and videos are checked by their first bytes (phones' HEIC
+copy with the enquiry's reference. Either email that can't be sent is kept as pending, and the server's sender
+(`services.Outbox`) tries it again, a minute later and then less and less often, 8 tries over about 22 hours, until it
+goes; the admin's sending log, `/admin/emails`, shows what became of each. The quote form's photos and videos are checked by their first bytes (phones' HEIC
 photos and QuickTime videos included) and kept under random names in `PRIVATE_DIR`, in the order they were sent. Nothing public serves that folder: the
 admin shows the files to signed-in staff. The office works the enquiries in the admin's inbox, `/admin/enquiries`
 (`web/admin/README.md`).
@@ -161,10 +164,39 @@ Each page writes its own search tags:
 `/blog/` shows 12 posts a page and a category 10, as the old site did, so the old list addresses
 (`/category/recycling/page/3/`) keep their posts.
 
-The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, every published post not hidden from Google, and every
+A card's picture, and the sidebar's, comes in the size it's shown at (`cardset`): a picture the CMS stores, by its
+WebP variants; a cover moved from WordPress, a file of the website, by the copies made of it once at 640 and 1080
+pixels (`tools/cover-copies`, kept in the website next to each cover), while both are there. A cover with none (a small
+JPEG already) loads as it is, and a post's own page keeps its cover in full.
+
+The gallery (`/gallery/`, then `/gallery/page/2/`) shows the published jobs from the admin's gallery, newest first, 12
+a page, in the blog's look with its banner and the quote box: each job's before and after photos, labelled, with what
+the job was and the area, in words for screen readers and search engines too ("Before: Garden clearance in Camden").
+The photos come as their WebP copies, each named in the srcset by the width it really has, so a narrow photo isn't
+offered as a wide one. While no job is published the gallery is a 404 and out of the sitemap, so no empty page is
+offered to search engines; the website's footer links to it once there are jobs. Its structured data is a
+CollectionPage with its BreadcrumbList, and its share picture the newest job's after photo. No post or redirect may
+start at its address.
+
+The blog's sitemap (`/sitemap-blog.xml`) lists `/blog/`, the gallery once it has jobs, every published post not hidden from Google, and every
 category with a published post, each with the date and time its content last changed (`/blog/` and a category: their
 newest post). The website's `/sitemap.xml` lists it next to the sitemap of the website's own pages. `robots.txt` lets
-crawlers read everything but `/api/` and names `/sitemap.xml`.
+crawlers read everything but `/api/` and names `/sitemap.xml`. The owner's AI switches in Settings add one group per
+bot that shuts it out: AI training off for GPTBot, ClaudeBot, Google-Extended, Applebot-Extended and CCBot, AI search
+off for OAI-SearchBot, Claude-SearchBot and PerplexityBot (`web.Robots`). Both are on at first, as before. The bots that
+fetch a page because a person asked are never shut out. When the switches can't be read, both count as on, as nginx's
+saved copy of `robots.txt` (the website's `site/errors/robots.txt`) has it.
+
+The gallery's photos of jobs are uploaded in the admin (`/admin/gallery`): the crew upload them from a phone, and each
+waits as a draft until the office or the owner checks it and publishes it. They're kept like the blog's pictures, in
+the `media` table and the public store (`public/images/gallery/`), upright, without their metadata, with their WebP
+copies.
+
+The availability bar (`/parts/availability.html`) is a line such as "Next slot: today 2pm to 4pm" that the office or
+the owner puts up in the admin until a time they choose. The website's header part includes it, so nginx asks the CMS
+for it with each page; nginx keeps the address to itself, so it can't be opened from outside. While the bar is up the
+answer is the line, and otherwise empty, so the bar goes by itself on time, with nothing to clear. When the CMS can't
+answer, the page shows no bar.
 
 A post is a draft until it's published, at a date and time in London time: one that has passed puts it on the site,
 one to come schedules it. A draft or scheduled post is nowhere on the site, not even in the sitemap. Once a minute
@@ -189,6 +221,8 @@ address on in one hop before it shows the 404 page (`web/redirects.go`), in this
 - a page written another way gets a 301 to it: without its final slash (`/blog`), in capitals (`/House-Clearance/`),
   or a post under `/blog/` (`/blog/post-name/`). Only when the page is there: a post, a list page, or a page of the
   website, found in `SITE_DIR`.
+
+The owner sees and changes the rules in the admin's Redirects (`web/admin/README.md`), with their hits and last hit.
 
 ## Generated code
 The generated Go is committed. After changing an `.sql` file in `db/queries/` or `db/migrations/`, run:

@@ -1,0 +1,60 @@
+package views
+
+// ---- The availability bar ---------------------------------------------------------
+
+templ AvailabilityPage(d AvailabilityData) {
+	<div class="page">
+		@PageHeader("Office", "Availability bar", "A line at the top of every page of the website, such as “Next slot: today 2pm to 4pm”. It goes by itself when its time ends.", nil)
+		<div class="account-grid">
+			<div class="account-col">
+				<section class="card" aria-labelledby="bar-now">
+					<div class="card-header">
+						<div>
+							<h2 id="bar-now">On the website now</h2>
+						</div>
+					</div>
+					<div class="card-body">
+						if d.Showing() {
+							<p class="availability-preview">{ d.Bar.Text }</p>
+							<p class="muted">Showing until { AvailabilityEnd(*d.Bar.Until, d.Now) }.</p>
+							<form class="availability-remove" method="post" action="/admin/availability/remove">
+								<button type="submit" class="btn btn-secondary">
+									@Icon("eye-off", 15)
+									Take it down now
+								</button>
+							</form>
+						} else if d.Ended() {
+							<p class="muted">No bar: the last one ended at { DateTime(*d.Bar.Until) }.</p>
+						} else {
+							<p class="muted">No bar is up.</p>
+						}
+					</div>
+				</section>
+				<section class="card" aria-labelledby="bar-put-up">
+					<div class="card-header">
+						<div>
+							<h2 id="bar-put-up">
+								if d.Showing() {
+									Change it
+								} else {
+									Put it up
+								}
+							</h2>
+							<p>It shows on every page straight away, and until the time you choose.</p>
+						</div>
+					</div>
+					<form class="form-grid card-body" method="post" action="/admin/availability">
+						@FormError(d.Form.Error)
+						@FieldSpan("full", "What it says", "One short line, up to 90 characters, such as: Next slot: today 2pm to 4pm.", d.Form.Err("text")) {
+							<input type="text" name="text" maxlength="90" required autocomplete="off" value={ d.Form.Value("text") }/>
+						}
+						@FieldSpan("full", "Shows until", "London time, within the next 7 days.", d.Form.Err("until")) {
+							<input type="datetime-local" name="until" required min={ d.Min } max={ d.Max } value={ d.Form.Value("until") }/>
+						}
+						@SaveActions("Show the bar")
+					</form>
+				</section>
+			</div>
+		</div>
+	</div>
+}

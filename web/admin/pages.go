@@ -23,10 +23,15 @@ func (a *Admin) routes(t *routeTable) {
 	c.res.register(a, t, auth.Blog)
 
 	a.blogRoutes(t)
+	a.redirectRoutes(t)
+	a.galleryRoutes(t)
 	a.enquiryRoutes(t)
+	a.emailRoutes(t)
+	a.availabilityRoutes(t)
 	a.staffRoutes(t)
 	a.accountRoutes(t)
 	a.changeLogRoutes(t)
+	a.settingsRoutes(t)
 	t.handle("/admin/", auth.AnyStaff, func(w http.ResponseWriter, r *http.Request) {
 		a.page(w, r, "Not found", views.EmptyStateNotFound())
 	})
@@ -44,7 +49,16 @@ func listData(r *http.Request, shown, total int, singular, plural string) views.
 // number of staff accounts.
 func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 	u := auth.FromContext(r.Context())
-	d := views.DashboardData{Inbox: u.May(auth.Inbox), Blog: u.May(auth.Blog), Staff: u.May(auth.OwnerOnly)}
+	d := views.DashboardData{Inbox: u.May(auth.Inbox), Blog: u.May(auth.Blog), Staff: u.May(auth.OwnerOnly), Gallery: u.May(auth.GalleryCheck)}
+	d.Upload = u.May(auth.Gallery) && !d.Gallery
+	if d.Gallery {
+		n, err := a.Store.AdminCountGalleryDrafts(r.Context())
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		d.GalleryDrafts = n
+	}
 	if d.Inbox || d.Blog || d.Staff {
 		counts, err := a.Store.AdminCounts(r.Context())
 		if err != nil {
@@ -60,6 +74,10 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Latest = latest.Rows
+		if d.Emails, err = a.Store.AdminUnsentEmails(r.Context()); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	a.page(w, r, "Dashboard", views.Dashboard(d))
 }

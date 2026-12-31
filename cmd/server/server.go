@@ -61,7 +61,8 @@ type Deps struct {
 // for every visitor. Only 200 responses are stored, so an unknown address
 // never fills the cache.
 func cachedPaths(path string) bool {
-	if path == "/sitemap-blog.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") {
+	if path == "/sitemap-blog.xml" || path == "/blog/" || strings.HasPrefix(path, "/blog/page/") || strings.HasPrefix(path, "/category/") ||
+		strings.HasPrefix(path, "/gallery/page/") {
 		return true
 	}
 	// A post: "/post-name/".
@@ -71,7 +72,7 @@ func cachedPaths(path string) bool {
 
 // Templates loads the public page templates with the application's functions.
 func Templates(cfg *config.Config, log *slog.Logger) (*web.Views, error) {
-	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()}
+	images := web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix(), SiteDir: cfg.SiteDir}
 	return web.NewViews(cfg.TemplateDir, web.Funcs(cfg.Timezone, images), log)
 }
 
@@ -81,7 +82,36 @@ type enquiryEmails struct{ store repository.Enquiries }
 
 func (l enquiryEmails) LogEnquiryEmail(ctx context.Context, e services.SentEmail) error {
 	return l.store.LogEnquiryEmail(ctx, repository.EnquiryEmailIn{Number: e.Number, Kind: e.Kind, To: e.To, ReplyTo: e.ReplyTo,
-		Subject: e.Subject, Text: e.Text, HTML: e.HTML, Status: e.Status, Error: e.Error, SentBy: e.SentBy})
+		Subject: e.Subject, Text: e.Text, HTML: e.HTML, Status: e.Status, Error: e.Error, SentBy: e.SentBy, NextAttempt: e.NextAttempt})
+}
+
+// officeEmails reads where the forms' emails go (repository.Postgres).
+type officeEmails interface {
+	OfficeEmails(ctx context.Context) ([]string, error)
+}
+
+// outboxStore gives the email sender (services.Outbox) the database's outbox.
+type outboxStore struct{ repo repository.Outbox }
+
+func (s outboxStore) DueEmails(ctx context.Context, limit int) ([]services.OutboxEmail, error) {
+	rs, err := s.repo.DueEmails(ctx, limit)
+	out := make([]services.OutboxEmail, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, services.OutboxEmail{ID: r.ID, Kind: r.Kind, To: r.To, ReplyTo: r.ReplyTo, Subject: r.Subject, HTML: r.HTML, Tries: r.Tries})
+	}
+	return out, err
+}
+
+func (s outboxStore) EmailSent(ctx context.Context, id string) error {
+	return s.repo.EmailSent(ctx, id)
+}
+
+func (s outboxStore) EmailNotSent(ctx context.Context, id, reason string, next time.Time, giveUp bool) error {
+	return s.repo.EmailNotSent(ctx, id, reason, next, giveUp)
+}
+
+func (s outboxStore) EmailSkipped(ctx context.Context, id string) error {
+	return s.repo.EmailSkipped(ctx, id)
 }
 
 // NewHandler builds the router with its middleware.
@@ -94,18 +124,37 @@ func NewHandler(d Deps) http.Handler {
 	sessions := &auth.Sessions{Store: d.Accounts, Secure: secure, ClientIP: clientIP, Now: d.Now, Log: d.Log}
 	// Enquiries' emails: the forms' to the office and the customer, and the
 	// prices the office sends from the inbox.
-	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log}
+	enquiryMail := &services.Enquiries{Mail: d.Mail, To: cfg.Contact.ToEmail, From: cfg.Contact.FromEmail, TZ: cfg.Timezone, Log: d.Log, Now: d.Now}
 	if d.Enquiries != nil {
 		enquiryMail.Emails = enquiryEmails{d.Enquiries}
 	}
+	// Where the forms' emails go, as the owner set it in the admin's Settings.
+	if o, ok := d.Enquiries.(officeEmails); ok {
+		enquiryMail.Office = func(ctx context.Context) []string {
+			a, err := o.OfficeEmails(ctx)
+			if err != nil && d.Log != nil {
+				d.Log.Error("the office's addresses couldn't be read: the server's is used", "err", err)
+			}
+			return a
+		}
+	}
 	h := &web.Handlers{
 		Config: cfg, Views: d.Views, Content: d.Content, Log: d.Log,
-		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix()},
+		Images: web.ImageVariants{Enabled: cfg.Storage.ImageVariants, Prefix: cfg.ImagePrefix(), SiteDir: cfg.SiteDir},
 		Secret: d.Secret, ClientIP: clientIP,
 		Enquiries:    enquiryMail,
 		EnquiryStore: d.Enquiries, Private: d.Private, Boroughs: d.Boroughs,
 		FormLimit: httpx.NewLimiter(5, 10*time.Minute),
 		Now:       d.Now,
+	}
+	if c, ok := d.Content.(web.CrawlerSettings); ok {
+		h.Crawlers = c
+	}
+	if b, ok := d.Content.(web.AvailabilitySettings); ok {
+		h.Availability = b
+	}
+	if g, ok := d.Content.(web.GallerySource); ok {
+		h.GalleryJobs = g
 	}
 	var uploader *services.ImageUploader
 	if d.Store != nil {
@@ -131,15 +180,18 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /blog/page/{n}/{$}", h.Blogs)
 	mux.HandleFunc("GET /category/{slug}/{$}", h.BlogCategory)
 	mux.HandleFunc("GET /category/{slug}/page/{n}/{$}", h.BlogCategory)
+	mux.HandleFunc("GET /gallery/{$}", h.Gallery)
+	mux.HandleFunc("GET /gallery/page/{n}/{$}", h.Gallery)
 	// The same addresses without their final slash go to the fallback, which
 	// adds the slash (301) only when the page is there. Left to the router,
 	// they would get a 307 to a page that may not be there.
-	for _, pattern := range []string{"GET /blog", "GET /blog/page/{n}", "GET /category/{slug}", "GET /category/{slug}/page/{n}"} {
+	for _, pattern := range []string{"GET /blog", "GET /blog/page/{n}", "GET /category/{slug}", "GET /category/{slug}/page/{n}", "GET /gallery", "GET /gallery/page/{n}"} {
 		mux.HandleFunc(pattern, h.Fallback)
 	}
 	// The blog's sitemap; the website's /sitemap.xml lists it next to its own.
 	mux.HandleFunc("GET /sitemap-blog.xml", h.BlogSitemap)
 	mux.HandleFunc("GET /robots.txt", h.Robots)
+	mux.HandleFunc("GET /parts/availability.html", h.AvailabilityPart)
 	if key := cfg.IndexNowKey; key != "" {
 		// The IndexNow key, at the site's root, shows the search engines the
 		// notices come from the site. nginx sends a .txt it hasn't got here.
@@ -174,7 +226,7 @@ func NewHandler(d Deps) http.Handler {
 	adm := &admin.Admin{Store: d.AdminStore, Uploader: uploader, Files: d.Store, Cache: purger{d.Cache}, Prices: enquiryMail, Private: d.Private, Log: d.Log, Secure: secure, Preview: h.BlogPreview,
 		SiteDir: cfg.SiteDir, Sessions: sessions, Accounts: d.Accounts, LoginLimit: httpx.NewLimiter(10, 15*time.Minute), ClientIP: clientIP,
 		StaffMail: &services.StaffMail{Mail: d.Mail, From: cfg.Contact.FromEmail, SiteURL: cfg.SiteURL, TZ: cfg.Timezone}, EmailOff: emailOff, Now: d.Now,
-		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox}
+		ResetLimit: httpx.NewLimiter(5, time.Hour), TwoStepBox: twoStepBox, OfficeDefault: cfg.Contact.ToEmail, TestMail: enquiryMail}
 	if d.IndexNow != nil {
 		adm.IndexNow = d.IndexNow
 	}
@@ -306,6 +358,8 @@ func Run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go watchSchedule(ctx, repo, pageCache.Purge, notify, log)
+	// The forms' emails that couldn't be sent, tried again for about a day.
+	go (&services.Outbox{Store: outboxStore{repo}, Mail: sender, From: cfg.Contact.FromEmail, Log: log}).Run(ctx)
 	if notices != nil {
 		go notices.Run(ctx, indexnow.Settle)
 	}

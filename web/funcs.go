@@ -4,6 +4,9 @@ import (
 	"errors"
 	"html/template"
 	"math"
+	"os"
+	"path"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -28,6 +31,7 @@ import (
 //	localdate t layout         -> t in the site's time zone, formatted
 //	dateord t                  -> "January 2nd, 2006" in the site's time zone
 //	imgset url                 -> srcset of the image's WebP variants, or "" when it has none
+//	cardset url                -> the same, or for a cover that is a file of the website its copies for the cards
 func Funcs(tz *time.Location, images ImageVariants) template.FuncMap {
 	if tz == nil {
 		tz = time.UTC
@@ -74,7 +78,8 @@ func Funcs(tz *time.Location, images ImageVariants) template.FuncMap {
 			t = t.In(tz)
 			return t.Format("January ") + ordinal(t.Day()) + t.Format(", 2006")
 		},
-		"imgset": images.Srcset,
+		"imgset":  images.Srcset,
+		"cardset": images.CardSrcset,
 		// The blog's icons (icons.go): one by name, or a category's.
 		"icon":    func(name string) template.HTML { return blogIcons[name] },
 		"caticon": categoryIcon,
@@ -121,6 +126,7 @@ func money(v float64) string {
 type ImageVariants struct {
 	Enabled bool
 	Prefix  string // only URLs under this prefix have variants (the storage's public URL)
+	SiteDir string // the website's site/ folder, where the covers moved from WordPress have their copies
 }
 
 // VariantWidths are the widths every stored image is resized to.
@@ -152,4 +158,29 @@ func ordinal(n int) string {
 		}
 	}
 	return strconv.Itoa(n) + suffix
+}
+
+// CoverCopyWidths are the widths of the copies made of the covers that are files of the website (the covers moved
+// from WordPress), by tools/cover-copies: <cover>.w640.webp and <cover>.w1080.webp, next to each in site/.
+var CoverCopyWidths = []int{640, 1080}
+
+// CardSrcset is the srcset of a blog card's or the sidebar's picture: the variants of a picture the CMS stores, as
+// Srcset has them, or, for a cover that is a file of the website, its copies when the website has both; "" otherwise.
+// The post's own page keeps the cover in full (Srcset).
+func (v ImageVariants) CardSrcset(url string) string {
+	if set := v.Srcset(url); set != "" {
+		return set
+	}
+	if v.SiteDir == "" || !strings.HasPrefix(url, "/") || strings.HasPrefix(url, "//") || path.Clean(url) != url || strings.ContainsAny(url, "?#\\") {
+		return ""
+	}
+	parts := make([]string, 0, len(CoverCopyWidths))
+	for _, w := range CoverCopyWidths {
+		name := url + ".w" + strconv.Itoa(w) + ".webp"
+		if st, err := os.Stat(filepath.Join(v.SiteDir, filepath.FromSlash(name))); err != nil || !st.Mode().IsRegular() {
+			return ""
+		}
+		parts = append(parts, name+" "+strconv.Itoa(w)+"w")
+	}
+	return strings.Join(parts, ", ")
 }

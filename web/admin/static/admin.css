@@ -2149,6 +2149,66 @@ a.file-view:focus-visible {
   .change-what { grid-area: what; }
   .change-from { grid-area: from; }
 }
+/* Settings: a switch with its name and what it does. */
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.check-row input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.check-row strong {
+  display: block;
+  font-size: 14px;
+}
+.check-row small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+/* Settings: the test email, under the office's addresses. */
+.settings-test {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  border-top: 1px solid var(--border);
+}
+.settings-test p {
+  margin: 0;
+}
+/* The dashboard's notices about the forms' emails, above the latest enquiries. */
+.dashboard-notices {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.dashboard-notices .callout {
+  margin-top: 0;
+}
+/* The sending log (/admin/emails): the change log's table, with what became of each email last. */
+.email-table .change-what strong,
+.email-table .change-what small {
+  display: block;
+}
+.email-table .change-what small {
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.email-outcome form,
+.email-retry {
+  margin-top: 6px;
+}
+@media (max-width: 780px) {
+  .email-outcome { grid-area: from; }
+}
 /* The staff screen. On phones each account is a card: the name and the role,
    the status and the last sign-in, then the buttons. */
 .staff-you {
@@ -2275,4 +2335,107 @@ a.file-view:focus-visible {
 }
 .field .money-field input {
   padding-left: 26px;
+}
+
+/* The availability bar's page: the bar as the website shows it. */
+.availability-preview {
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  color: var(--on-primary);
+  background: var(--primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.availability-remove {
+  margin-top: 12px;
+}
+
+/* The gallery: each job as a card with its after photo, and a job's page with its photos side by side. */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gallery-card a {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: inherit;
+  background: var(--surface);
+  text-decoration: none;
+}
+.gallery-card a:hover,
+.gallery-card a:focus-visible {
+  border-color: var(--border-strong);
+}
+.gallery-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--surface-3);
+}
+.gallery-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+.gallery-card-body small {
+  color: var(--text-3);
+}
+.gallery-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.gallery-item {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.gallery-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.gallery-photos figure {
+  margin: 0;
+}
+.gallery-photos img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  background: var(--surface-3);
+}
+.gallery-photos figcaption {
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.gallery-publish,
+.gallery-delete {
+  margin-top: 12px;
+}
+.dashboard-upload {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 860px) {
+  .gallery-item {
+    grid-template-columns: 1fr;
+  }
 }

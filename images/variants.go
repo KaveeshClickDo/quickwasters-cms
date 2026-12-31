@@ -62,7 +62,10 @@ func IsVariant(name string) bool {
 }
 
 // Make decodes an image and encodes every variant width.
-func Make(r io.Reader) ([]Variant, error) {
+func Make(r io.Reader) ([]Variant, error) { return MakeWidths(r, Widths) }
+
+// MakeWidths decodes an image and encodes the given widths, smallest first, as Make does.
+func MakeWidths(r io.Reader, widths []int) ([]Variant, error) {
 	raw, err := io.ReadAll(io.LimitReader(r, 40<<20))
 	if err != nil {
 		return nil, err
@@ -78,8 +81,8 @@ func Make(r io.Reader) ([]Variant, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Variant, 0, len(Widths))
-	for _, w := range Widths {
+	out := make([]Variant, 0, len(widths))
+	for _, w := range widths {
 		img := src
 		if b := src.Bounds(); b.Dx() > w {
 			h := max(1, b.Dy()*w/b.Dx())

@@ -1,0 +1,73 @@
+package views
+
+// ---- The sending log ------------------------------------------------------------
+
+templ EmailsPage(d EmailsData) {
+	<div class="page">
+		@PageHeader("Office", "Emails", "Every email sent about an enquiry, newest first. A form's email that couldn't be sent is tried again for about a day.", nil)
+		<div class="toolbar">
+			@FilterForm("/admin/emails") {
+				@StatusFilter("status", d.Status, "Every status", EmailStatuses)
+				@StatusFilter("kind", d.Kind, "Every kind", EmailKinds)
+			}
+			<span class="toolbar-count" id="result-count">{ d.Count }</span>
+		</div>
+		@Results(d.Path, "data-card") {
+			if len(d.Rows) == 0 {
+				if d.Filtered() || d.Page > 1 {
+					@EmptyState("mail", "No matches", "Try another status or kind.")
+				} else {
+					@EmptyState("mail", "No emails yet", "The emails the forms and the inbox send appear here.")
+				}
+			} else {
+				// On phones each row is a card (admin.css), kept a table for screen readers.
+				<table class="change-table email-table" role="table">
+					<thead role="rowgroup">
+						<tr role="row"><th role="columnheader">When</th><th role="columnheader">Email</th><th role="columnheader">To</th><th role="columnheader">What became of it</th></tr>
+					</thead>
+					<tbody role="rowgroup">
+						for _, m := range d.Rows {
+							<tr role="row">
+								<td role="cell" class="nowrap change-when">
+									{ Day(m.At) }
+									<small>{ Clock(m.At) }</small>
+								</td>
+								<td role="cell" class="change-what">
+									<strong>{ EmailKindLabel(m.Kind) }</strong>
+									<a href={ templ.SafeURL(EnquiryURL(m.Number)) }>{ m.Subject }</a>
+									if m.SentBy != "" {
+										<small>Sent by { m.SentBy }</small>
+									}
+								</td>
+								<td role="cell" class="change-who">{ m.To }</td>
+								<td role="cell" class="email-outcome">
+									if tone, label := EmailStatusBadge(m.Status); label != "" {
+										@Badge(tone, label)
+									} else {
+										<span class="muted">Sent</span>
+									}
+									if p := EmailProblem(m.Status, m.Error, m.FromForm(), m.Tries, m.NextAttempt); p != "" {
+										<p class="email-problem">{ p }</p>
+									}
+									if CanRetry(m.FromForm(), m.Status) {
+										<form method="post" action={ templ.SafeURL(EnquiryURL(m.Number) + "/emails/" + m.ID + "/retry") }>
+											<input type="hidden" name="from" value="log"/>
+											<input type="hidden" name="back" value={ d.Path }/>
+											<button type="submit" class="btn btn-secondary btn-sm">
+												@Icon("rotate-ccw", 14)
+												Try again now
+											</button>
+										</form>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+				if d.Pages > 1 {
+					@Pager("Pages of the sending log", d.Page, d.Pages, d.PageURL)
+				}
+			}
+		}
+	</div>
+}

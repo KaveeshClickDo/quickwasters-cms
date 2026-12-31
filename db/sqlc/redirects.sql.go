@@ -7,7 +7,257 @@ package sqlc
 
 import (
 	"context"
+	"time"
 )
+
+const adminCountRedirects = `-- name: AdminCountRedirects :one
+select count(*)::int
+  from redirects
+ where ($1::text is null
+        or strpos(lower(from_path), lower($1::text)) > 0
+        or strpos(lower(to_url), lower($1::text)) > 0
+        or strpos(lower(note), lower($1::text)) > 0)
+   and ($2::text is null
+        or ($2::text = 'on' and enabled and status <> 410)
+        or ($2::text = 'gone' and enabled and status = 410)
+        or ($2::text = 'off' and not enabled))
+`
+
+type AdminCountRedirectsParams struct {
+	Q     *string
+	State *string
+}
+
+func (q *Queries) AdminCountRedirects(ctx context.Context, arg AdminCountRedirectsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, adminCountRedirects, arg.Q, arg.State)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminCreateRedirect = `-- name: AdminCreateRedirect :one
+insert into redirects (from_path, to_url, status, enabled, note)
+values ($1, $2, $3, $4, $5)
+returning id
+`
+
+type AdminCreateRedirectParams struct {
+	FromPath string
+	ToUrl    string
+	Status   int16
+	Enabled  bool
+	Note     string
+}
+
+func (q *Queries) AdminCreateRedirect(ctx context.Context, arg AdminCreateRedirectParams) (string, error) {
+	row := q.db.QueryRow(ctx, adminCreateRedirect,
+		arg.FromPath,
+		arg.ToUrl,
+		arg.Status,
+		arg.Enabled,
+		arg.Note,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const adminDeleteRedirect = `-- name: AdminDeleteRedirect :execrows
+delete from redirects where id = $1
+`
+
+func (q *Queries) AdminDeleteRedirect(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, adminDeleteRedirect, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adminGetRedirect = `-- name: AdminGetRedirect :one
+select id, from_path, to_url, status, enabled, hits, last_hit_at, note, updated_at
+  from redirects where id = $1
+`
+
+type AdminGetRedirectRow struct {
+	ID        string
+	FromPath  string
+	ToUrl     string
+	Status    int16
+	Enabled   bool
+	Hits      int64
+	LastHitAt *time.Time
+	Note      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) AdminGetRedirect(ctx context.Context, id string) (AdminGetRedirectRow, error) {
+	row := q.db.QueryRow(ctx, adminGetRedirect, id)
+	var i AdminGetRedirectRow
+	err := row.Scan(
+		&i.ID,
+		&i.FromPath,
+		&i.ToUrl,
+		&i.Status,
+		&i.Enabled,
+		&i.Hits,
+		&i.LastHitAt,
+		&i.Note,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const adminListRedirects = `-- name: AdminListRedirects :many
+
+select id, from_path, to_url, status, enabled, hits, last_hit_at, note, updated_at
+  from redirects
+ where ($1::text is null
+        or strpos(lower(from_path), lower($1::text)) > 0
+        or strpos(lower(to_url), lower($1::text)) > 0
+        or strpos(lower(note), lower($1::text)) > 0)
+   and ($2::text is null
+        or ($2::text = 'on' and enabled and status <> 410)
+        or ($2::text = 'gone' and enabled and status = 410)
+        or ($2::text = 'off' and not enabled))
+ order by hits desc, lower(from_path), id
+ limit $3::int offset $4::int
+`
+
+type AdminListRedirectsParams struct {
+	Q     *string
+	State *string
+	Lim   int32
+	Off   int32
+}
+
+type AdminListRedirectsRow struct {
+	ID        string
+	FromPath  string
+	ToUrl     string
+	Status    int16
+	Enabled   bool
+	Hits      int64
+	LastHitAt *time.Time
+	Note      string
+	UpdatedAt time.Time
+}
+
+// ---- The admin's redirects screen ---------------------------------------------
+// One page of the rules, the most used first: every rule, or those whose
+// addresses or note hold q, and one state's (on, off, gone).
+func (q *Queries) AdminListRedirects(ctx context.Context, arg AdminListRedirectsParams) ([]AdminListRedirectsRow, error) {
+	rows, err := q.db.Query(ctx, adminListRedirects,
+		arg.Q,
+		arg.State,
+		arg.Lim,
+		arg.Off,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListRedirectsRow{}
+	for rows.Next() {
+		var i AdminListRedirectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FromPath,
+			&i.ToUrl,
+			&i.Status,
+			&i.Enabled,
+			&i.Hits,
+			&i.LastHitAt,
+			&i.Note,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminPostOrCategoryAt = `-- name: AdminPostOrCategoryAt :one
+select (exists(select 1 from blog_posts where '/' || slug || '/' = lower($1::text))
+        or exists(select 1 from blog_categories where '/category/' || slug || '/' = lower($1::text)))::bool
+`
+
+// Whether a blog post or a category lives at an address, so no rule may start there.
+func (q *Queries) AdminPostOrCategoryAt(ctx context.Context, path string) (bool, error) {
+	row := q.db.QueryRow(ctx, adminPostOrCategoryAt, path)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const adminRedirectClash = `-- name: AdminRedirectClash :one
+select coalesce((select r.from_path from redirects r
+                  where lower(r.from_path) = lower($1::text) and r.id::text <> $2::text
+                  limit 1), '')::text as same_start,
+       exists(select 1 from redirects r
+               where lower(r.from_path) = lower($3::text) and r.id::text <> $2::text)::bool as target_starts_one,
+       exists(select 1 from redirects r
+               where r.status <> 410 and lower(r.to_url) = lower($1::text) and r.id::text <> $2::text)::bool as start_is_a_target
+`
+
+type AdminRedirectClashParams struct {
+	FromPath string
+	Except   string
+	ToUrl    string
+}
+
+type AdminRedirectClashRow struct {
+	SameStart       string
+	TargetStartsOne bool
+	StartIsATarget  bool
+}
+
+// What a rule's addresses are to the other rules: another rule that starts at
+// its start in any case, whether its target is where another rule starts
+// (two hops), and whether another rule leads to its start (two hops the other
+// way). except is the rule itself, when it's being changed.
+func (q *Queries) AdminRedirectClash(ctx context.Context, arg AdminRedirectClashParams) (AdminRedirectClashRow, error) {
+	row := q.db.QueryRow(ctx, adminRedirectClash, arg.FromPath, arg.Except, arg.ToUrl)
+	var i AdminRedirectClashRow
+	err := row.Scan(&i.SameStart, &i.TargetStartsOne, &i.StartIsATarget)
+	return i, err
+}
+
+const adminUpdateRedirect = `-- name: AdminUpdateRedirect :execrows
+update redirects
+   set from_path = $1, to_url = $2, status = $3,
+       enabled = $4, note = $5, updated_at = now()
+ where id = $6
+`
+
+type AdminUpdateRedirectParams struct {
+	FromPath string
+	ToUrl    string
+	Status   int16
+	Enabled  bool
+	Note     string
+	ID       string
+}
+
+// A rule changed keeps its hits.
+func (q *Queries) AdminUpdateRedirect(ctx context.Context, arg AdminUpdateRedirectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adminUpdateRedirect,
+		arg.FromPath,
+		arg.ToUrl,
+		arg.Status,
+		arg.Enabled,
+		arg.Note,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const hitRedirect = `-- name: HitRedirect :one
 update redirects

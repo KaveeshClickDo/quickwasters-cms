@@ -18,7 +18,7 @@
      category to show, when not the post's own) and Sub, set when the cards sit
      under an H2 of their own. */}}
 {{define "blog-card"}}{{$c := .Card}}<article class="qw-blog-card">
-<a class="qw-blog-card-media" href="/{{$c.Slug}}/" tabindex="-1" aria-hidden="true">{{with $c.ImageURL}}<img src="{{.}}" alt="" loading="lazy" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="(max-width: 560px) 92vw, (max-width: 999px) 46vw, 360px"{{end}}>{{end}}<span class="qw-blog-card-badge">{{or .Badge $c.CategoryName "Blog"}}</span></a>
+<a class="qw-blog-card-media" href="/{{$c.Slug}}/" tabindex="-1" aria-hidden="true">{{with $c.ImageURL}}<img src="{{.}}" alt="" loading="lazy" decoding="async"{{with cardset .}} srcset="{{.}}" sizes="(max-width: 560px) 92vw, (max-width: 999px) 46vw, 360px"{{end}}>{{end}}<span class="qw-blog-card-badge">{{or .Badge $c.CategoryName "Blog"}}</span></a>
 <div class="qw-blog-card-body">
 <div class="qw-blog-card-date">{{icon "calendar"}}<time datetime="{{localdate $c.PublishedAt "2006-01-02"}}">{{localdate $c.PublishedAt "02 Jan 2006"}}</time></div>
 {{if .Sub}}<h3 class="qw-blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h3>{{else}}<h2 class="qw-blog-card-title"><a href="/{{$c.Slug}}/">{{$c.Title}}</a></h2>{{end}}
@@ -54,7 +54,7 @@
 {{define "blog-sidebar-recent"}}{{with .Recent}}<div class="qw-blog-sidebar-box">
 <h2>{{icon "recent"}}Recent Posts</h2>
 <ul class="qw-blog-popular-list">
-{{range .}}<li><a href="/{{.Slug}}/">{{with .ImageURL}}<img src="{{.}}" alt="" loading="lazy" decoding="async"{{with imgset .}} srcset="{{.}}" sizes="64px"{{end}}>{{else}}<span class="qw-blog-popular-placeholder" aria-hidden="true"></span>{{end}}<span>{{.Title}}</span>{{icon "chevronRight"}}</a></li>
+{{range .}}<li><a href="/{{.Slug}}/">{{with .ImageURL}}<img src="{{.}}" alt="" loading="lazy" decoding="async"{{with cardset .}} srcset="{{.}}" sizes="64px"{{end}}>{{else}}<span class="qw-blog-popular-placeholder" aria-hidden="true"></span>{{end}}<span>{{.Title}}</span>{{icon "chevronRight"}}</a></li>
 {{end}}</ul>
 </div>
 {{end}}{{end}}

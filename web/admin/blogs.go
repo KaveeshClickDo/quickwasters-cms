@@ -115,7 +115,7 @@ type blogDTO struct {
 
 // siteAddresses are first address parts the site answers itself, the CMS or
 // nginx: a post there could never be opened.
-var siteAddresses = map[string]bool{"admin": true, "api": true, "blog": true, "category": true, "uploads": true, "parts": true, "errors": true}
+var siteAddresses = map[string]bool{"admin": true, "api": true, "blog": true, "category": true, "gallery": true, "uploads": true, "parts": true, "errors": true}
 
 func (a *Admin) checkBlog(d *blogDTO, errs views.FieldErrors) {
 	if d.Slug == "" {

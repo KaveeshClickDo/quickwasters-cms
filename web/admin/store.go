@@ -37,6 +37,27 @@ type Store interface {
 	AdminSetEnquiryStatus(ctx context.Context, number int64, status, userID string) (bool, error)
 	AdminAddEnquiryNote(ctx context.Context, number int64, userID, body string) error
 	AdminEnquiryEmails(ctx context.Context, number int64) ([]repository.EnquiryEmail, error)
+	AdminEmails(ctx context.Context, f repository.EmailFilter) (repository.EmailPage, error)
+	AdminSettings(ctx context.Context) (repository.Settings, error)
+	AdminSetOfficeEmails(ctx context.Context, emails []string, by string) error
+	AdminSetAISwitches(ctx context.Context, search, training bool, by string) error
+	Availability(ctx context.Context) (repository.Availability, error)
+	AdminGalleryItems(ctx context.Context, f repository.GalleryFilter) (repository.GalleryPage, error)
+	AdminGalleryItem(ctx context.Context, id string) (repository.GalleryItem, error)
+	AdminAddGalleryItem(ctx context.Context, in repository.GalleryInput) (string, error)
+	AdminUpdateGalleryItem(ctx context.Context, id, title, area string) error
+	AdminPublishGalleryItem(ctx context.Context, id string) (bool, error)
+	AdminDeleteGalleryItem(ctx context.Context, id string) ([]string, error)
+	AdminCountGalleryDrafts(ctx context.Context) (int, error)
+	AdminSetAvailability(ctx context.Context, a repository.Availability, by string) error
+	AdminRedirects(ctx context.Context, f repository.RedirectFilter) (repository.RedirectPage, error)
+	AdminRedirect(ctx context.Context, id string) (repository.AdminRedirect, error)
+	AdminSaveRedirect(ctx context.Context, id string, in repository.RedirectInput) (string, error)
+	AdminDeleteRedirect(ctx context.Context, id string) error
+	AdminRedirectClash(ctx context.Context, from, to, except string) (repository.RedirectClash, error)
+	AdminPostOrCategoryAt(ctx context.Context, path string) (bool, error)
+	AdminUnsentEmails(ctx context.Context) (repository.UnsentEmails, error)
+	AdminRetryEmail(ctx context.Context, number int64, id string) (string, error)
 	AdminRecordPrice(ctx context.Context, number int64, pence int32, userID, note string) (string, error)
 	AdminDeleteEnquiry(ctx context.Context, id string) error
 

@@ -150,7 +150,34 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"GET /admin/blog-categories/{id}/delete": auth.Blog,
 		"DELETE /admin/blog-categories/{id}":     auth.Blog,
 
+		"GET /admin/redirects":             auth.OwnerOnly,
+		"GET /admin/redirects/new":         auth.OwnerOnly,
+		"POST /admin/redirects":            auth.OwnerOnly,
+		"GET /admin/redirects/{id}/edit":   auth.OwnerOnly,
+		"PATCH /admin/redirects/{id}":      auth.OwnerOnly,
+		"GET /admin/redirects/{id}/delete": auth.OwnerOnly,
+		"DELETE /admin/redirects/{id}":     auth.OwnerOnly,
+
+		// The gallery: the crew upload; the office and the owner check and publish.
+		"GET /admin/gallery":               auth.Gallery,
+		"GET /admin/gallery/new":           auth.Gallery,
+		"POST /admin/gallery":              auth.Gallery,
+		"GET /admin/gallery/{id}":          auth.Gallery,
+		"POST /admin/gallery/{id}":         auth.Gallery,
+		"GET /admin/gallery/{id}/delete":   auth.Gallery,
+		"DELETE /admin/gallery/{id}":       auth.Gallery,
+		"POST /admin/gallery/{id}/publish": auth.GalleryCheck,
+
 		"GET /admin/enquiries":                             auth.Inbox,
+		"GET /admin/emails":                                auth.Inbox,
+		"GET /admin/availability":                          auth.Inbox,
+		"POST /admin/availability":                         auth.Inbox,
+		"POST /admin/availability/remove":                  auth.Inbox,
+		"GET /admin/settings":                              auth.OwnerOnly,
+		"POST /admin/settings/office-emails":               auth.OwnerOnly,
+		"POST /admin/settings/test-email":                  auth.OwnerOnly,
+		"POST /admin/settings/ai":                          auth.OwnerOnly,
+		"POST /admin/enquiries/{number}/emails/{id}/retry": auth.Inbox,
 		"GET /admin/enquiries/{number}":                    auth.Inbox,
 		"POST /admin/enquiries/{number}/status":            auth.Inbox,
 		"POST /admin/enquiries/{number}/notes":             auth.Inbox,
@@ -214,10 +241,10 @@ func TestNavFollowsTheRole(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	for role, want := range map[string]string{
-		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Content/Blog posts, Content/Blog categories, Staff/Staff accounts, Staff/Change log",
-		auth.RoleOffice: "Overview/Dashboard, Overview/Your account, Office/Enquiries",
+		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Office/Availability bar, Content/Blog posts, Content/Blog categories, Content/Gallery, Content/Redirects, Staff/Staff accounts, Staff/Change log, Staff/Settings",
+		auth.RoleOffice: "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Office/Availability bar, Content/Gallery",
 		auth.RoleWriter: "Overview/Dashboard, Overview/Your account, Content/Blog posts, Content/Blog categories",
-		auth.RoleCrew:   "Overview/Dashboard, Overview/Your account",
+		auth.RoleCrew:   "Overview/Dashboard, Overview/Your account, Content/Gallery",
 	} {
 		if got := labels(&auth.User{Role: role}); got != want {
 			t.Errorf("%s: %s", role, got)

@@ -1,0 +1,98 @@
+package views
+
+// ---- Redirects -------------------------------------------------------------------
+
+templ RedirectsPage(d RedirectsData) {
+	<div class="page">
+		@PageHeader("Content", "Redirects", "The rules that send the old site's addresses on, the most used first. Each takes one hop to a page that's there.", OpenModalButton("New redirect", "plus", "/admin/redirects/new"))
+		<div class="toolbar">
+			@FilterForm("/admin/redirects") {
+				@SearchBox("q", d.Query, "Search the addresses and notes")
+				@StatusFilter("state", d.State, "Every rule", RedirectStates)
+			}
+			<span class="toolbar-count" id="result-count">{ d.Count }</span>
+		</div>
+		@Results(d.Path, "data-card") {
+			if len(d.Rows) == 0 {
+				if d.Filtered() || d.Page > 1 {
+					@EmptyState("route", "No matches", "Try a different search or state.")
+				} else {
+					@EmptyState("route", "No rules yet", "The old site's addresses, sent on to where their pages are now.")
+				}
+			} else {
+				<table class="redirect-table">
+					<thead>
+						<tr><th>From</th><th>To</th><th class="num">Hits</th><th>Last hit</th><th></th></tr>
+					</thead>
+					<tbody>
+						for _, m := range d.Rows {
+							<tr>
+								<td class="mono redirect-from">
+									{ m.From }
+									if !m.Enabled {
+										@Badge(ToneWarning, "Off")
+									}
+									if m.Note != "" {
+										<small>{ Truncate(m.Note, 80) }</small>
+									}
+								</td>
+								<td class="mono redirect-to">
+									if m.Status == 410 {
+										<span class="muted">Gone (410)</span>
+									} else {
+										{ m.To }
+										if m.Status == 302 {
+											@Badge(ToneNeutral, "302")
+										}
+									}
+								</td>
+								<td class="num">{ HitCount(m.Hits) }</td>
+								<td class="nowrap">
+									if m.LastHit != nil {
+										{ DateTime(*m.LastHit) }
+									} else {
+										<span class="muted">Never</span>
+									}
+								</td>
+								<td class="row-actions">
+									@RowActions(m.From, idURL("/admin/redirects", m.ID, "/edit"), idURL("/admin/redirects", m.ID, "/delete"))
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+				if d.Pages > 1 {
+					@Pager("Pages of the redirects", d.Page, d.Pages, d.PageURL)
+				}
+			}
+		}
+	</div>
+}
+
+templ RedirectModal(f Form) {
+	@Modal(ternary(f.IsEdit(), "Edit redirect", "New redirect"), "", false) {
+		@RedirectForm(f)
+	}
+}
+
+templ RedirectForm(f Form) {
+	<form class="form-grid" { FormAttrs(f)... }>
+		@FormError(f.Error)
+		@FieldSpan("full", "From", "The old address on this site, such as /old-page/ or /?page_id=155.", f.Err("from")) {
+			<input name="from" value={ f.Value("from") } required maxlength="500" class="mono" autocomplete="off" spellcheck="false"/>
+		}
+		@FieldSpan("full", "To", "Where it goes: an address on this site, such as /new-page/, or a full address. Empty for 410.", f.Err("to")) {
+			<input name="to" value={ f.Value("to") } maxlength="1000" class="mono" autocomplete="off" spellcheck="false"/>
+		}
+		@Field("Answer", "", f.Err("status")) {
+			<select name="status">
+				@SelectOptions(RedirectStatuses, f.Value("status"), "")
+			</select>
+		}
+		@CheckField("enabled", "Switched on", f.Value("enabled") == "true")
+		@FieldSpan("full", "Note", "Why it's there, for the next person.", f.Err("note")) {
+			<input name="note" value={ f.Value("note") } maxlength="300"/>
+		}
+		@FormActions("Save", "Saving…", false)
+	</form>
+}

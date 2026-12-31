@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +44,12 @@ func (*fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
 }
 
 func (*fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
+
+func (*fakeAdmin) AdminCountGalleryDrafts(context.Context) (int, error) { return 0, nil }
+
+func (*fakeAdmin) AdminUnsentEmails(context.Context) (repository.UnsentEmails, error) {
+	return repository.UnsentEmails{}, nil
+}
 
 func (*fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
 	return repository.AdminEnquiryPage{}, nil
@@ -298,6 +305,75 @@ func TestSitemap(t *testing.T) {
 	}
 }
 
+// The gallery page: a 404 and out of the sitemap while it has no jobs; then its jobs, newest first, 12 a page, with
+// their photos' copies, words for each photo, the website's parts and the quote box, its share picture and its place
+// in the sitemap; its addresses written without their final slash go to it, and its page 1 is /gallery/.
+func TestGallery(t *testing.T) {
+	e := newEnv(t, nil, nil, content())
+	for _, p := range []string{"/gallery/", "/gallery", "/gallery/page/2/"} {
+		if rec := get(e.h, p); rec.Code != http.StatusNotFound {
+			t.Errorf("no jobs: GET %s = %d, want 404", p, rec.Code)
+		}
+	}
+	if strings.Contains(get(e.h, "/sitemap-blog.xml").Body.String(), "/gallery/") {
+		t.Error("the sitemap names an empty gallery")
+	}
+
+	data := content()
+	data.GalleryAt = day
+	for i := 1; i <= 13; i++ {
+		g := repository.GalleryItem{ID: fmt.Sprint(i), Title: fmt.Sprintf("Garden <clearance> %d", i), Area: "Camden", Status: repository.GalleryPublished,
+			After: repository.GalleryPhoto{Key: fmt.Sprintf("public/images/gallery/after-%d.jpg", i), Width: 1600, Height: 1200}}
+		if i == 1 {
+			g.Before = &repository.GalleryPhoto{Key: "public/images/gallery/before-1.jpg", Width: 800, Height: 600}
+		}
+		data.Gallery = append(data.Gallery, g)
+	}
+	e = newEnv(t, nil, nil, data)
+	rec := get(e.h, "/gallery/")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gallery/ = %d", rec.Code)
+	}
+	up := "https://www.example.test/uploads/public/images/gallery/"
+	for _, want := range []string{
+		"<title>Before and After Gallery - Quick Wasters</title>", `<link rel="canonical" href="https://www.example.test/gallery/">`,
+		`id="qw-gallery-title">Before and after</h1>`, `<body class="qw-blog qw-gallery">`, `"@type":"CollectionPage"`, `"@type":"BreadcrumbList"`,
+		`<img src="` + up + `before-1.jpg.w1080.webp" srcset="` + up + `before-1.jpg.w640.webp 640w, ` + up + `before-1.jpg.w1080.webp 800w"`,
+		`width="800" height="600" alt="Before: Garden &lt;clearance&gt; 1 in Camden"`,
+		up + `after-1.jpg.w1920.webp 1600w"`, `width="1080" height="810" alt="After: Garden &lt;clearance&gt; 1 in Camden"`,
+		`<meta property="og:image" content="` + up + `after-1.jpg.w1080.webp">`, "Garden &lt;clearance&gt; 12", `rel="next"`,
+		`<!--# include virtual="/parts/blog-quote.html" -->`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET /gallery/: body lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Garden &lt;clearance&gt; 13<") {
+		t.Error("page 1 shows a 13th job")
+	}
+	for _, part := range []string{"head", "schema", "header", "footer"} {
+		if strings.Count(body, `<!--# include virtual="/parts/`+part+`.html" -->`) != 1 {
+			t.Errorf("the %s include line isn't there once", part)
+		}
+	}
+	if rec := get(e.h, "/gallery/page/2/"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Before and After Gallery - Page 2 - Quick Wasters</title>") ||
+		!strings.Contains(rec.Body.String(), "Garden &lt;clearance&gt; 13") {
+		t.Errorf("GET /gallery/page/2/ = %d", rec.Code)
+	}
+	for p, want := range map[string]int{"/gallery/page/3/": 404, "/gallery/page/x/": 404, "/gallery/page/1/": 301, "/gallery": 301, "/gallery/page/2": 301} {
+		if rec := get(e.h, p); rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", p, rec.Code, want)
+		}
+	}
+	if rec := get(e.h, "/gallery"); rec.Header().Get("Location") != "/gallery/" {
+		t.Errorf("/gallery goes to %q", rec.Header().Get("Location"))
+	}
+	if !strings.Contains(get(e.h, "/sitemap-blog.xml").Body.String(), "<loc>https://www.example.test/gallery/</loc>\n    <lastmod>2026-05-06T14:03:42+00:00</lastmod>") {
+		t.Error("the sitemap lacks the gallery")
+	}
+}
+
 // robots.txt lets crawlers read everything but the form handlers, and names
 // the sitemap at the site's address.
 func TestRobots(t *testing.T) {
@@ -305,6 +381,17 @@ func TestRobots(t *testing.T) {
 	want := "User-agent: *\nDisallow: /api/\n\nSitemap: https://www.example.test/sitemap.xml\n"
 	if rec.Code != http.StatusOK || rec.Body.String() != want || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
 		t.Errorf("= %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}
+
+// The availability bar answers at the address the website's header part includes, while it's up.
+func TestAvailabilityBar(t *testing.T) {
+	data := content()
+	until := time.Now().Add(time.Hour)
+	data.Bar = repository.Availability{Text: "Next slot: today 2pm to 4pm", Until: &until}
+	rec := get(newEnv(t, nil, nil, data).h, "/parts/availability.html")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<p class="qw-availability-text">Next slot: today 2pm to 4pm</p>`) {
+		t.Errorf("= %d %q", rec.Code, rec.Body.String())
 	}
 }
 
@@ -434,7 +521,7 @@ func TestAdminLogin(t *testing.T) {
 			t.Errorf("next %q → %q", next, loc)
 		}
 	}
-	// Every role signs in; the crew too, who has only the dashboard for now.
+	// Every role signs in; the crew too, who have the dashboard and the gallery.
 	crew := post(e.h, "/admin/login", url.Values{"email": {"ann@example.com"}, "password": {"correct horse"}})
 	if crew.Code != http.StatusSeeOther || crew.Header().Get("Location") != "/admin/two-step" || sessionCookie(crew) == nil {
 		t.Fatalf("crew sign-in: %d %q", crew.Code, crew.Header().Get("Location"))
@@ -452,10 +539,10 @@ func TestEachRoleSeesItsOwnPages(t *testing.T) {
 		shows, hides []string
 		refused      []string
 	}{
-		{"u2", "owner", []string{"New enquiries", "Latest enquiries", "Blog posts", "Staff accounts", `href="/admin/enquiries"`, `href="/admin/blog-categories"`}, nil, nil},
-		{"u3", "office", []string{"New enquiries", "Latest enquiries", `href="/admin/enquiries"`}, []string{"Blog posts", "Staff accounts", `href="/admin/blogs"`}, []string{"/admin/blogs", "/admin/blog-categories", "/admin/enquiries/export"}},
-		{"u4", "writer", []string{"Blog posts", `href="/admin/blogs"`}, []string{"New enquiries", "Latest enquiries", "Staff accounts", `href="/admin/enquiries"`}, []string{"/admin/enquiries", "/admin/enquiries/12"}},
-		{"u1", "crew", []string{"Nothing here for your role yet"}, []string{"New enquiries", "Blog posts", `href="/admin/enquiries"`, `href="/admin/blogs"`}, []string{"/admin/enquiries", "/admin/blogs"}},
+		{"u2", "owner", []string{"New enquiries", "Latest enquiries", "Blog posts", "Staff accounts", "Gallery photos", `href="/admin/enquiries"`, `href="/admin/blog-categories"`, `href="/admin/gallery"`}, nil, nil},
+		{"u3", "office", []string{"New enquiries", "Latest enquiries", "Gallery photos", `href="/admin/enquiries"`, `href="/admin/gallery"`}, []string{"Blog posts", "Staff accounts", `href="/admin/blogs"`}, []string{"/admin/blogs", "/admin/blog-categories", "/admin/enquiries/export"}},
+		{"u4", "writer", []string{"Blog posts", `href="/admin/blogs"`}, []string{"New enquiries", "Latest enquiries", "Staff accounts", `href="/admin/enquiries"`, `href="/admin/gallery"`}, []string{"/admin/enquiries", "/admin/enquiries/12", "/admin/gallery"}},
+		{"u1", "crew", []string{"Photos of your jobs", `href="/admin/gallery/new"`, `href="/admin/gallery"`}, []string{"New enquiries", "Blog posts", "Gallery photos", `href="/admin/enquiries"`, `href="/admin/blogs"`}, []string{"/admin/enquiries", "/admin/blogs"}},
 	} {
 		as := e.signedIn(tc.id)
 		rec := get(e.h, "/admin", as)

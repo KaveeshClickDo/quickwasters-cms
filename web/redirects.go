@@ -24,7 +24,8 @@ import (
 //     which the table holds as rules;
 //   - tags, authors and feeds, which are gone for good (410);
 //   - a page's address written another way: without its final slash, in
-//     capitals, or a post under /blog/, as WordPress answered them.
+//     capitals, or a post under /blog/, as WordPress answered them; the
+//     gallery's pages too, while it has jobs.
 
 // wordPressIDs are the query parameters WordPress answered by ID. Their rules
 // are written with the one parameter, so other parameters (tracking) don't
@@ -132,6 +133,10 @@ func (h *Handlers) served(ctx context.Context, p string) (bool, error) {
 	switch {
 	case p == "/blog/":
 		return true, nil
+	case p == "/gallery/":
+		return h.galleryHas(ctx, "1")
+	case len(segs) == 3 && segs[0] == "gallery" && segs[1] == "page":
+		return h.galleryHas(ctx, segs[2])
 	case len(segs) == 1:
 		return found(h.Content.BlogBySlug(ctx, segs[0]))
 	case len(segs) == 2 && segs[0] == "category":
@@ -154,6 +159,16 @@ func found[T any](_ T, err error) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// galleryHas reports whether page n ("1", "2", …) of the gallery has jobs.
+func (h *Handlers) galleryHas(ctx context.Context, n string) (bool, error) {
+	page, err := strconv.Atoi(n)
+	if err != nil || page < 1 || strconv.Itoa(page) != n || h.GalleryJobs == nil {
+		return false, nil
+	}
+	_, total, _, err := h.GalleryJobs.GalleryJobs(ctx, 0, 0)
+	return err == nil && total > (page-1)*galleryPerPage, err
 }
 
 // listHas reports whether page n ("2", "3", …) of a list has posts.
