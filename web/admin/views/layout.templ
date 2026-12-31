@@ -13,14 +13,12 @@ templ head(title, assetVersion string) {
 	// 422 responses carry a re-rendered form with field errors, so they swap.
 	<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"422","swap":true},{"code":"[23]..","swap":true},{"code":"[45]..","swap":false,"error":true}],"historyCacheSize":0}'/>
 	<title>{ title } · Quick Wasters admin</title>
+	// Light for everyone, until a person picks dark with the sun and moon button, which this browser then keeps.
 	<script>
 		(function () {
 			var theme;
 			try { theme = localStorage.getItem("qw-admin-theme"); } catch (e) {}
-			if (theme !== "light" && theme !== "dark") {
-				theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-			}
-			document.documentElement.dataset.theme = theme;
+			document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
 		})();
 	</script>
 	<link rel="stylesheet" href={ "/admin/static/admin.css?v=" + assetVersion }/>
