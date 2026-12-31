@@ -1063,6 +1063,11 @@ func TestEnquiryEmails(t *testing.T) {
 		if err := r.LogEnquiryEmail(ctx, e); err != nil {
 			t.Fatalf("LogEnquiryEmail %s: %v", e.Kind, err)
 		}
+		// Kept in one transaction, the emails would share a time: each is made older as the next comes, as
+		// separate sends are.
+		if _, err := tx.Exec(ctx, "update email_outbox o set created_at = o.created_at - interval '1 second' from enquiries q where q.id = o.enquiry_id and q.number = $1", number); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := r.LogEnquiryEmail(ctx, EnquiryEmailIn{Number: number, Kind: "office", Status: "bounced"}); err == nil {
 		t.Error("an email kept as bounced: only sent, pending, failed or skipped")
