@@ -6,7 +6,7 @@ old addresses. The rest of the site is plain files in `quickwasters-website`, se
 every address it has no file for, so visitors never talk to the CMS directly.
 
 ## Run it (development)
-Needs Go 1.26 and Docker. From this folder:
+Needs Go 1.27 and Docker. From this folder:
 
 ```
 go run ./tools/dev
