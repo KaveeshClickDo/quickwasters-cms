@@ -154,15 +154,15 @@ func Dashboard(d DashboardData) templ.Component {
 				}
 			}
 			if d.Blog {
-				templ_7745c5c3_Err = stat("Draft posts", itoa(d.Counts.Drafts), ternary(d.Counts.Drafts == 0, "None", "Not on the site yet"), "/admin/blogs", "pen-line").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = stat("Draft posts", itoa(d.Counts.Drafts), ternary(d.Counts.Drafts == 0, "None", "Not on the site yet"), "/admin/blogs?status=draft", "pen-line").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = stat("Scheduled posts", itoa(d.Counts.Scheduled), ternary(d.Counts.Scheduled == 0, "None", "Going out on their dates"), "/admin/blogs", "clock-3").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = stat("Scheduled posts", itoa(d.Counts.Scheduled), ternary(d.Counts.Scheduled == 0, "None", "Going out on their dates"), "/admin/blogs?status=scheduled", "clock-3").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = stat("Published posts", itoa(d.Counts.Published), "On the blog", "/admin/blogs", "book-open").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = stat("Published posts", itoa(d.Counts.Published), "On the blog", "/admin/blogs?status=published", "book-open").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

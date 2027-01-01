@@ -1,6 +1,8 @@
 package views
 
 import (
+	"net/url"
+	"strconv"
 	"time"
 
 	"quickwasters-cms/repository"
@@ -8,7 +10,45 @@ import (
 
 type BlogsData struct {
 	ListData
-	Items []repository.AdminBlogRow
+	Items                        []repository.AdminBlogRow // this page's posts
+	Status, Category, SEO        string                    // the filter
+	Categories                   []Option                  // every category, for its filter
+	Page, Pages                  int
+}
+
+// BlogStatusOptions are the posts list's status filter: a draft, a post dated to come, one on the site.
+var BlogStatusOptions = []StatusOption{{"draft", "Drafts", ToneNeutral}, {"scheduled", "Scheduled", ToneInfo}, {"published", "Published", ToneSuccess}}
+
+// BlogSEOOptions are the posts list's SEO filter.
+var BlogSEOOptions = []StatusOption{{"missing", "SEO missing", ToneWarning}}
+
+// CategoryFilterOptions are the categories as the posts list's filter.
+func CategoryFilterOptions(cats []Option) []StatusOption {
+	out := make([]StatusOption, 0, len(cats))
+	for _, c := range cats {
+		out = append(out, StatusOption{Value: c.Value, Label: c.Label, Tone: ToneNeutral})
+	}
+	return out
+}
+
+// Filtered reports whether a filter or a search is set.
+func (d BlogsData) Filtered() bool { return d.Status != "" || d.Category != "" || d.SEO != "" || d.Query != "" }
+
+// PageURL is this filter's page n of the posts list.
+func (d BlogsData) PageURL(n int) string {
+	v := url.Values{}
+	for key, value := range map[string]string{"q": d.Query, "status": d.Status, "category": d.Category, "seo": d.SEO} {
+		if value != "" {
+			v.Set(key, value)
+		}
+	}
+	if n > 1 {
+		v.Set("page", strconv.Itoa(n))
+	}
+	if len(v) == 0 {
+		return "/admin/blogs"
+	}
+	return "/admin/blogs?" + v.Encode()
 }
 
 templ BlogsPage(d BlogsData) {
@@ -17,11 +57,14 @@ templ BlogsPage(d BlogsData) {
 		@Toolbar(d.Count) {
 			@FilterForm("/admin/blogs") {
 				@SearchBox("q", d.Query, "Search posts")
+				@StatusFilter("status", d.Status, "Every status", BlogStatusOptions)
+				@StatusFilter("category", d.Category, "Every category", CategoryFilterOptions(d.Categories))
+				@StatusFilter("seo", d.SEO, "SEO set or not", BlogSEOOptions)
 			}
 		}
 		@Results(d.Path, "data-card") {
 			if len(d.Items) == 0 {
-				@EmptyState("book-open", ternary(d.Total == 0, "No posts yet", "No matches"), "")
+				@EmptyState("book-open", ternary(d.Total == 0, "No posts yet", "No matches"), ternary(d.Total == 0, "", "Try another search or filter."))
 			} else {
 				<table>
 					<thead><tr><th></th><th>Post</th><th>Category</th><th>SEO</th><th>Status</th><th>Updated</th><th></th></tr></thead>
@@ -68,6 +111,9 @@ templ BlogsPage(d BlogsData) {
 						}
 					</tbody>
 				</table>
+				if d.Pages > 1 {
+					@Pager("Pages of posts", d.Page, d.Pages, d.PageURL)
+				}
 			}
 		}
 	</div>
@@ -233,7 +279,7 @@ templ BlogDetailsForm(b *repository.AdminBlog, f Form, categories []Option) {
 				@SelectOptions(categories, f.Value("category_id"), "Choose a category")
 			</select>
 		}
-		@FieldSpan("span-2", "Slug", "The post's address: /<slug>/. Changing it breaks existing links.", f.Err("slug")) {
+		@FieldSpan("span-2", "Slug", "The post's address: /<slug>/. Once it's on the site, a change sends the old address on to the new one.", f.Err("slug")) {
 			<input name="slug" value={ f.Value("slug") } maxlength="200" pattern="[a-z0-9]+(-[a-z0-9]+)*" data-slug-target/>
 		}
 		@FieldSpan("full", "Summary", "Shown on blog cards and under the title.", f.Err("summary")) {

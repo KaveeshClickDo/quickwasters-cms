@@ -166,6 +166,7 @@ type SEOInput struct {
 // AdminBlogRow is a blog in the admin list.
 type AdminBlogRow struct {
 	ID, Title, Slug, ImageURL, Category string
+	CategoryID                          string
 	HasSEO                              bool
 	CreatedAt, UpdatedAt                time.Time
 	Status                              string     // StatusDraft or StatusPublished
@@ -202,7 +203,7 @@ func (p *Postgres) AdminBlogs(ctx context.Context) ([]AdminBlogRow, error) {
 	rs, err := p.q.AdminListBlogs(ctx)
 	out := make([]AdminBlogRow, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, AdminBlogRow{ID: r.ID, Title: r.Title, Slug: r.Slug, ImageURL: r.CoverImageUrl, Category: r.CategoryName, HasSEO: r.HasSeo,
+		out = append(out, AdminBlogRow{ID: r.ID, Title: r.Title, Slug: r.Slug, ImageURL: r.CoverImageUrl, Category: r.CategoryName, CategoryID: r.CategoryID, HasSEO: r.HasSeo,
 			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Status: r.Status, PublishedAt: r.PublishedAt, Scheduled: r.Scheduled})
 	}
 	return out, err

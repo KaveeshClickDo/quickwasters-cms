@@ -135,3 +135,23 @@ func (p *Postgres) AdminPostOrCategoryAt(ctx context.Context, path string) (bool
 	ok, err := p.q.AdminPostOrCategoryAt(ctx, path)
 	return ok, dbErr(err)
 }
+
+// AdminMovePostAddress sends a post's old address on to its new one, as its address changes while it's on the site:
+// the rules starting at either address go (the new one is the post's now), the rules that led to the old address lead
+// to the new one, so each stays one hop, and a new rule sends the old address on, 301. In one transaction; it returns
+// the new rule's ID.
+func (p *Postgres) AdminMovePostAddress(ctx context.Context, oldPath, newPath, note string) (string, error) {
+	var id string
+	err := p.inTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.AdminDeleteRedirectsFrom(ctx, sqlc.AdminDeleteRedirectsFromParams{OldPath: oldPath, NewPath: newPath}); err != nil {
+			return dbErr(err)
+		}
+		if err := q.AdminRepointRedirects(ctx, sqlc.AdminRepointRedirectsParams{OldPath: oldPath, NewPath: newPath}); err != nil {
+			return dbErr(err)
+		}
+		var err error
+		id, err = q.AdminAddPostRedirect(ctx, sqlc.AdminAddPostRedirectParams{OldPath: oldPath, NewPath: newPath, Note: note})
+		return dbErr(err)
+	})
+	return id, err
+}

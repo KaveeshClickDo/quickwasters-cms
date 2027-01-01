@@ -55,6 +55,7 @@ type Store interface {
 	AdminRedirect(ctx context.Context, id string) (repository.AdminRedirect, error)
 	AdminSaveRedirect(ctx context.Context, id string, in repository.RedirectInput) (string, error)
 	AdminDeleteRedirect(ctx context.Context, id string) error
+	AdminMovePostAddress(ctx context.Context, oldPath, newPath, note string) (string, error)
 	AdminRedirectClash(ctx context.Context, from, to, except string) (repository.RedirectClash, error)
 	AdminPostOrCategoryAt(ctx context.Context, path string) (bool, error)
 	AdminUnsentEmails(ctx context.Context) (repository.UnsentEmails, error)

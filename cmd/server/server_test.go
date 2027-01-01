@@ -51,6 +51,10 @@ func (*fakeAdmin) AdminUnsentEmails(context.Context) (repository.UnsentEmails, e
 	return repository.UnsentEmails{}, nil
 }
 
+func (*fakeAdmin) AdminMovePostAddress(context.Context, string, string, string) (string, error) {
+	return "", nil
+}
+
 func (*fakeAdmin) AdminPricesWaiting(context.Context, int) ([]repository.AdminPriceWaiting, error) {
 	return nil, nil
 }
