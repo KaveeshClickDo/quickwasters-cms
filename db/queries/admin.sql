@@ -50,7 +50,7 @@ select exists (select 1 from blog_categories
 -- ---- Blog posts --------------------------------------------------------------
 
 -- name: AdminListBlogs :many
-select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name,
+select b.id, b.title, b.slug, b.cover_image_url, b.created_at, b.updated_at, c.name as category_name, b.category_id,
        (b.seo_title <> '' and b.meta_description <> '')::bool as has_seo, b.status, b.published_at,
        coalesce(b.status = 'published' and b.published_at > now(), false)::bool as scheduled
   from blog_posts b join blog_categories c on c.id = b.category_id

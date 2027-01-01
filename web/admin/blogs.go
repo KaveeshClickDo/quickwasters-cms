@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -40,20 +41,70 @@ func (a *Admin) blogRoutes(t *routeTable) {
 	t.handle("DELETE /admin/blogs/{id}", auth.Blog, a.deleteBlog)
 }
 
+// blogPageSize is how many posts the list shows on a page.
+const blogPageSize = 25
+
+// blogFilter is what the posts list shows: a search, a status (draft, scheduled or published), a category, the posts
+// missing their SEO fields, and a page.
+type blogFilter struct {
+	Query, Status, Category, SEO string
+	Page                         int
+}
+
+// readBlogFilter reads the posts list's filter from its address. A status, category or SEO filter it doesn't know
+// shows every post, as an odd address should.
+func readBlogFilter(r *http.Request, cats []views.Option) blogFilter {
+	q := r.URL.Query()
+	f := blogFilter{Query: q.Get("q"), Status: knownOption(q.Get("status"), views.BlogStatusOptions), SEO: knownOption(q.Get("seo"), views.BlogSEOOptions)}
+	if slices.ContainsFunc(cats, func(c views.Option) bool { return c.Value == q.Get("category") }) {
+		f.Category = q.Get("category")
+	}
+	if f.Page, _ = strconv.Atoi(q.Get("page")); f.Page < 1 {
+		f.Page = 1
+	}
+	return f
+}
+
+// shows reports whether the filter shows post b.
+func (f blogFilter) shows(b repository.AdminBlogRow) bool {
+	published := b.Status == repository.StatusPublished
+	switch {
+	case !matches(f.Query, b.Title, b.Slug, b.Category),
+		f.Status == "draft" && published,
+		f.Status == "scheduled" && (!published || !b.Scheduled),
+		f.Status == "published" && (!published || b.Scheduled),
+		f.Category != "" && b.CategoryID != f.Category,
+		f.SEO == "missing" && b.HasSEO:
+		return false
+	}
+	return true
+}
+
 func (a *Admin) blogsPage(w http.ResponseWriter, r *http.Request) {
 	all, err := a.Store.AdminBlogs(r.Context())
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	q := r.URL.Query().Get("q")
+	cats, err := a.blogCategoryOptions(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	f := readBlogFilter(r, cats)
 	var shown []repository.AdminBlogRow
 	for _, b := range all {
-		if matches(q, b.Title, b.Slug, b.Category) {
+		if f.shows(b) {
 			shown = append(shown, b)
 		}
 	}
-	a.page(w, r, "Blog posts", views.BlogsPage(views.BlogsData{ListData: listData(r, len(shown), len(all), "post", "posts"), Items: shown}))
+	from := min((f.Page-1)*blogPageSize, len(shown))
+	to := min(from+blogPageSize, len(shown))
+	a.page(w, r, "Blog posts", views.BlogsPage(views.BlogsData{
+		ListData: listData(r, len(shown), len(all), "post", "posts"), Items: shown[from:to],
+		Status: f.Status, Category: f.Category, SEO: f.SEO, Categories: cats,
+		Page: f.Page, Pages: (len(shown) + blogPageSize - 1) / blogPageSize,
+	}))
 }
 
 func (a *Admin) blogCategoryOptions(r *http.Request) ([]views.Option, error) {
@@ -205,11 +256,27 @@ func (a *Admin) saveBlogDetails(w http.ResponseWriter, r *http.Request) {
 		summary += ", renamed from " + quoted(b.Title)
 	}
 	a.record(r, "post.update", "post", id, summary)
+	saved := "Post saved"
+	if onSite(b) && in.Slug != b.Slug {
+		saved = a.movePostAddress(r, "/"+b.Slug+"/", "/"+in.Slug+"/", d.Title)
+	}
 	if b, err = a.Store.AdminBlog(r.Context(), id); err != nil {
 		a.serviceError(w, "reload", err)
 		return
 	}
-	a.tabSaved(w, r, "Post saved", views.BlogDetailsForm(b, views.Form{Values: blogValues(b)}, cats))
+	a.tabSaved(w, r, saved, views.BlogDetailsForm(b, views.Form{Values: blogValues(b)}, cats))
+}
+
+// movePostAddress sends a published post's old address on to its new one, as its address has changed, so links to it
+// and search engines' results still lead to it (AdminMovePostAddress), and says so. A failure leaves the save as it is.
+func (a *Admin) movePostAddress(r *http.Request, from, to, title string) string {
+	id, err := a.Store.AdminMovePostAddress(r.Context(), from, to, "The old address of the post "+quoted(title))
+	if err != nil {
+		a.log(slog.LevelWarn, "admin: a post's old address not sent on", "from", from, "to", to, "err", err)
+		return "Post saved, but its old address " + from + " couldn't be sent on to the new one"
+	}
+	a.record(r, "redirect.create", "redirect", id, "Added the redirect "+views.RedirectName(from, to, http.StatusMovedPermanently)+", as the post's address changed")
+	return "Post saved. " + from + " now sends visitors to " + to
 }
 
 // uploadBlogImage saves the cover tab: a new cover picture with its alt text,

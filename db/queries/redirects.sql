@@ -77,3 +77,22 @@ select coalesce((select r.from_path from redirects r
 -- Whether a blog post or a category lives at an address, so no rule may start there.
 select (exists(select 1 from blog_posts where '/' || slug || '/' = lower(sqlc.arg('path')::text))
         or exists(select 1 from blog_categories where '/category/' || slug || '/' = lower(sqlc.arg('path')::text)))::bool;
+
+-- ---- A post moving to a new address -------------------------------------------
+
+-- name: AdminDeleteRedirectsFrom :exec
+-- The rules starting at a post's two addresses, in any case, as it moves: the
+-- new one is the post's now, and the old one gets a rule of its own.
+delete from redirects where lower(from_path) in (lower(sqlc.arg('old_path')::text), lower(sqlc.arg('new_path')::text));
+
+-- name: AdminRepointRedirects :exec
+-- The rules that led to a post's old address lead to its new one, so each
+-- stays one hop.
+update redirects set to_url = sqlc.arg('new_path')::text, updated_at = now()
+ where to_url = sqlc.arg('old_path')::text;
+
+-- name: AdminAddPostRedirect :one
+-- The rule that sends a post's old address on to its new one.
+insert into redirects (from_path, to_url, status, note)
+values (sqlc.arg('old_path')::text, sqlc.arg('new_path')::text, 301, sqlc.arg('note')::text)
+returning id;

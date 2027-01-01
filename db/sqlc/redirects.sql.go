@@ -10,6 +10,26 @@ import (
 	"time"
 )
 
+const adminAddPostRedirect = `-- name: AdminAddPostRedirect :one
+insert into redirects (from_path, to_url, status, note)
+values ($1::text, $2::text, 301, $3::text)
+returning id
+`
+
+type AdminAddPostRedirectParams struct {
+	OldPath string
+	NewPath string
+	Note    string
+}
+
+// The rule that sends a post's old address on to its new one.
+func (q *Queries) AdminAddPostRedirect(ctx context.Context, arg AdminAddPostRedirectParams) (string, error) {
+	row := q.db.QueryRow(ctx, adminAddPostRedirect, arg.OldPath, arg.NewPath, arg.Note)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const adminCountRedirects = `-- name: AdminCountRedirects :one
 select count(*)::int
   from redirects
@@ -72,6 +92,24 @@ func (q *Queries) AdminDeleteRedirect(ctx context.Context, id string) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const adminDeleteRedirectsFrom = `-- name: AdminDeleteRedirectsFrom :exec
+
+delete from redirects where lower(from_path) in (lower($1::text), lower($2::text))
+`
+
+type AdminDeleteRedirectsFromParams struct {
+	OldPath string
+	NewPath string
+}
+
+// ---- A post moving to a new address -------------------------------------------
+// The rules starting at a post's two addresses, in any case, as it moves: the
+// new one is the post's now, and the old one gets a rule of its own.
+func (q *Queries) AdminDeleteRedirectsFrom(ctx context.Context, arg AdminDeleteRedirectsFromParams) error {
+	_, err := q.db.Exec(ctx, adminDeleteRedirectsFrom, arg.OldPath, arg.NewPath)
+	return err
 }
 
 const adminGetRedirect = `-- name: AdminGetRedirect :one
@@ -225,6 +263,23 @@ func (q *Queries) AdminRedirectClash(ctx context.Context, arg AdminRedirectClash
 	var i AdminRedirectClashRow
 	err := row.Scan(&i.SameStart, &i.TargetStartsOne, &i.StartIsATarget)
 	return i, err
+}
+
+const adminRepointRedirects = `-- name: AdminRepointRedirects :exec
+update redirects set to_url = $1::text, updated_at = now()
+ where to_url = $2::text
+`
+
+type AdminRepointRedirectsParams struct {
+	NewPath string
+	OldPath string
+}
+
+// The rules that led to a post's old address lead to its new one, so each
+// stays one hop.
+func (q *Queries) AdminRepointRedirects(ctx context.Context, arg AdminRepointRedirectsParams) error {
+	_, err := q.db.Exec(ctx, adminRepointRedirects, arg.NewPath, arg.OldPath)
+	return err
 }
 
 const adminUpdateRedirect = `-- name: AdminUpdateRedirect :execrows

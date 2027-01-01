@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -636,5 +637,107 @@ func TestEditingFormsWarnBeforeLeaving(t *testing.T) {
 		if n := strings.Count(e.get(page).Body.String(), "<form data-unsaved-warning "); n != want {
 			t.Errorf("%s: %d forms warn before leaving, want %d", page, n, want)
 		}
+	}
+}
+
+// The posts list: 25 to a page, with filters by status (a draft, a post dated to come, one on the site), by category
+// and by missing SEO fields, beside the search; each page keeps the filter.
+func TestBlogListFiltersAndPages(t *testing.T) {
+	e := setup(t)
+	expect(t, "categories", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Zq Furniture"}}), 204)
+	expect(t, "categories", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Zq Garden"}}), 204)
+	furniture, garden := e.category("Zq Furniture").ID, e.category("Zq Garden").ID
+	post := func(title string) string {
+		w := e.do("POST", "/admin/blogs", url.Values{"title": {title}, "category_id": {furniture}, "summary": {"S"}, "content": {"<p>C</p>"}})
+		return regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
+	}
+	post("Zq draft post")
+	soon := post("Zq scheduled post")
+	live := post("Zq live post")
+	expect(t, "schedule", e.do("POST", "/admin/blogs/"+soon+"/publish", url.Values{"published_at": {views.DateTimeInput(time.Now().Add(48 * time.Hour))}}), 204)
+	expect(t, "publish", e.do("POST", "/admin/blogs/"+live+"/publish", url.Values{"published_at": {views.DateTimeInput(time.Now())}}), 204)
+	e.exec("update blog_posts set seo_title = 'T', meta_description = 'D' where id = $1", live)
+
+	for query, want := range map[string][]string{
+		"q=zq":                             {"Zq draft post", "Zq scheduled post", "Zq live post"},
+		"q=zq&status=draft":                {"Zq draft post"},
+		"q=zq&status=scheduled":            {"Zq scheduled post"},
+		"q=zq&status=published":            {"Zq live post"},
+		"q=zq&seo=missing":                 {"Zq draft post", "Zq scheduled post"},
+		"q=zq&category=" + furniture:       {"Zq draft post", "Zq scheduled post", "Zq live post"},
+		"q=zq&category=" + garden:          {},
+		"q=zq&status=nonsense&seo=nothing": {"Zq draft post", "Zq scheduled post", "Zq live post"},
+	} {
+		body := e.get("/admin/blogs?" + query).Body.String()
+		for _, title := range []string{"Zq draft post", "Zq scheduled post", "Zq live post"} {
+			if strings.Contains(body, ">"+title+"<") != slices.Contains(want, title) {
+				t.Errorf("%s: %q shown %v", query, title, !slices.Contains(want, title))
+			}
+		}
+		if len(want) == 0 && !strings.Contains(body, "No matches") {
+			t.Errorf("%s: no empty state", query)
+		}
+	}
+
+	// 27 more drafts: page 1 holds 25, page 2 the rest, and the pages keep the filter.
+	e.exec("insert into blog_posts (title, slug, category_id) select 'Zq page ' || lpad(i::text, 2, '0'), 'zq-page-' || i, $1 from generate_series(1, 27) i", furniture)
+	w := e.get("/admin/blogs?q=zq+page")
+	expect(t, "page 1", w, 200, "27 posts", "Page 1 of 2", `href="/admin/blogs?page=2&amp;q=zq+page"`)
+	if n := strings.Count(w.Body.String(), `class="thumb-cell"`); n != 25 {
+		t.Errorf("page 1 holds %d posts", n)
+	}
+	w = e.get("/admin/blogs?q=zq+page&page=2")
+	if n := strings.Count(w.Body.String(), `class="thumb-cell"`); n != 2 || !strings.Contains(w.Body.String(), "Page 2 of 2") {
+		t.Errorf("page 2 holds %d posts", n)
+	}
+	expect(t, "a status keeps its pages", e.get("/admin/blogs?q=zq&status=draft"), 200, "28 posts", `href="/admin/blogs?page=2&amp;q=zq&amp;status=draft"`)
+}
+
+// A post's address changed while it's on the site: its old address sends visitors on to the new one, the rules that
+// led to the old one lead to the new one, and a rule at the new address goes. A draft's change adds no rule.
+func TestPostAddressChangeRedirects(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	expect(t, "category", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Zq Moves"}}), 204)
+	cat := e.category("Zq Moves").ID
+	w := e.do("POST", "/admin/blogs", url.Values{"title": {"Zq moving post"}, "slug": {"zq-old-address"}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}})
+	id := regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
+	save := func(slug string) *httptest.ResponseRecorder {
+		return e.do("POST", "/admin/blogs/"+id+"/details", url.Values{"title": {"Zq moving post"}, "slug": {slug}, "category_id": {cat}, "summary": {"S"}, "content": {"<p>C</p>"}})
+	}
+	rule := func(from string) string {
+		var to string
+		if err := e.tx.QueryRow(ctx, "select to_url from redirects where from_path = $1", from).Scan(&to); err != nil {
+			return ""
+		}
+		return to
+	}
+
+	// A draft: no rule.
+	expect(t, "a draft's new address", save("zq-draft-address"), 200, "Post saved")
+	if rule("/zq-old-address/") != "" {
+		t.Error("a draft's old address got a rule")
+	}
+	save("zq-old-address")
+	expect(t, "publish", e.do("POST", "/admin/blogs/"+id+"/publish", url.Values{"published_at": {views.DateTimeInput(time.Now())}}), 204)
+	e.exec("insert into redirects (from_path, to_url) values ('/zq-older-link/', '/zq-old-address/'), ('/zq-new-address/', '/zq-elsewhere/')")
+
+	w = save("zq-new-address")
+	expect(t, "moved", w, 200)
+	if !strings.Contains(w.Header().Get("HX-Trigger"), "Post saved. /zq-old-address/ now sends visitors to /zq-new-address/") {
+		t.Errorf("the toast: %s", w.Header().Get("HX-Trigger"))
+	}
+	if rule("/zq-old-address/") != "/zq-new-address/" || rule("/zq-older-link/") != "/zq-new-address/" || rule("/zq-new-address/") != "" {
+		t.Errorf("rules: old %q, older %q, new %q", rule("/zq-old-address/"), rule("/zq-older-link/"), rule("/zq-new-address/"))
+	}
+	var logged int
+	if err := e.tx.QueryRow(ctx, "select count(*) from audit_log where action = 'redirect.create' and summary like '%from /zq-old-address/ to /zq-new-address/, as the post%'").Scan(&logged); err != nil || logged != 1 {
+		t.Errorf("the change log holds %d such redirects (%v)", logged, err)
+	}
+
+	// Back to the old address: it's the post's again, and the one it left sends visitors on.
+	save("zq-old-address")
+	if rule("/zq-old-address/") != "" || rule("/zq-new-address/") != "/zq-old-address/" || rule("/zq-older-link/") != "/zq-old-address/" {
+		t.Errorf("back: old %q, new %q, older %q", rule("/zq-old-address/"), rule("/zq-new-address/"), rule("/zq-older-link/"))
 	}
 }
