@@ -2039,11 +2039,25 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
 .card-body > .badge:only-child {
   margin: 10px 0 6px;
 }
+/* An enquiry's page: the status first, so a phone shows it under the buttons; on a wide screen it heads the side
+   column, above the details. */
 .enquiry-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "main status" "main side";
   gap: 16px;
   align-items: start;
+}
+.enquiry-status-slot {
+  grid-area: status;
+  min-width: 0;
+}
+.enquiry-main {
+  grid-area: main;
+}
+.enquiry-side {
+  grid-area: side;
 }
 .enquiry-layout .card-header {
   flex-wrap: wrap;
@@ -2078,23 +2092,140 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
 .status-form p {
   margin: 0;
 }
-.status-buttons {
+/* The status as steps, New to Done: a line through dots, the passed ones filled, the current one ringed. */
+.status-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.status-step {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.status-step::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--border-strong);
+}
+.status-step:first-child::before {
+  display: none;
+}
+.status-step.is-passed::before,
+.status-step.is-current::before {
+  background: var(--accent);
+}
+.status-step-label {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  border: 0;
+  color: var(--text-3);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+button.status-step-label {
+  cursor: pointer;
+}
+button.status-step-label:hover {
+  color: var(--accent-text);
+}
+.status-step-dot {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+button.status-step-label:hover .status-step-dot {
+  border-color: var(--accent);
+}
+.status-step.is-passed .status-step-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.status-step.is-current .status-step-dot {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 4px var(--accent-soft), inset 0 0 0 10px var(--accent);
+}
+.status-step.is-passed .status-step-label,
+.status-step.is-current .status-step-label {
+  color: var(--text);
+}
+.status-steps.is-spam .status-step-dot {
+  border-style: dashed;
+}
+.status-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.notes-empty {
-  margin: 12px 0 4px;
-}
-.note-list {
+/* An enquiry's history, oldest first: each entry with its icon on a line down the side. */
+.timeline {
   display: grid;
-  margin: 4px 0 0;
+  margin: 4px 0 6px;
   padding: 0;
   list-style: none;
 }
-.note-list li {
+.timeline-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+}
+.timeline-item::before {
+  content: "";
+  position: absolute;
+  top: 40px;
+  bottom: -10px;
+  left: 14px;
+  width: 2px;
+  background: var(--border);
+}
+.timeline-item:last-child::before {
+  display: none;
+}
+.timeline-icon {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-2);
+  background: var(--surface-3);
+}
+.timeline-item.is-status .timeline-icon {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.timeline-body {
+  min-width: 0;
+  padding-top: 5px;
+}
+.timeline-body .multiline,
+.timeline-text {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.timeline .note-meta .badge {
+  font-size: 11px;
 }
 .note-meta {
   display: flex;
@@ -2108,19 +2239,11 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
   color: var(--text);
   font-size: 13px;
 }
-.note-list p {
-  margin: 4px 0 0;
-  color: var(--text);
-  font-size: 13.5px;
-}
 /* An enquiry's emails, laid out as its notes. */
 .email-meta {
   margin: 2px 0 0;
   color: var(--text-2);
   font-size: 12.5px;
-}
-.email-list .note-meta .badge {
-  font-size: 11px;
 }
 .email-problem {
   margin: 4px 0 0;
@@ -2221,6 +2344,8 @@ a.file-view:focus-visible {
 @media (max-width: 980px) {
   .enquiry-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: "status" "main" "side";
   }
 }
 /* On phones each enquiry is a card: who and the status, then the form, when

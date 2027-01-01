@@ -155,7 +155,7 @@ func readSmallForm(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // setEnquiryStatus moves an enquiry to the status of the button pressed, and
-// answers with its status and notes, the change noted.
+// answers with its status and its history, the change noted.
 func (a *Admin) setEnquiryStatus(w http.ResponseWriter, r *http.Request) {
 	if !readSmallForm(w, r) {
 		return
@@ -180,12 +180,17 @@ func (a *Admin) setEnquiryStatus(w http.ResponseWriter, r *http.Request) {
 		a.serviceError(w, "show the change", err)
 		return
 	}
+	emails, err := a.Store.AdminEnquiryEmails(r.Context(), e.Number)
+	if err != nil {
+		a.serviceError(w, "show the change", err)
+		return
+	}
 	if changed {
 		toast(w, "success", "Moved to "+repository.StatusLabel(status)+".")
 	} else {
 		toast(w, "info", "It was "+repository.StatusLabel(status)+" already.")
 	}
-	a.render(w, r, http.StatusOK, templ.Join(views.EnquiryStatus(e), views.EnquiryNoteList(e, true)))
+	a.render(w, r, http.StatusOK, templ.Join(views.EnquiryStatus(e), views.EnquiryTimeline(e, emails, true)))
 }
 
 // setEnquiriesStatus moves the enquiries ticked in the inbox to one status: each change noted on the enquiry with who
@@ -252,8 +257,13 @@ func (a *Admin) addEnquiryNote(w http.ResponseWriter, r *http.Request) {
 	case utf8.RuneCountInString(body) > views.MaxNoteLength:
 		f.Errors["body"] = "Keep a note to " + strconv.Itoa(views.MaxNoteLength) + " characters."
 	}
+	emails, err := a.Store.AdminEnquiryEmails(r.Context(), e.Number)
+	if err != nil {
+		a.serviceError(w, "show the history", err)
+		return
+	}
 	if f.Errors.Any() {
-		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryNotes(e, f))
+		a.render(w, r, http.StatusUnprocessableEntity, views.EnquiryHistory(e, emails, f))
 		return
 	}
 	if err := a.Store.AdminAddEnquiryNote(r.Context(), e.Number, staffID(r), body); err != nil {
@@ -266,7 +276,7 @@ func (a *Admin) addEnquiryNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	toast(w, "success", "Note added.")
-	a.render(w, r, http.StatusOK, views.EnquiryNotes(e, views.Form{}))
+	a.render(w, r, http.StatusOK, views.EnquiryHistory(e, emails, views.Form{}))
 }
 
 // maxPricePence is the largest price the office can send: £100,000.

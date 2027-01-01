@@ -227,7 +227,7 @@ func TestEnquiryStatusAndNotes(t *testing.T) {
 	// One press moves it, and the change is noted with who pressed.
 	w := e.do("POST", page+"/status", url.Values{"status": {"booked"}})
 	expect(t, "to booked", w, 200, "Moved to Booked.", `id="enquiry-status-card"`, ">Booked<",
-		`id="enquiry-note-list" hx-swap-oob="true"`, "Status changed from New to Booked.", ">Ada<")
+		`id="enquiry-timeline" hx-swap-oob="true"`, "Status changed from New to Booked.", ">Ada<")
 	body := e.get(page).Body.String()
 	if strings.Contains(body, `value="booked"`) || !strings.Contains(body, `value="done"`) || !strings.Contains(body, `value="new"`) {
 		t.Error("the page should offer every status but the one it has")
@@ -258,7 +258,7 @@ func TestEnquiryStatusAndNotes(t *testing.T) {
 	expect(t, "empty note", e.do("POST", page+"/notes", url.Values{"body": {"   "}}), 422, "Write the note first.")
 	expect(t, "long note", e.do("POST", page+"/notes", url.Values{"body": {strings.Repeat("x", 2001)}}), 422, "Keep a note to 2000 characters.", strings.Repeat("x", 2001))
 	w = e.do("POST", page+"/notes", url.Values{"body": {"Called back, <b>gate</b> code 4\r\nwants Friday"}})
-	expect(t, "note", w, 200, "Note added.", `id="enquiry-notes-card"`, "Called back, &lt;b&gt;gate&lt;/b&gt; code 4\nwants Friday", ">Ada<")
+	expect(t, "note", w, 200, "Note added.", `id="enquiry-history-card"`, "Called back, &lt;b&gt;gate&lt;/b&gt; code 4\nwants Friday", ">Ada<")
 	body = e.get(page).Body.String()
 	if strings.Contains(body, "<b>gate</b>") {
 		t.Error("a note isn't escaped")
@@ -292,7 +292,7 @@ func TestSpamFromTheTrap(t *testing.T) {
 	}
 	w := e.get(page)
 	expect(t, "while spam", w, 200, ">Spam<", "Why it", "spam trap was filled in.")
-	if strings.Index(w.Body.String(), "spam trap was filled in.") > strings.Index(w.Body.String(), "Move it to:") {
+	if strings.Index(w.Body.String(), "spam trap was filled in.") > strings.Index(w.Body.String(), `class="status-steps`) {
 		t.Error("the reason isn't with the status")
 	}
 
@@ -623,7 +623,7 @@ func TestEnquiryEmailsShown(t *testing.T) {
 	ctx := context.Background()
 	quote := e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com"})
 	page := views.EnquiryURL(quote)
-	expect(t, "none yet", e.get(page), 200, "<h2 id=\"enquiry-emails\">Emails</h2>", "No emails kept for this enquiry yet.")
+	expect(t, "none yet", e.get(page), 200, "<h2 id=\"enquiry-history\">History</h2>", "<strong>Received</strong>")
 	for _, m := range []repository.EnquiryEmailIn{
 		{Number: quote, Kind: "office", To: "office@example.test", Subject: "Quote request 1 from Jane Smith", Text: "Full name:\nJane Smith", Status: repository.EmailSent},
 		{Number: quote, Kind: "confirmation", To: "jane@example.com", Subject: "We've received your quote request", Text: "Your reference is 1.", Status: repository.EmailFailed, Error: "the email service said no"},
@@ -641,7 +641,7 @@ func TestEnquiryEmailsShown(t *testing.T) {
 	for _, want := range []string{
 		"Sent to the office", "To office@example.test, sent by the site", "<summary>Quote request 1 from Jane Smith</summary>", "Full name:\nJane Smith",
 		"Confirmation to the customer", "the email service said no",
-		"Price emailed", "To jane@example.com, sent by Ada", "Emails are switched off on this server, so it went nowhere.", "£90 &amp; &lt;b&gt;no tags&lt;/b&gt;",
+		"<strong>Price emailed</strong>", "To jane@example.com, sent by Ada", "Emails are switched off on this server, so it went nowhere.", "£90 &amp; &lt;b&gt;no tags&lt;/b&gt;",
 	} {
 		i := strings.Index(body, want)
 		if i < 0 {
@@ -747,5 +747,60 @@ func TestInboxTabsAndMovingSeveral(t *testing.T) {
 		"none ticked":      {"status": {"done"}},
 	} {
 		expect(t, name, e.do("POST", "/admin/enquiries/status", form), 400)
+	}
+}
+
+// An enquiry's status as steps, with the next one it usually takes as the main button and Spam apart; and its history
+// as one list, oldest first: when it came, its emails and its notes.
+func TestEnquiryStepsAndHistory(t *testing.T) {
+	e := setup(t)
+	quote, _, _ := e.threeEnquiries()
+	page := views.EnquiryURL(quote)
+	steps := func(status string) string {
+		if status != "new" {
+			expect(t, "to "+status, e.do("POST", page+"/status", url.Values{"status": {status}}), 200)
+		}
+		return e.get(page).Body.String()
+	}
+	for _, tc := range []struct {
+		status, next string
+		passed       []string
+		spam         bool // the Mark as spam button shows
+	}{
+		{"new", `value="booked" class="btn btn-primary btn-sm">`, nil, true},
+		{"price_sent", `value="booked" class="btn btn-primary btn-sm">`, []string{"New"}, true},
+		{"booked", `value="done" class="btn btn-primary btn-sm">`, []string{"New", "Price emailed"}, true},
+		{"done", "", []string{"New", "Price emailed", "Booked"}, true},
+		{"spam", `value="new" class="btn btn-primary btn-sm">`, nil, false},
+	} {
+		body := steps(tc.status)
+		label := repository.StatusLabel(tc.status)
+		if tc.status != "spam" && !strings.Contains(body, `<li class="status-step is-current"><span class="status-step-label" aria-current="step">`) {
+			t.Errorf("%s: no current step", tc.status)
+		}
+		if tc.status != "spam" && strings.Contains(body, `name="status" value="`+tc.status+`" class="status-step-label"`) {
+			t.Errorf("%s: the step it's at is a button", tc.status)
+		}
+		if tc.next == "" && strings.Contains(body, `class="btn btn-primary btn-sm">`) || tc.next != "" && !strings.Contains(body, tc.next) {
+			t.Errorf("%s: the next step's button isn't %q", tc.status, tc.next)
+		}
+		if got := strings.Count(body, "status-step is-passed"); got != len(tc.passed) {
+			t.Errorf("%s (%s): %d steps passed, want %d", tc.status, label, got, len(tc.passed))
+		}
+		if strings.Contains(body, "Mark as spam") != tc.spam || strings.Contains(body, `class="status-steps is-spam"`) == tc.spam {
+			t.Errorf("%s: Mark as spam shown %v", tc.status, !tc.spam)
+		}
+	}
+	expect(t, "spam's way back", e.get(page), 200, "Not spam: move to New")
+
+	// The history: when it came first, then the notes in the order they were written (the status changes are notes).
+	expect(t, "note", e.do("POST", page+"/notes", url.Values{"body": {"Called: Saturday suits."}}), 200, `id="enquiry-history-card"`)
+	body := e.get(page).Body.String()
+	received, first, note := strings.Index(body, "<strong>Received</strong>"), strings.Index(body, "Status changed from New to Price emailed."), strings.Index(body, "Called: Saturday suits.")
+	if received < 0 || first < received || note < first {
+		t.Errorf("not oldest first, when it came at the top: %d, %d, %d", received, first, note)
+	}
+	if !strings.Contains(body, `<li class="timeline-item is-status">`) || !strings.Contains(body, "Quote request from the website, sent from ") {
+		t.Error("the status changes aren't marked, or where it came from isn't said")
 	}
 }
