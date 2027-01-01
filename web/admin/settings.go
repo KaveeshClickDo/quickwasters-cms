@@ -18,9 +18,6 @@ type TestMailer interface {
 	SendTest(ctx context.Context, to []string, by string) error
 }
 
-// maxOfficeEmails is how many addresses the forms' emails may go to.
-const maxOfficeEmails = 5
-
 // Settings, for the owner: where the forms' emails go, kept in the database and written in the change log, with a
 // test email to check they arrive. The server's CONTACT_TO_EMAIL is the default; the sender stays a server setting,
 // as it must be on the domain the email service has verified.
@@ -76,17 +73,18 @@ func (a *Admin) drawSettings(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	if office.Values == nil {
-		office.Values = url.Values{"office_emails": {strings.Join(s.OfficeEmails, "\n")}}
+		office.Values = url.Values{"office_email": s.OfficeEmails}
 	}
 	a.pageStatus(w, r, status, "Settings", views.SettingsPage(views.SettingsData{Settings: s, Default: a.OfficeDefault, Office: office,
 		EmailOff: a.EmailOff, CanTest: a.TestMail != nil}))
 }
 
-// officeAddresses reads the addresses from the box, one a line or separated by commas, each checked, without repeats.
-func officeAddresses(in string) ([]string, string) {
+// officeAddresses reads the addresses from the boxes, one to a box (a box may hold several, separated by commas), each
+// checked, without repeats.
+func officeAddresses(boxes []string) ([]string, string) {
 	out := []string{}
 	seen := map[string]bool{}
-	for _, f := range strings.FieldsFunc(in, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ';' }) {
+	for _, f := range strings.FieldsFunc(strings.Join(boxes, "\n"), func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ';' }) {
 		addr := strings.TrimSpace(f)
 		if addr == "" {
 			continue
@@ -100,7 +98,7 @@ func officeAddresses(in string) ([]string, string) {
 		seen[strings.ToLower(addr)] = true
 		out = append(out, addr)
 	}
-	if len(out) > maxOfficeEmails {
+	if len(out) > views.MaxOfficeEmails {
 		return nil, "Up to 5 addresses."
 	}
 	return out, ""
@@ -121,10 +119,10 @@ func (a *Admin) saveOfficeEmails(w http.ResponseWriter, r *http.Request) {
 	if !readSmallForm(w, r) {
 		return
 	}
-	raw := r.PostFormValue("office_emails")
-	addrs, problem := officeAddresses(raw)
+	boxes := r.PostForm["office_email"]
+	addrs, problem := officeAddresses(boxes)
 	if problem != "" {
-		a.drawSettings(w, r, http.StatusUnprocessableEntity, views.Form{Values: url.Values{"office_emails": {raw}}, Errors: views.FieldErrors{"office_emails": problem}})
+		a.drawSettings(w, r, http.StatusUnprocessableEntity, views.Form{Values: url.Values{"office_email": boxes}, Errors: views.FieldErrors{"office_emails": problem}})
 		return
 	}
 	cur, err := a.Store.AdminSettings(r.Context())

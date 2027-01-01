@@ -14,19 +14,37 @@ templ SettingsPage(d SettingsData) {
 							<p>Quote requests, contact messages and data requests come here, with every answer.</p>
 						</div>
 					</div>
-					<form class="form-grid card-body" method="post" action="/admin/settings/office-emails">
+					<form class="form-grid card-body" method="post" action="/admin/settings/office-emails" data-office-emails>
 						@FormError(d.Office.Error)
-						@FieldSpan("full", "Email addresses", d.OfficeHint(), d.Office.Err("office_emails")) {
-							<textarea name="office_emails" rows="3" maxlength="1000" autocomplete="off" spellcheck="false">{ d.Office.Value("office_emails") }</textarea>
-						}
+						<fieldset class={ "field", "full", "email-list", templ.KV("has-error", d.Office.Err("office_emails") != "") }>
+							<legend class="field-label">Email addresses</legend>
+							<ol class="email-rows" data-email-rows data-max={ itoa(MaxOfficeEmails) }>
+								for _, addr := range d.OfficeRows() {
+									@officeEmailRow(addr)
+								}
+							</ol>
+							<template data-email-row-template>
+								@officeEmailRow("")
+							</template>
+							<button type="button" class="btn btn-secondary btn-sm email-add" data-add-email hidden>
+								@Icon("plus", 15)
+								Add another address
+							</button>
+							if d.Office.Err("office_emails") != "" {
+								<em>{ d.Office.Err("office_emails") }</em>
+							} else {
+								<small>{ d.OfficeHint() }</small>
+							}
+						</fieldset>
 						@SaveActions("Save")
 					</form>
 					if d.CanTest {
-						<form class="card-body settings-test" method="post" action="/admin/settings/test-email">
+						<form class="card-body settings-test" method="post" action="/admin/settings/test-email" data-test-email>
 							<p>Send a test to the saved addresses, to check the emails arrive. Look in the spam folder too.</p>
 							if d.EmailOff {
 								<p class="callout callout-warning">Emails are switched off on this server, so a test goes nowhere.</p>
 							}
+							<p class="callout callout-info" data-test-email-note hidden>Save the addresses first: the test goes to the saved ones.</p>
 							<button type="submit" class="btn btn-secondary">
 								@Icon("send", 15)
 								Send a test email
@@ -34,6 +52,8 @@ templ SettingsPage(d SettingsData) {
 						</form>
 					}
 				</section>
+			</div>
+			<div class="account-col">
 				<section class="card" aria-labelledby="settings-ai">
 					<div class="card-header">
 						<div>
@@ -43,14 +63,14 @@ templ SettingsPage(d SettingsData) {
 					</div>
 					<form class="form-grid card-body" method="post" action="/admin/settings/ai">
 						<label class="check-row full">
-							<input type="checkbox" name="ai_search" checked?={ d.Settings.AISearch }/>
+							<input type="checkbox" class="switch" role="switch" name="ai_search" checked?={ d.Settings.AISearch }/>
 							<span>
 								<strong>AI search</strong>
 								<small>ChatGPT search, Claude and Perplexity may read the site and show it in their answers, with links. Recommended: on.</small>
 							</span>
 						</label>
 						<label class="check-row full">
-							<input type="checkbox" name="ai_training" checked?={ d.Settings.AITraining }/>
+							<input type="checkbox" class="switch" role="switch" name="ai_training" checked?={ d.Settings.AITraining }/>
 							<span>
 								<strong>AI training</strong>
 								<small>OpenAI, Anthropic, Google, Apple and Common Crawl may use the site's words to train their models. Off doesn't change Google Search.</small>
@@ -63,4 +83,16 @@ templ SettingsPage(d SettingsData) {
 			</div>
 		</div>
 	</div>
+}
+
+// officeEmailRow is one of the office's addresses in its own email box, with a button that removes it. The first
+// row says customers' replies go there (admin.css), so the words follow when rows are removed.
+templ officeEmailRow(addr string) {
+	<li class="email-row" data-email-row>
+		<input type="email" name="office_email" value={ addr } maxlength="254" autocomplete="off" spellcheck="false" aria-label="Email address"/>
+		<span class="email-reply-tag">Customers' replies go here</span>
+		<button type="button" class="icon-btn icon-btn-default" data-remove-email aria-label="Remove this address" title="Remove this address">
+			@Icon("x", 16)
+		</button>
+	</li>
 }
