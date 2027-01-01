@@ -31,6 +31,7 @@ func (a *Admin) enquiryRoutes(t *routeTable) {
 	t.handle("GET /admin/enquiries", auth.Inbox, a.enquiriesPage)
 	t.handle("GET /admin/enquiries/export", auth.OwnerOnly, a.exportEnquiries)
 	t.handle("GET /admin/enquiries/{number}", auth.Inbox, a.enquiryPage)
+	t.handle("POST /admin/enquiries/status", auth.Inbox, a.setEnquiriesStatus)
 	t.handle("POST /admin/enquiries/{number}/status", auth.Inbox, a.setEnquiryStatus)
 	t.handle("POST /admin/enquiries/{number}/notes", auth.Inbox, a.addEnquiryNote)
 	t.handle("GET /admin/enquiries/{number}/price", auth.Inbox, a.priceForm)
@@ -93,6 +94,7 @@ func (a *Admin) enquiriesPage(w http.ResponseWriter, r *http.Request) {
 		ListData:  views.ListData{Path: r.URL.RequestURI(), Query: f.Query, Count: count, Total: res.Total},
 		CanExport: auth.FromContext(r.Context()).May(auth.OwnerOnly),
 		Status:    f.Status, Kind: f.Kind, Borough: f.Borough, Boroughs: boroughs, Page: f.Page, Pages: pages, Rows: res.Rows,
+		ByStatus: res.ByStatus,
 	}))
 }
 
@@ -184,6 +186,51 @@ func (a *Admin) setEnquiryStatus(w http.ResponseWriter, r *http.Request) {
 		toast(w, "info", "It was "+repository.StatusLabel(status)+" already.")
 	}
 	a.render(w, r, http.StatusOK, templ.Join(views.EnquiryStatus(e), views.EnquiryNoteList(e, true)))
+}
+
+// setEnquiriesStatus moves the enquiries ticked in the inbox to one status: each change noted on the enquiry with who
+// made it, and in the change log, as one at a time is. An enquiry gone meanwhile is left out. It answers with a toast,
+// and the inbox draws its list again.
+func (a *Admin) setEnquiriesStatus(w http.ResponseWriter, r *http.Request) {
+	if !readSmallForm(w, r) {
+		return
+	}
+	status := knownOption(r.PostFormValue("status"), views.EnquiryStatuses)
+	var numbers []int64
+	for _, v := range r.PostForm["number"] {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 && !slices.Contains(numbers, n) {
+			numbers = append(numbers, n)
+		}
+	}
+	if status == "" || len(numbers) == 0 || len(numbers) > repository.InboxPageSize {
+		toast(w, "error", "Tick the enquiries, then choose where they go.")
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	moved := 0
+	for _, n := range numbers {
+		changed, err := a.Store.AdminSetEnquiryStatus(r.Context(), n, status, staffID(r))
+		if errors.Is(err, repository.ErrNotFound) {
+			continue
+		} else if err != nil {
+			a.serviceError(w, "change the statuses", err)
+			return
+		}
+		if changed {
+			moved++
+			a.record(r, "enquiry.status", "enquiry", strconv.FormatInt(n, 10), "Moved "+enquiryName(n)+" to "+repository.StatusLabel(status))
+		}
+	}
+	label := repository.StatusLabel(status)
+	message := "Moved " + strconv.Itoa(moved) + " enquiries to " + label + "."
+	switch {
+	case moved == 0:
+		message = "They were " + label + " already."
+	case moved == 1:
+		message = "Moved 1 enquiry to " + label + "."
+	}
+	trigger(w, map[string]any{"toast": views.Flash{Kind: "success", Message: message}, "refresh": true})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // addEnquiryNote adds the signed-in staff member's note to an enquiry and

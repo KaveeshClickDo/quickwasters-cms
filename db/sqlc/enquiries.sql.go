@@ -97,6 +97,67 @@ func (q *Queries) AdminCountEnquiries(ctx context.Context, arg AdminCountEnquiri
 	return column_1, err
 }
 
+const adminCountEnquiriesByStatus = `-- name: AdminCountEnquiriesByStatus :many
+select e.status, count(*)::int as n
+  from enquiries e
+ where ($1::text is null or e.kind = $1::text)
+   and ($2::text is null or e.borough = $2::text)
+   and ($3::text is null
+        or e.number = $4::bigint
+        or e.name ilike $3::text
+        or e.email ilike $3::text
+        or e.address ilike $3::text
+        or e.borough ilike $3::text
+        or e.message ilike $3::text
+        or replace(e.postcode, ' ', '') ilike $5::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like $6::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike $3::text))
+ group by e.status
+`
+
+type AdminCountEnquiriesByStatusParams struct {
+	Kind    *string
+	Borough *string
+	Pattern *string
+	Number  *int64
+	Compact *string
+	Digits  *string
+}
+
+type AdminCountEnquiriesByStatusRow struct {
+	Status string
+	N      int32
+}
+
+// How many enquiries of each status the inbox's other filters match, spam
+// too, for its status tabs.
+func (q *Queries) AdminCountEnquiriesByStatus(ctx context.Context, arg AdminCountEnquiriesByStatusParams) ([]AdminCountEnquiriesByStatusRow, error) {
+	rows, err := q.db.Query(ctx, adminCountEnquiriesByStatus,
+		arg.Kind,
+		arg.Borough,
+		arg.Pattern,
+		arg.Number,
+		arg.Compact,
+		arg.Digits,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminCountEnquiriesByStatusRow{}
+	for rows.Next() {
+		var i AdminCountEnquiriesByStatusRow
+		if err := rows.Scan(&i.Status, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminCountNewEnquiries = `-- name: AdminCountNewEnquiries :one
 select count(*)::int from enquiries where status = 'new'
 `

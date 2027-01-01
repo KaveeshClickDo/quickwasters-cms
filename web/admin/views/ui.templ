@@ -82,14 +82,29 @@ templ StatusFilter(name, value, allLabel string, options []StatusOption) {
 
 // FilterForm submits its controls to path and swaps #results, keeping the URL in sync.
 templ FilterForm(path string) {
-	<form class="filter-form" hx-disinherit="*" hx-get={ path } hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-select-oob="#result-count" hx-push-url="true" hx-trigger="input changed delay:300ms from:input[type=search], change from:select, submit">
+	@FilterFormOOB(path, "#result-count") {
+		{ children... }
+	}
+}
+
+// FilterFormOOB is FilterForm swapping in oob too (ids, comma-separated) beside the results. A radio button submits it
+// as a select does.
+templ FilterFormOOB(path, oob string) {
+	<form class="filter-form" hx-disinherit="*" hx-get={ path } hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-select-oob={ oob } hx-push-url="true" hx-trigger="input changed delay:300ms from:input[type=search], change from:select, change from:input[type=radio], submit">
 		{ children... }
 	</form>
 }
 
 // Results is the region refreshed after any change (HX-Trigger: refresh).
 templ Results(path string, class string) {
-	<div id="results" class={ class } hx-disinherit="*" hx-get={ path } hx-trigger="refresh from:body" hx-select="#results" hx-select-oob="#result-count" hx-swap="outerHTML">
+	@ResultsOOB(path, class, "#result-count") {
+		{ children... }
+	}
+}
+
+// ResultsOOB is Results swapping in oob too (ids, comma-separated) when it's refreshed.
+templ ResultsOOB(path, class, oob string) {
+	<div id="results" class={ class } hx-disinherit="*" hx-get={ path } hx-trigger="refresh from:body" hx-select="#results" hx-select-oob={ oob } hx-swap="outerHTML">
 		{ children... }
 	</div>
 }

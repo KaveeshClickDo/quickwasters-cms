@@ -179,6 +179,7 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 		"POST /admin/settings/ai":                          auth.OwnerOnly,
 		"POST /admin/enquiries/{number}/emails/{id}/retry": auth.Inbox,
 		"GET /admin/enquiries/{number}":                    auth.Inbox,
+		"POST /admin/enquiries/status":                     auth.Inbox,
 		"POST /admin/enquiries/{number}/status":            auth.Inbox,
 		"POST /admin/enquiries/{number}/notes":             auth.Inbox,
 		"GET /admin/enquiries/{number}/price":              auth.Inbox,

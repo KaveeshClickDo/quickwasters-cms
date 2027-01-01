@@ -2,6 +2,7 @@ package views
 
 import (
 	"testing"
+	"time"
 
 	"quickwasters-cms/repository"
 )
@@ -53,5 +54,35 @@ func TestEnquirySummary(t *testing.T) {
 	}
 	if StatusOf("price_sent").Label != "Price emailed" || KindLabel("data_request") != "Data request" || KindLabel("trade") != "Trade enquiry" {
 		t.Error("labels")
+	}
+}
+
+// The inbox says when an enquiry came as minutes ago within the hour, then Today and Yesterday in London, then the date.
+func TestReceivedDay(t *testing.T) {
+	now := time.Date(2027, 1, 1, 10, 30, 0, 0, time.UTC) // 10:30 in London (GMT)
+	Now = func() time.Time { return now }
+	t.Cleanup(func() { Now = time.Now })
+	for _, tc := range []struct {
+		ago  time.Duration
+		want string
+	}{
+		{20 * time.Second, "Just now"},
+		{90 * time.Second, "1 min ago"},
+		{59 * time.Minute, "59 min ago"},
+		{61 * time.Minute, "Today"},
+		{10*time.Hour + 29*time.Minute, "Today"},
+		{10*time.Hour + 31*time.Minute, "Yesterday"},
+		{34 * time.Hour, "Yesterday"},
+		{35 * time.Hour, "30 Dec 2026"},
+		{-time.Minute, "Today"}, // a clock a little ahead still counts as today
+	} {
+		if got := ReceivedDay(now.Add(-tc.ago)); got != tc.want {
+			t.Errorf("%v ago: %q, want %q", tc.ago, got, tc.want)
+		}
+	}
+	// In summer London is an hour ahead: 00:15 there on 2 July is still 1 July in UTC, but today in London at 02:30.
+	now = time.Date(2027, 7, 2, 1, 30, 0, 0, time.UTC)
+	if got := ReceivedDay(time.Date(2027, 7, 1, 23, 15, 0, 0, time.UTC)); got != "Today" {
+		t.Errorf("summer: %q", got)
 	}
 }

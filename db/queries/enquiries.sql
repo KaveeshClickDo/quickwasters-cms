@@ -63,6 +63,25 @@ select count(*)::int
         or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like sqlc.narg('digits')::text
         or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike sqlc.narg('pattern')::text));
 
+-- name: AdminCountEnquiriesByStatus :many
+-- How many enquiries of each status the inbox's other filters match, spam
+-- too, for its status tabs.
+select e.status, count(*)::int as n
+  from enquiries e
+ where (sqlc.narg('kind')::text is null or e.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('borough')::text is null or e.borough = sqlc.narg('borough')::text)
+   and (sqlc.narg('pattern')::text is null
+        or e.number = sqlc.narg('number')::bigint
+        or e.name ilike sqlc.narg('pattern')::text
+        or e.email ilike sqlc.narg('pattern')::text
+        or e.address ilike sqlc.narg('pattern')::text
+        or e.borough ilike sqlc.narg('pattern')::text
+        or e.message ilike sqlc.narg('pattern')::text
+        or replace(e.postcode, ' ', '') ilike sqlc.narg('compact')::text
+        or right(regexp_replace(e.phone, '[^0-9]', '', 'g'), 10) like sqlc.narg('digits')::text
+        or exists (select 1 from jsonb_array_elements(e.answers) a where a ->> 'a' ilike sqlc.narg('pattern')::text))
+ group by e.status;
+
 -- name: AdminListEnquiryBoroughs :many
 -- The boroughs the enquiries have, A to Z, for the inbox's borough filter.
 select distinct borough from enquiries where borough <> '' order by borough;

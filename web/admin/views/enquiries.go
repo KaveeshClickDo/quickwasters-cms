@@ -101,6 +101,86 @@ type EnquiriesData struct {
 	Boroughs              []string // the boroughs the enquiries have, A to Z
 	Page, Pages           int
 	Rows                  []repository.AdminEnquiryRow
+	ByStatus              map[string]int // how many of each status the other filters match, for the tabs
+}
+
+// StatusTab is one of the inbox's status tabs, with how many enquiries it holds under the other filters.
+type StatusTab struct {
+	Value, Label string
+	Count        int
+	Chosen       bool
+}
+
+// CountID is the id of the tab's count, swapped in after each search or filter (TabCountsOOB).
+func (t StatusTab) CountID() string {
+	if t.Value == "" {
+		return "tab-count-all"
+	}
+	return "tab-count-" + t.Value
+}
+
+// StatusTabs are the inbox's status tabs: every enquiry but spam, then each status, spam last.
+func (d EnquiriesData) StatusTabs() []StatusTab {
+	all := 0
+	for status, n := range d.ByStatus {
+		if status != repository.StatusSpam {
+			all += n
+		}
+	}
+	tabs := []StatusTab{{Label: "All but spam", Count: all, Chosen: d.Status == ""}}
+	for _, s := range EnquiryStatuses {
+		tabs = append(tabs, StatusTab{Value: s.Value, Label: s.Label, Count: d.ByStatus[s.Value], Chosen: d.Status == s.Value})
+	}
+	return tabs
+}
+
+// TabCountsOOB names the parts of the inbox swapped in beside its list: the count, and each tab's count.
+func TabCountsOOB() string {
+	ids := []string{"#result-count", "#tab-count-all"}
+	for _, s := range EnquiryStatuses {
+		ids = append(ids, "#tab-count-"+s.Value)
+	}
+	return strings.Join(ids, ",")
+}
+
+// FiltersChosen is how many of the inbox's other filters (the form, the borough) are set, shown on the phone's Filters
+// button.
+func (d EnquiriesData) FiltersChosen() int {
+	n := 0
+	if d.Kind != "" {
+		n++
+	}
+	if d.Borough != "" {
+		n++
+	}
+	return n
+}
+
+// Now is the time the admin counts from, for "12 min ago"; tests set it.
+var Now = time.Now
+
+// ReceivedDay is when an enquiry came, for the inbox: minutes ago within the hour, Today or Yesterday in London, and
+// the date before that. Its clock time is shown under it.
+func ReceivedDay(t time.Time) string {
+	now := Now()
+	if d := now.Sub(t); d >= 0 && d < time.Hour {
+		switch m := int(d.Minutes()); m {
+		case 0:
+			return "Just now"
+		case 1:
+			return "1 min ago"
+		default:
+			return strconv.Itoa(m) + " min ago"
+		}
+	}
+	day := func(x time.Time) string { return x.In(London).Format("2006-01-02") }
+	switch day(t) {
+	case day(now):
+		return "Today"
+	case day(now.AddDate(0, 0, -1)):
+		return "Yesterday"
+	}
+	return Day(t)
 }
 
 // Filtered reports whether a filter or a search is set.
