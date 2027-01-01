@@ -308,7 +308,7 @@ func GalleryNewPage(d GalleryNewData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"account-grid\"><div class=\"account-col\"><section class=\"card\" aria-labelledby=\"gallery-new\"><div class=\"card-header\"><div><h2 id=\"gallery-new\">The job</h2><p>Ask the customer first, and keep faces, house numbers and number plates out of the photos.</p></div></div><form class=\"form-grid card-body\" method=\"post\" action=\"/admin/gallery\" enctype=\"multipart/form-data\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"account-grid\"><div class=\"account-col\"><section class=\"card\" aria-labelledby=\"gallery-new\"><div class=\"card-header\"><div><h2 id=\"gallery-new\">The job</h2><p>Ask the customer first, and keep faces, house numbers and number plates out of the photos.</p></div></div><form data-unsaved-warning class=\"form-grid card-body\" method=\"post\" action=\"/admin/gallery\" enctype=\"multipart/form-data\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -744,14 +744,14 @@ func GalleryItemPage(d GalleryItemData) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if d.CanChange {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "<section class=\"card\" aria-labelledby=\"gallery-words\"><div class=\"card-header\"><div><h2 id=\"gallery-words\">The words</h2><p>They show under the photos, and describe them for search engines and screen readers.</p></div></div><form class=\"form-grid card-body\" method=\"post\" action=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "<section class=\"card\" aria-labelledby=\"gallery-words\"><div class=\"card-header\"><div><h2 id=\"gallery-words\">The words</h2><p>They show under the photos, and describe them for search engines and screen readers.</p></div></div><form data-unsaved-warning class=\"form-grid card-body\" method=\"post\" action=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var35 string
 			templ_7745c5c3_Var35, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL("/admin/gallery/" + d.Card.ID)).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `gallery.templ`, Line: 161, Col: 107}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `gallery.templ`, Line: 161, Col: 128}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var35)
 			if templ_7745c5c3_Err != nil {

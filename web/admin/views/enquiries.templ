@@ -234,7 +234,7 @@ templ EnquiryNotes(e *repository.AdminEnquiry, f Form) {
 		</header>
 		<div class="card-body">
 			@EnquiryNoteList(e, false)
-			<form class="note-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/notes") } hx-post={ EnquiryURL(e.Number) + "/notes" } hx-target="#enquiry-notes-card" hx-swap="outerHTML" novalidate>
+			<form data-unsaved-warning class="note-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/notes") } hx-post={ EnquiryURL(e.Number) + "/notes" } hx-target="#enquiry-notes-card" hx-swap="outerHTML" novalidate>
 				@FormError(f.Error)
 				<label class={ "field", templ.KV("has-error", f.Err("body") != "") }>
 					<span class="field-label">Add a note</span>
@@ -393,7 +393,7 @@ templ EnquiryPriceModal(e *repository.AdminEnquiry, f Form) {
 }
 
 templ EnquiryPriceForm(e *repository.AdminEnquiry, f Form) {
-	<form class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
+	<form data-unsaved-warning class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
 		@FormError(f.Error)
 		@Field("Price", "In pounds, such as 120 or 120.50. The email shows it under the message.", f.Err("price")) {
 			<span class="money-field">
@@ -425,7 +425,7 @@ templ EnquiryReplyModal(e *repository.AdminEnquiry, f Form) {
 }
 
 templ EnquiryReplyForm(e *repository.AdminEnquiry, f Form) {
-	<form class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
+	<form data-unsaved-warning class="form-grid" { FormAttrs(f)... } hx-disabled-elt="find button[type=submit]">
 		@FormError(f.Error)
 		@FieldSpan("full", "Subject", "", f.Err("subject")) {
 			<input name="subject" value={ f.Value("subject") } maxlength={ itoa(MaxReplySubjectLength) } required autocomplete="off"/>

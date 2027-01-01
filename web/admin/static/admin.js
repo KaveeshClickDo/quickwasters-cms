@@ -62,9 +62,12 @@
   // focus to the control that opened it.
   var modalOpener = null;
 
-  function closeModal() {
+  // force closes it without asking, as after a box has sent what it held.
+  function closeModal(force) {
     var host = document.getElementById("modal");
     if (!host || !host.firstElementChild) return;
+    if (force !== true && hasChanges(host) && !window.confirm("Close without sending? What you typed will be lost.")) return;
+    forgetChanges(host);
     host.innerHTML = "";
     document.body.style.overflow = "";
     if (modalOpener && document.contains(modalOpener)) modalOpener.focus();
@@ -90,7 +93,7 @@
 
   // Deferred so any other HX-Trigger events from the same response still
   // bubble from the (soon removed) form first.
-  document.addEventListener("close-modal", function () { setTimeout(closeModal, 0); });
+  document.addEventListener("close-modal", function () { setTimeout(function () { closeModal(true); }, 0); });
   document.addEventListener("click", function (event) {
     if (event.target.closest("[data-modal-close]")) closeModal();
   });
@@ -99,6 +102,57 @@
   });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") closeModal();
+  });
+
+  // ---- Unsaved changes ------------------------------------------------------
+  // A form marked data-unsaved-warning counts as changed once something is
+  // typed or chosen in it (the editor's text too, admin-editor.js), or when
+  // it's drawn again with its errors. Leaving the page then makes the browser
+  // ask first, and closing a box holding one asks too. Sending the form
+  // doesn't ask, and a save that worked clears it. A form is known by its
+  // address, as HTMX swaps it for a new one when it answers.
+  var changedForms = new Set();
+  var sending = false;
+
+  function formKey(form) {
+    return form.getAttribute("hx-post") || form.getAttribute("hx-put") || form.getAttribute("action") || "";
+  }
+  function watchedForms(scope) {
+    return Array.prototype.slice.call(scope.querySelectorAll("form[data-unsaved-warning]"));
+  }
+  function hasChanges(scope) {
+    return watchedForms(scope).some(function (form) { return changedForms.has(formKey(form)); });
+  }
+  function forgetChanges(scope) {
+    watchedForms(scope).forEach(function (form) { changedForms.delete(formKey(form)); });
+  }
+  function noteErrors() {
+    watchedForms(document).forEach(function (form) {
+      if (form.querySelector(".has-error, [role=alert]")) changedForms.add(formKey(form));
+    });
+  }
+  function noteChange(event) {
+    var form = event.target.closest && event.target.closest("form[data-unsaved-warning]");
+    if (form) changedForms.add(formKey(form));
+  }
+  document.addEventListener("DOMContentLoaded", noteErrors);
+  document.addEventListener("htmx:afterSwap", noteErrors);
+  document.addEventListener("input", noteChange);
+  document.addEventListener("change", noteChange);
+  document.addEventListener("submit", function (event) {
+    if (event.target.matches && event.target.matches("form[data-unsaved-warning]")) sending = true;
+  }, true);
+  // A form swapped out by its own answer is gone by now, so the save is known
+  // by the address it went to, which is the form's.
+  document.addEventListener("htmx:afterRequest", function (event) {
+    var path = event.detail.pathInfo && event.detail.pathInfo.requestPath;
+    if (event.detail.successful && path) changedForms.delete(path);
+    sending = false;
+  });
+  window.addEventListener("beforeunload", function (event) {
+    if (sending || !hasChanges(document)) return;
+    event.preventDefault();
+    event.returnValue = "";
   });
 
   // ---- Repeating form rows --------------------------------------------------

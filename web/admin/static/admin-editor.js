@@ -39,7 +39,11 @@
       // Loading the post isn't a change Undo should take back.
       quill.history.clear();
       var sync = function () { input.value = quill.getLength() > 1 ? quill.root.innerHTML : ""; };
-      quill.on("text-change", sync);
+      // A change after loading is the form's too, so admin.js warns before it's left unsaved.
+      quill.on("text-change", function () {
+        sync();
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
       var form = el.closest("form");
       if (form) form.addEventListener("submit", sync, true);
     });

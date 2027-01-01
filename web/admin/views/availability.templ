@@ -43,7 +43,7 @@ templ AvailabilityPage(d AvailabilityData) {
 							<p>It shows on every page straight away, and until the time you choose.</p>
 						</div>
 					</div>
-					<form class="form-grid card-body" method="post" action="/admin/availability">
+					<form data-unsaved-warning class="form-grid card-body" method="post" action="/admin/availability">
 						@FormError(d.Form.Error)
 						@FieldSpan("full", "What it says", "One short line, up to 90 characters, such as: Next slot: today 2pm to 4pm.", d.Form.Err("text")) {
 							<input type="text" name="text" maxlength="90" required autocomplete="off" value={ d.Form.Value("text") }/>

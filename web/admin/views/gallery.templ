@@ -68,7 +68,7 @@ templ GalleryNewPage(d GalleryNewData) {
 							<p>Ask the customer first, and keep faces, house numbers and number plates out of the photos.</p>
 						</div>
 					</div>
-					<form class="form-grid card-body" method="post" action="/admin/gallery" enctype="multipart/form-data">
+					<form data-unsaved-warning class="form-grid card-body" method="post" action="/admin/gallery" enctype="multipart/form-data">
 						@FormError(d.Form.Error)
 						if !d.CanUpload {
 							<p class="callout callout-warning full">Photo uploads aren't set up on this server.</p>
@@ -158,7 +158,7 @@ templ GalleryItemPage(d GalleryItemData) {
 								<p>They show under the photos, and describe them for search engines and screen readers.</p>
 							</div>
 						</div>
-						<form class="form-grid card-body" method="post" action={ templ.SafeURL("/admin/gallery/" + d.Card.ID) }>
+						<form data-unsaved-warning class="form-grid card-body" method="post" action={ templ.SafeURL("/admin/gallery/" + d.Card.ID) }>
 							@FormError(d.Form.Error)
 							@FieldSpan("full", "What the job was", "", d.Form.Err("title")) {
 								<input type="text" name="title" maxlength="80" required autocomplete="off" value={ d.Form.Value("title") }/>

@@ -35,7 +35,7 @@ func SettingsPage(d SettingsData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div class=\"account-grid\"><div class=\"account-col\"><section class=\"card\" aria-labelledby=\"settings-office\"><div class=\"card-header\"><div><h2 id=\"settings-office\">The office's email</h2><p>Quote requests, contact messages and data requests come here, with every answer.</p></div></div><form class=\"form-grid card-body\" method=\"post\" action=\"/admin/settings/office-emails\" data-office-emails>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div class=\"account-grid\"><div class=\"account-col\"><section class=\"card\" aria-labelledby=\"settings-office\"><div class=\"card-header\"><div><h2 id=\"settings-office\">The office's email</h2><p>Quote requests, contact messages and data requests come here, with every answer.</p></div></div><form data-unsaved-warning class=\"form-grid card-body\" method=\"post\" action=\"/admin/settings/office-emails\" data-office-emails>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -195,7 +195,7 @@ func SettingsPage(d SettingsData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</section></div><div class=\"account-col\"><section class=\"card\" aria-labelledby=\"settings-ai\"><div class=\"card-header\"><div><h2 id=\"settings-ai\">AI search and AI training</h2><p>What robots.txt lets AI companies' crawlers do with the site.</p></div></div><form class=\"form-grid card-body\" method=\"post\" action=\"/admin/settings/ai\"><label class=\"check-row full\"><input type=\"checkbox\" class=\"switch\" role=\"switch\" name=\"ai_search\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</section></div><div class=\"account-col\"><section class=\"card\" aria-labelledby=\"settings-ai\"><div class=\"card-header\"><div><h2 id=\"settings-ai\">AI search and AI training</h2><p>What robots.txt lets AI companies' crawlers do with the site.</p></div></div><form data-unsaved-warning class=\"form-grid card-body\" method=\"post\" action=\"/admin/settings/ai\"><label class=\"check-row full\"><input type=\"checkbox\" class=\"switch\" role=\"switch\" name=\"ai_search\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
