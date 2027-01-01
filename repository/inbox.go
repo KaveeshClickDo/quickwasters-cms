@@ -67,8 +67,9 @@ type AdminEnquiryRow struct {
 
 // AdminEnquiryPage is one page of the inbox.
 type AdminEnquiryPage struct {
-	Rows  []AdminEnquiryRow
-	Total int // the enquiries the filter matches, on every page
+	Rows     []AdminEnquiryRow
+	Total    int            // the enquiries the filter matches, on every page
+	ByStatus map[string]int // how many of each status the filter matches but for its status, spam too (not for All)
 }
 
 // AdminEnquiryFile is a photo or video sent with an enquiry.
@@ -191,6 +192,18 @@ func (p *Postgres) AdminEnquiries(ctx context.Context, f EnquiryFilter) (AdminEn
 		return AdminEnquiryPage{}, err
 	}
 	out := AdminEnquiryPage{Rows: make([]AdminEnquiryRow, 0, len(rows)), Total: int(total)}
+	if !f.All {
+		counts, err := p.q.AdminCountEnquiriesByStatus(ctx, sqlc.AdminCountEnquiriesByStatusParams{
+			Kind: kind, Borough: borough, Pattern: s.pattern, Number: s.number, Compact: s.compact, Digits: s.digits,
+		})
+		if err != nil {
+			return AdminEnquiryPage{}, err
+		}
+		out.ByStatus = make(map[string]int, len(counts))
+		for _, c := range counts {
+			out.ByStatus[c.Status] = int(c.N)
+		}
+	}
 	for _, r := range rows {
 		answers, err := decodeAnswers(r.Answers)
 		if err != nil {

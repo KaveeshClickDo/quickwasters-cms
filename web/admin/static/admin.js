@@ -280,6 +280,54 @@
     }
   });
 
+  // ---- Lists: rows that open, ticks, folded filters -------------------------
+  // A click on a row with data-href opens it, unless it was on a link, a
+  // button, a field or its tick box, or text was being selected; Ctrl or Cmd
+  // opens it in a new tab. The link in the row stays the way in by keyboard.
+  document.addEventListener("click", function (event) {
+    var row = event.target.closest && event.target.closest("tr[data-href]");
+    if (!row || event.target.closest("a, button, input, label, select, textarea, .enquiry-pick")) return;
+    if (window.getSelection && String(window.getSelection()) !== "") return;
+    var href = row.getAttribute("data-href");
+    if (event.ctrlKey || event.metaKey) window.open(href, "_blank", "noopener");
+    else window.location.href = href;
+  });
+
+  // Ticking rows in a [data-bulk] form shows its bar, saying how many are
+  // chosen; the header's box ticks every row on the page.
+  function updateBulk(form) {
+    var boxes = form.querySelectorAll("input[name=number]");
+    var chosen = form.querySelectorAll("input[name=number]:checked").length;
+    var bar = form.querySelector("[data-bulk-bar]");
+    var count = form.querySelector("[data-bulk-count]");
+    var all = form.querySelector("[data-pick-all]");
+    if (bar) bar.hidden = chosen === 0;
+    if (count) count.textContent = chosen === 1 ? "1 chosen" : chosen + " chosen";
+    if (all) {
+      all.checked = chosen > 0 && chosen === boxes.length;
+      all.indeterminate = chosen > 0 && chosen < boxes.length;
+    }
+  }
+  document.addEventListener("change", function (event) {
+    var form = event.target.closest && event.target.closest("form[data-bulk]");
+    if (!form) return;
+    if (event.target.matches("[data-pick-all]")) {
+      form.querySelectorAll("input[name=number]").forEach(function (box) { box.checked = event.target.checked; });
+    }
+    updateBulk(form);
+  });
+
+  // On phones the inbox's form and borough filters fold behind a Filters button.
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-filters-toggle]");
+    if (!button) return;
+    var panel = document.getElementById(button.getAttribute("aria-controls"));
+    if (!panel) return;
+    var open = !panel.classList.contains("is-open");
+    panel.classList.toggle("is-open", open);
+    button.setAttribute("aria-expanded", String(open));
+  });
+
   // A box holding a link to copy selects all of it when it gets focus.
   document.addEventListener("focusin", function (event) {
     if (event.target.matches && event.target.matches("[data-select-all]")) event.target.select();

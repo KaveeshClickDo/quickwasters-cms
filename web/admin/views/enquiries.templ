@@ -12,29 +12,48 @@ import (
 templ EnquiriesPage(d EnquiriesData) {
 	<div class="page">
 		@PageHeader("Office", "Enquiries", "What the website's forms send, newest first. Spam stays hidden unless you choose it.", nil)
-		<div class="toolbar">
-			@FilterForm("/admin/enquiries") {
+		@FilterFormOOB("/admin/enquiries", TabCountsOOB()) {
+			// The status as tabs, each with how many it holds under the other filters (swapped in after each change).
+			<div class="status-tabs" role="radiogroup" aria-label="Status">
+				for _, t := range d.StatusTabs() {
+					<label class="status-tab">
+						<input type="radio" name="status" value={ t.Value } checked?={ t.Chosen }/>
+						<span>{ t.Label }</span>
+						<span class="tab-count" id={ t.CountID() }>{ itoa(t.Count) }</span>
+					</label>
+				}
+			</div>
+			<div class="toolbar">
 				@SearchBox("q", d.Query, "Search enquiries")
-				@StatusFilter("status", d.Status, "All but spam", EnquiryStatuses)
-				@StatusFilter("kind", d.Kind, "All forms", EnquiryKinds)
-				// Once an enquiry has a borough (from its postcode).
-				if len(d.Boroughs) > 0 {
-					@StatusFilter("borough", d.Borough, "All boroughs", BoroughOptions(d.Boroughs))
-				}
-			}
-			// Swapped in with the results after each search or filter, so the
-			// link always exports what the list shows.
-			<span class="toolbar-count" id="result-count">
-				{ d.Count }
-				if d.Total > 0 && d.CanExport {
-					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.ExportURL()) } download>
-						@Icon("download", 15)
-						Export CSV
-					</a>
-				}
-			</span>
-		</div>
-		@Results(d.Path, "data-card") {
+				// On phones the form and borough filters fold behind this button.
+				<button type="button" class="btn btn-secondary inbox-filters-toggle" data-filters-toggle aria-expanded="false" aria-controls="inbox-filters">
+					@Icon("list", 15)
+					Filters
+					if d.FiltersChosen() > 0 {
+						<span class="tab-count">{ itoa(d.FiltersChosen()) }</span>
+					}
+				</button>
+				<div class="inbox-filters" id="inbox-filters">
+					@StatusFilter("kind", d.Kind, "All forms", EnquiryKinds)
+					// Once an enquiry has a borough (from its postcode).
+					if len(d.Boroughs) > 0 {
+						@StatusFilter("borough", d.Borough, "All boroughs", BoroughOptions(d.Boroughs))
+					}
+				</div>
+				// Swapped in with the results after each search or filter, so the
+				// link always exports what the list shows.
+				<span class="toolbar-count" id="result-count">
+					{ d.Count }
+					if d.Total > 0 && d.CanExport {
+						<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(d.ExportURL()) } download>
+							@Icon("download", 15)
+							Export CSV
+						</a>
+					}
+				</span>
+			</div>
+		}
+		@ResultsOOB(d.Path, "data-card", TabCountsOOB()) {
 			if len(d.Rows) == 0 {
 				if d.Filtered() || d.Page > 1 {
 					@EmptyState("inbox", "No matches", "Try another search or filter.")
@@ -42,52 +61,68 @@ templ EnquiriesPage(d EnquiriesData) {
 					@EmptyState("inbox", "No enquiries yet", "What the website's forms send appears here.")
 				}
 			} else {
-				// On phones each row is a card (admin.css). The roles keep it a
-				// table for screen readers when its display changes.
-				<table class="enquiry-table" role="table">
-					<thead role="rowgroup">
-						<tr role="row"><th role="columnheader">Ref</th><th role="columnheader">Received</th><th role="columnheader">Form</th><th role="columnheader">Customer</th><th role="columnheader">Postcode</th><th role="columnheader">Details</th><th role="columnheader" class="num">Photos</th><th role="columnheader">Status</th></tr>
-					</thead>
-					<tbody role="rowgroup">
-						for _, r := range d.Rows {
-							<tr role="row">
-								<td role="cell" class="mono enquiry-ref">{ strconv.FormatInt(r.Number, 10) }</td>
-								<td role="cell" class="nowrap enquiry-received">
-									{ Day(r.CreatedAt) }
-									<small>{ Clock(r.CreatedAt) }</small>
-								</td>
-								<td role="cell" class="nowrap enquiry-form">{ KindLabel(r.Kind) }</td>
-								<td role="cell" class="enquiry-customer">
-									<a href={ templ.SafeURL(EnquiryURL(r.Number)) }><strong>{ ternary(r.Name == "", "No name given", r.Name) }</strong></a>
-									if r.Email != "" {
-										<small>{ r.Email }</small>
-									}
-									if r.Phone != "" {
-										<small>{ r.Phone }</small>
-									}
-								</td>
-								<td role="cell" class="nowrap enquiry-postcode">
-									{ r.Postcode }
-									if r.Borough != "" {
-										<small>{ r.Borough }</small>
-									}
-								</td>
-								<td role="cell" class="enquiry-details"><span class="enquiry-summary">{ EnquirySummary(r) }</span></td>
-								<td role="cell" class="num enquiry-photos">
-									if r.Files > 0 {
-										<span class="enquiry-files">
-											@Icon("image", 14)
-											{ itoa(r.Files) }
-										</span>
-									}
-								</td>
-								<td role="cell" class="enquiry-status">
-									@StatusBadge(StatusOf(r.Status))
-								</td>
-							</tr>
+				// Ticking enquiries shows the bar that moves them to a status at once (admin.js).
+				<form class="bulk-form" hx-post="/admin/enquiries/status" hx-swap="none" data-bulk>
+					<div class="bulk-bar" data-bulk-bar hidden>
+						<strong data-bulk-count>0 chosen</strong>
+						<span class="muted">Move to:</span>
+						for _, s := range EnquiryStatuses {
+							<button type="submit" name="status" value={ s.Value } class={ "btn", "btn-sm", templ.KV("btn-secondary", s.Value != repository.StatusSpam), templ.KV("btn-danger-outline", s.Value == repository.StatusSpam) }>{ s.Label }</button>
 						}
-					</tbody>
-				</table>
+					</div>
+					// On phones each row is a card (admin.css). The roles keep it a
+					// table for screen readers when its display changes. A click on a
+					// row opens its enquiry (admin.js); the name is the link.
+					<table class="enquiry-table" role="table">
+						<thead role="rowgroup">
+							<tr role="row"><th role="columnheader" class="enquiry-pick"><input type="checkbox" data-pick-all aria-label="Choose every enquiry on this page"/></th><th role="columnheader">Ref</th><th role="columnheader">Received</th><th role="columnheader">Form</th><th role="columnheader">Customer</th><th role="columnheader">Postcode</th><th role="columnheader">Details</th><th role="columnheader" class="num">Photos</th><th role="columnheader">Status</th></tr>
+						</thead>
+						<tbody role="rowgroup">
+							for _, r := range d.Rows {
+								<tr role="row" class="is-clickable" data-href={ EnquiryURL(r.Number) }>
+									<td role="cell" class="enquiry-pick"><input type="checkbox" name="number" value={ strconv.FormatInt(r.Number, 10) } aria-label={ "Choose " + EnquiryTitle(r.Kind, r.Number) }/></td>
+									<td role="cell" class="mono enquiry-ref">{ strconv.FormatInt(r.Number, 10) }</td>
+									<td role="cell" class="nowrap enquiry-received">
+										{ ReceivedDay(r.CreatedAt) }
+										<small>{ Clock(r.CreatedAt) }</small>
+									</td>
+									<td role="cell" class="nowrap enquiry-form">{ KindLabel(r.Kind) }</td>
+									<td role="cell" class="enquiry-customer">
+										<a href={ templ.SafeURL(EnquiryURL(r.Number)) }><strong>{ ternary(r.Name == "", "No name given", r.Name) }</strong></a>
+										if r.Email != "" {
+											<small>{ r.Email }</small>
+										}
+										if r.Phone != "" {
+											if TelURL(r.Phone) != "" {
+												<small><a class="enquiry-call" href={ TelURL(r.Phone) }>{ r.Phone }</a></small>
+											} else {
+												<small>{ r.Phone }</small>
+											}
+										}
+									</td>
+									<td role="cell" class="nowrap enquiry-postcode">
+										{ r.Postcode }
+										if r.Borough != "" {
+											<small>{ r.Borough }</small>
+										}
+									</td>
+									<td role="cell" class="enquiry-details"><span class="enquiry-summary">{ EnquirySummary(r) }</span></td>
+									<td role="cell" class="num enquiry-photos">
+										if r.Files > 0 {
+											<span class="enquiry-files">
+												@Icon("image", 14)
+												{ itoa(r.Files) }
+											</span>
+										}
+									</td>
+									<td role="cell" class="enquiry-status">
+										@StatusBadge(StatusOf(r.Status))
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</form>
 				if d.Pages > 1 {
 					@Pager("Pages of enquiries", d.Page, d.Pages, d.PageURL)
 				}

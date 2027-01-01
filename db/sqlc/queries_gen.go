@@ -16,6 +16,7 @@ var AllQueries = map[string]string{
 	"AdminCountAuditEntries":         adminCountAuditEntries,
 	"AdminCountEmails":               adminCountEmails,
 	"AdminCountEnquiries":            adminCountEnquiries,
+	"AdminCountEnquiriesByStatus":    adminCountEnquiriesByStatus,
 	"AdminCountGalleryDrafts":        adminCountGalleryDrafts,
 	"AdminCountGalleryItems":         adminCountGalleryItems,
 	"AdminCountNewEnquiries":         adminCountNewEnquiries,

@@ -163,8 +163,8 @@ func TestEnquiryInboxPages(t *testing.T) {
 	}
 	w := e.get("/admin/enquiries")
 	expect(t, "page 1", w, 200, "52 enquiries", "Page 1 of 2", "Customer 051", `href="/admin/enquiries?page=2"`)
-	if strings.Contains(w.Body.String(), "Customer 001") || strings.Count(w.Body.String(), `<tr role="row">`) != repository.InboxPageSize+1 {
-		t.Errorf("page 1 holds %d rows", strings.Count(w.Body.String(), `<tr role="row">`)-1)
+	if strings.Contains(w.Body.String(), "Customer 001") || strings.Count(w.Body.String(), `data-href="/admin/enquiries/`) != repository.InboxPageSize {
+		t.Errorf("page 1 holds %d rows", strings.Count(w.Body.String(), `data-href="/admin/enquiries/`))
 	}
 	w = e.get("/admin/enquiries?page=2")
 	expect(t, "page 2", w, 200, "52 enquiries", "Page 2 of 2", "Customer 000", "Customer 001", `href="/admin/enquiries"`)
@@ -701,5 +701,51 @@ func TestEnquiryReply(t *testing.T) {
 	expect(t, "no email address", e.get(views.EnquiryURL(none)+"/reply"), 409)
 	if body := e.get(views.EnquiryURL(none)).Body.String(); strings.Contains(body, "/reply\"") {
 		t.Error("a Reply button without an email address")
+	}
+}
+
+// The inbox's status tabs count what the other filters match; each row opens its enquiry and calls its customer; and
+// ticked enquiries move to a status at once, each change noted and in the change log.
+func TestInboxTabsAndMovingSeveral(t *testing.T) {
+	e := setup(t)
+	quote, contact, spam := e.threeEnquiries()
+	q, c := strconv.FormatInt(quote, 10), strconv.FormatInt(contact, 10)
+
+	// Two new, one spam: All but spam 2, New 2, Spam 1; the chosen tab checked.
+	w := e.get("/admin/enquiries")
+	expect(t, "tabs", w, 200, `<input type="radio" name="status" value="" checked>`, `id="tab-count-all">2<`, `id="tab-count-new">2<`,
+		`id="tab-count-spam">1<`, `id="tab-count-booked">0<`, `hx-select-oob="#result-count,#tab-count-all,#tab-count-new,#tab-count-price_sent,#tab-count-booked,#tab-count-done,#tab-count-spam"`,
+		`data-href="/admin/enquiries/`+q+`"`, `class="enquiry-call" href="tel:07554002511"`, "Just now", `data-pick-all`, `name="number" value="`+q+`"`)
+	expect(t, "the contact form's tabs", e.get("/admin/enquiries?kind=contact"), 200, `id="tab-count-all">1<`, `id="tab-count-new">1<`, `id="tab-count-spam">1<`)
+	expect(t, "the quote form's tabs", e.get("/admin/enquiries?kind=quote"), 200, `id="tab-count-all">1<`, `id="tab-count-new">1<`, `id="tab-count-spam">0<`)
+	expect(t, "the spam tab", e.get("/admin/enquiries?status=spam"), 200, `<input type="radio" name="status" value="spam" checked>`)
+
+	// Two ticked to Done: both moved, noted and logged; the list asked to draw itself again.
+	w = e.do("POST", "/admin/enquiries/status", url.Values{"status": {"done"}, "number": {q, c, c, "999999999"}})
+	if w.Code != 204 || !strings.Contains(w.Header().Get("HX-Trigger"), `"refresh":true`) || !strings.Contains(w.Header().Get("HX-Trigger"), "Moved 2 enquiries to Done.") {
+		t.Fatalf("moved: %d %s", w.Code, w.Header().Get("HX-Trigger"))
+	}
+	for _, n := range []int64{quote, contact} {
+		var status string
+		var notes int
+		if err := e.tx.QueryRow(context.Background(), "select status, (select count(*) from enquiry_notes n where n.enquiry_id = e.id and n.body = 'Status changed from New to Done.') from enquiries e where number = $1", n).Scan(&status, &notes); err != nil {
+			t.Fatal(err)
+		}
+		if status != "done" || notes != 1 || countLog(t, e, strconv.FormatInt(n, 10), "enquiry.status") != 1 {
+			t.Errorf("enquiry %d: %s, %d notes, %d logged", n, status, notes, countLog(t, e, strconv.FormatInt(n, 10), "enquiry.status"))
+		}
+	}
+	if s := e.do("POST", "/admin/enquiries/status", url.Values{"status": {"done"}, "number": {q}}); !strings.Contains(s.Header().Get("HX-Trigger"), "They were Done already.") {
+		t.Errorf("again: %s", s.Header().Get("HX-Trigger"))
+	}
+	if s := e.do("POST", "/admin/enquiries/status", url.Values{"status": {"spam"}, "number": {strconv.FormatInt(spam, 10), q}}); !strings.Contains(s.Header().Get("HX-Trigger"), "Moved 1 enquiry to Spam.") {
+		t.Errorf("one moved: %s", s.Header().Get("HX-Trigger"))
+	}
+	for name, form := range map[string]url.Values{
+		"no status":        {"number": {q}},
+		"a status unknown": {"status": {"nonsense"}, "number": {q}},
+		"none ticked":      {"status": {"done"}},
+	} {
+		expect(t, name, e.do("POST", "/admin/enquiries/status", form), 400)
 	}
 }
