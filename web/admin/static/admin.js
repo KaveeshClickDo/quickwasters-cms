@@ -328,6 +328,34 @@
     button.setAttribute("aria-expanded", String(open));
   });
 
+  // ---- Photo tiles (the gallery's upload) -----------------------------------
+  // A chosen photo shows in its tile, with its name and a button that lets it
+  // go; letting it go empties the file box and shows the tile as it was.
+  function showTilePhoto(tile) {
+    var input = tile.querySelector("input[type=file]");
+    var img = tile.querySelector(".photo-tile-preview");
+    var name = tile.querySelector(".photo-tile-name");
+    var remove = tile.querySelector("[data-photo-remove]");
+    var file = input.files && input.files[0];
+    if (img.getAttribute("src")) URL.revokeObjectURL(img.getAttribute("src"));
+    if (file) img.src = URL.createObjectURL(file);
+    else img.removeAttribute("src");
+    img.hidden = name.hidden = remove.hidden = !file;
+    name.textContent = file ? file.name : "";
+    tile.classList.toggle("has-photo", !!file);
+  }
+  document.addEventListener("change", function (event) {
+    var tile = event.target.closest && event.target.closest("[data-photo-tile]");
+    if (tile && event.target.matches("input[type=file]")) showTilePhoto(tile);
+  });
+  document.addEventListener("click", function (event) {
+    var remove = event.target.closest("[data-photo-remove]");
+    if (!remove) return;
+    var input = remove.closest("[data-photo-tile]").querySelector("input[type=file]");
+    input.value = "";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
   // A box holding a link to copy selects all of it when it gets focus.
   document.addEventListener("focusin", function (event) {
     if (event.target.matches && event.target.matches("[data-select-all]")) event.target.select();

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"quickwasters-cms/db/sqlc"
@@ -68,6 +69,7 @@ const EmailPageSize = 50
 // EmailFilter is the sending log's filter and page.
 type EmailFilter struct {
 	Status, Kind string // "" for every one
+	Query        string // a part of the address an email went to; "" for every one
 	Page         int    // from 1
 }
 
@@ -77,6 +79,7 @@ type EmailRow struct {
 	Status, Error         string
 	SentBy                string // the staff member's name; "" for the emails a form sends, or former staff
 	Number                int64  // the enquiry it's about
+	EnquiryKind           string // that enquiry's form
 	Tries                 int
 	NextAttempt, At       time.Time
 }
@@ -93,12 +96,17 @@ type EmailPage struct {
 // AdminEmails is one page of the sending log, newest first.
 func (p *Postgres) AdminEmails(ctx context.Context, f EmailFilter) (EmailPage, error) {
 	status, kind := optionalText(f.Status), optionalText(f.Kind)
-	total, err := p.q.AdminCountEmails(ctx, sqlc.AdminCountEmailsParams{Status: status, Kind: kind})
+	var pattern *string
+	if q := strings.TrimSpace(f.Query); q != "" {
+		like := "%" + likeEscape(q) + "%"
+		pattern = &like
+	}
+	total, err := p.q.AdminCountEmails(ctx, sqlc.AdminCountEmailsParams{Status: status, Kind: kind, Pattern: pattern})
 	if err != nil {
 		return EmailPage{}, dbErr(err)
 	}
 	page := max(f.Page, 1)
-	rs, err := p.q.AdminListEmails(ctx, sqlc.AdminListEmailsParams{Status: status, Kind: kind, Lim: EmailPageSize,
+	rs, err := p.q.AdminListEmails(ctx, sqlc.AdminListEmailsParams{Status: status, Kind: kind, Pattern: pattern, Lim: EmailPageSize,
 		Off: int32(page-1) * EmailPageSize})
 	if err != nil {
 		return EmailPage{}, dbErr(err)
@@ -106,7 +114,7 @@ func (p *Postgres) AdminEmails(ctx context.Context, f EmailFilter) (EmailPage, e
 	out := EmailPage{Rows: make([]EmailRow, 0, len(rs)), Total: int(total)}
 	for _, r := range rs {
 		row := EmailRow{ID: r.ID, Kind: r.Kind, To: r.ToAddr, Subject: r.Subject, Status: r.Status, Error: r.LastError,
-			SentBy: r.SentBy, Tries: int(r.Attempts), NextAttempt: r.NextAttemptAt, At: r.CreatedAt}
+			SentBy: r.SentBy, Tries: int(r.Attempts), NextAttempt: r.NextAttemptAt, At: r.CreatedAt, EnquiryKind: r.EnquiryKind}
 		if r.Number != nil {
 			row.Number = *r.Number
 		}

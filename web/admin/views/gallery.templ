@@ -73,12 +73,11 @@ templ GalleryNewPage(d GalleryNewData) {
 						if !d.CanUpload {
 							<p class="callout callout-warning full">Photo uploads aren't set up on this server.</p>
 						}
-						@FieldSpan("full", "Photo after the job", "JPEG, PNG or WebP, up to 8 MB.", d.Form.Err("after")) {
-							<input type="file" name="after" accept="image/jpeg,image/png,image/webp" required/>
-						}
-						@FieldSpan("full", "Photo before the job, if you have one", "", d.Form.Err("before")) {
-							<input type="file" name="before" accept="image/jpeg,image/png,image/webp"/>
-						}
+						<div class="photo-tiles full">
+							@photoTile("before", "Before the job", "if you have one", false, d.Form.Err("before"))
+							@photoTile("after", "After the job", "needed", true, d.Form.Err("after"))
+						</div>
+						<p class="muted full">JPEG, PNG or WebP, up to 8 MB each: take them with the phone, or choose them from its photos or a computer.</p>
 						@FieldSpan("full", "What the job was", "Such as: Garden clearance, or Sofa and bed removal.", d.Form.Err("title")) {
 							<input type="text" name="title" maxlength="80" required autocomplete="off" value={ d.Form.Value("title") }/>
 						}
@@ -177,5 +176,26 @@ templ GalleryItemPage(d GalleryItemData) {
 				}
 			</div>
 		</div>
+	</div>
+}
+
+// photoTile is one of the gallery upload's photos: a tile that is the file box, so a tap anywhere takes or chooses a
+// photo, which then shows in it with its name (admin.js), and a button that lets it go again.
+templ photoTile(name, label, note string, required bool, err string) {
+	<div class={ "photo-tile", templ.KV("has-error", err != "") } data-photo-tile>
+		<input type="file" name={ name } accept="image/jpeg,image/png,image/webp" required?={ required } aria-label={ label + ", " + note }/>
+		<span class="photo-tile-empty">
+			@Icon("image-plus", 26)
+			<strong>{ label }</strong>
+			<small>Take or choose a photo, { note }</small>
+		</span>
+		<img class="photo-tile-preview" alt={ label } hidden/>
+		<span class="photo-tile-name" hidden></span>
+		<button type="button" class="icon-btn icon-btn-default photo-tile-remove" data-photo-remove aria-label={ "Remove the photo " + lowerFirst(label) } title="Remove" hidden>
+			@Icon("x", 16)
+		</button>
+		if err != "" {
+			<em>{ err }</em>
+		}
 	</div>
 }

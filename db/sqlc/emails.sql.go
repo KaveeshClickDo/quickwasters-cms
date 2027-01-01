@@ -14,15 +14,17 @@ const adminCountEmails = `-- name: AdminCountEmails :one
 select count(*)::int from email_outbox o
  where ($1::text is null or o.status = $1::text)
    and ($2::text is null or o.kind = $2::text)
+   and ($3::text is null or o.to_addr ilike $3::text)
 `
 
 type AdminCountEmailsParams struct {
-	Status *string
-	Kind   *string
+	Status  *string
+	Kind    *string
+	Pattern *string
 }
 
 func (q *Queries) AdminCountEmails(ctx context.Context, arg AdminCountEmailsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, adminCountEmails, arg.Status, arg.Kind)
+	row := q.db.QueryRow(ctx, adminCountEmails, arg.Status, arg.Kind, arg.Pattern)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -30,21 +32,23 @@ func (q *Queries) AdminCountEmails(ctx context.Context, arg AdminCountEmailsPara
 
 const adminListEmails = `-- name: AdminListEmails :many
 select o.id, o.kind, o.to_addr, o.subject, o.status, o.attempts, o.next_attempt_at, o.last_error, o.created_at,
-       e.number, coalesce(u.name, '')::text as sent_by
+       e.number, e.kind as enquiry_kind, coalesce(u.name, '')::text as sent_by
   from email_outbox o
   join enquiries e on e.id = o.enquiry_id
   left join users u on u.id = o.sent_by
  where ($1::text is null or o.status = $1::text)
    and ($2::text is null or o.kind = $2::text)
+   and ($3::text is null or o.to_addr ilike $3::text)
  order by o.created_at desc, o.id
- limit $3::int offset $4::int
+ limit $4::int offset $5::int
 `
 
 type AdminListEmailsParams struct {
-	Status *string
-	Kind   *string
-	Lim    int32
-	Off    int32
+	Status  *string
+	Kind    *string
+	Pattern *string
+	Lim     int32
+	Off     int32
 }
 
 type AdminListEmailsRow struct {
@@ -58,14 +62,17 @@ type AdminListEmailsRow struct {
 	LastError     string
 	CreatedAt     time.Time
 	Number        *int64
+	EnquiryKind   string
 	SentBy        string
 }
 
-// The sending log, newest first: every email, or one status's and kind's.
+// The sending log, newest first: every email, or one status's and kind's, or
+// those to an address matching a pattern.
 func (q *Queries) AdminListEmails(ctx context.Context, arg AdminListEmailsParams) ([]AdminListEmailsRow, error) {
 	rows, err := q.db.Query(ctx, adminListEmails,
 		arg.Status,
 		arg.Kind,
+		arg.Pattern,
 		arg.Lim,
 		arg.Off,
 	)
@@ -87,6 +94,7 @@ func (q *Queries) AdminListEmails(ctx context.Context, arg AdminListEmailsParams
 			&i.LastError,
 			&i.CreatedAt,
 			&i.Number,
+			&i.EnquiryKind,
 			&i.SentBy,
 		); err != nil {
 			return nil, err

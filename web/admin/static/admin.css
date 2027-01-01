@@ -2828,3 +2828,154 @@ a.file-view:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Choices as pills, the gallery's photo tiles
+   ========================================================================== */
+
+/* Choices drawn as pills, as the inbox's status tabs (the availability bar's end). */
+.choice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choice-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-2);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.choice-pill input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.choice-pill:hover {
+  border-color: var(--accent);
+}
+.choice-pill:has(input:checked) {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.choice-pill:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.availability-ends {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.availability-ends > legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+/* The time box only with Choose a time. */
+.availability-form:not(:has(input[name="ends"][value="other"]:checked)) .availability-other {
+  display: none;
+}
+/* The gallery's upload: a tile for each photo, before and after. The whole tile is the file box; a chosen photo shows
+   in it (admin.js), with its name and a button that lets it go. */
+.photo-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.photo-tile {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 170px;
+  padding: 12px;
+  overflow: hidden;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  text-align: center;
+  cursor: pointer;
+}
+.photo-tile:hover,
+.photo-tile:focus-within {
+  border-color: var(--accent);
+}
+.photo-tile:focus-within {
+  box-shadow: var(--ring);
+}
+.photo-tile.has-error {
+  border-color: var(--danger);
+}
+.photo-tile input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.photo-tile-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.photo-tile-empty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.photo-tile-empty small {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.photo-tile.has-photo .photo-tile-empty {
+  display: none;
+}
+.photo-tile-preview {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.photo-tile-name {
+  max-width: 100%;
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.photo-tile em {
+  color: var(--danger-text);
+  font-size: 12px;
+  font-style: normal;
+}
+.photo-tile-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  background: var(--surface);
+}
+@media (max-width: 780px) {
+  .photo-tiles {
+    gap: 10px;
+  }
+  .photo-tile {
+    min-height: 150px;
+  }
+}

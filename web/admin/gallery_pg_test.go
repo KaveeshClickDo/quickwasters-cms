@@ -169,3 +169,15 @@ func (e *env) postFiles(path string, fields url.Values, files map[string][]byte)
 	e.h.ServeHTTP(w, r)
 	return w
 }
+
+// The upload page: a photo tile for each photo, before and after, the after one needed; each tile is the file box.
+func TestGalleryUploadTiles(t *testing.T) {
+	e := setup(t)
+	body := e.get("/admin/gallery/new").Body.String()
+	before, after := strings.Index(body, `name="before"`), strings.Index(body, `name="after"`)
+	if strings.Count(body, `data-photo-tile`) != 2 || before < 0 || after < before {
+		t.Fatalf("the tiles: %d, before at %d, after at %d", strings.Count(body, `data-photo-tile`), before, after)
+	}
+	expect(t, "the tiles", e.get("/admin/gallery/new"), 200, `name="after" accept="image/jpeg,image/png,image/webp" required`,
+		"Take or choose a photo, if you have one", "Take or choose a photo, needed", `data-photo-remove`)
+}

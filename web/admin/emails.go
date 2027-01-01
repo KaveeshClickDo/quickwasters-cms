@@ -21,7 +21,7 @@ func (a *Admin) emailRoutes(t *routeTable) {
 // emailsPage lists the emails newest first, every one or one status's and kind's.
 func (a *Admin) emailsPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := repository.EmailFilter{Status: knownOption(q.Get("status"), views.EmailStatuses), Kind: knownOption(q.Get("kind"), views.EmailKinds)}
+	f := repository.EmailFilter{Status: knownOption(q.Get("status"), views.EmailStatuses), Kind: knownOption(q.Get("kind"), views.EmailKinds), Query: q.Get("q")}
 	var err error
 	if f.Page, err = strconv.Atoi(q.Get("page")); err != nil || f.Page < 1 {
 		f.Page = 1
@@ -36,7 +36,7 @@ func (a *Admin) emailsPage(w http.ResponseWriter, r *http.Request) {
 		count = "1 email"
 	}
 	a.page(w, r, "Sent emails", views.EmailsPage(views.EmailsData{
-		ListData: views.ListData{Path: r.URL.RequestURI(), Count: count, Total: res.Total},
+		ListData: views.ListData{Path: r.URL.RequestURI(), Query: f.Query, Count: count, Total: res.Total},
 		Status:   f.Status, Kind: f.Kind,
 		Page: f.Page, Pages: (res.Total + repository.EmailPageSize - 1) / repository.EmailPageSize, Rows: res.Rows,
 	}))

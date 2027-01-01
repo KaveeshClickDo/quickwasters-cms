@@ -53,7 +53,8 @@ func (a *Admin) drawAvailability(w http.ResponseWriter, r *http.Request, status 
 		Min: now.In(views.London).Format(availabilityTimeLayout), Max: now.Add(maxAvailabilityAhead).In(views.London).Format(availabilityTimeLayout)}))
 }
 
-// readAvailability checks the form: the words, on one line, and an end still to come, within a week.
+// readAvailability checks the form: the words, on one line, and when the bar ends: in two hours, at 6pm today (if
+// that's still to come), at noon tomorrow, or at a time chosen, still to come and within a week. London time.
 func readAvailability(r *http.Request, now time.Time) (repository.Availability, views.FieldErrors) {
 	errs := views.FieldErrors{}
 	text := strings.Join(strings.Fields(r.PostFormValue("text")), " ")
@@ -64,7 +65,34 @@ func readAvailability(r *http.Request, now time.Time) (repository.Availability, 
 		errs["text"] = "Keep it to 90 characters."
 	}
 	var until *time.Time
-	switch raw := strings.TrimSpace(r.PostFormValue("until")); {
+	london := now.In(views.London)
+	switch raw := strings.TrimSpace(r.PostFormValue("until")); r.PostFormValue("ends") {
+	case "2h": // two hours from now, on the next 5 minutes
+		t := now.Add(2 * time.Hour)
+		if on := t.Truncate(5 * time.Minute); on.Before(t) {
+			t = on.Add(5 * time.Minute)
+		}
+		until = &t
+	case "6pm":
+		if t := time.Date(london.Year(), london.Month(), london.Day(), 18, 0, 0, 0, views.London); t.After(now) {
+			until = &t
+		} else {
+			errs["ends"] = "It's past 6pm: choose another end."
+		}
+	case "noon":
+		next := london.AddDate(0, 0, 1)
+		t := time.Date(next.Year(), next.Month(), next.Day(), 12, 0, 0, 0, views.London)
+		until = &t
+	default: // a time chosen, or a form that sends the time alone
+		until = readAvailabilityEnd(raw, now, errs)
+	}
+	return repository.Availability{Text: text, Until: until}, errs
+}
+
+// readAvailabilityEnd reads a chosen end, in London time: still to come, and within the week. A problem goes in errs.
+func readAvailabilityEnd(raw string, now time.Time, errs views.FieldErrors) *time.Time {
+	var until *time.Time
+	switch {
 	case raw == "":
 		errs["until"] = "Choose when it stops showing."
 	default:
@@ -80,7 +108,7 @@ func readAvailability(r *http.Request, now time.Time) (repository.Availability, 
 			until = &t
 		}
 	}
-	return repository.Availability{Text: text, Until: until}, errs
+	return until
 }
 
 func (a *Admin) saveAvailability(w http.ResponseWriter, r *http.Request) {
