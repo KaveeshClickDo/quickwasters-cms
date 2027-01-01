@@ -97,3 +97,28 @@ func TestSendingLog(t *testing.T) {
 	expect(t, "a price", e.do("POST", page+"/emails/"+price+"/retry", nil), 404)
 	expect(t, "another enquiry's", e.do("POST", views.EnquiryURL(quote+1)+"/emails/"+office+"/retry", nil), 404)
 }
+
+// The sending log: a search by the address an email went to, each email naming its enquiry with a link, and a sent one
+// marked with a green badge like the others' colours.
+func TestSentEmailsSearchAndEnquiry(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	quote := e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com"})
+	contact := e.enquiry(repository.EnquiryInput{Kind: repository.KindContact, Name: "Bob Other", Email: "bob@example.com", Message: "Hi", SourcePage: "/contact-us/"})
+	for _, m := range []repository.EnquiryEmailIn{
+		{Number: quote, Kind: "confirmation", To: "jane@example.com", Subject: "Zq to Jane", Text: "Hello", Status: repository.EmailSent},
+		{Number: contact, Kind: "confirmation", To: "bob@example.com", Subject: "Zq to Bob", Text: "Hello", Status: repository.EmailSent},
+	} {
+		if err := e.store.LogEnquiryEmail(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := e.get("/admin/emails?q=JANE%40example")
+	expect(t, "searched", w, 200, "Zq to Jane", "1 email", `<a class="email-enquiry" href="/admin/enquiries/`+strconv.FormatInt(quote, 10)+`">Quote request `+strconv.FormatInt(quote, 10)+`</a>`,
+		`<span class="badge badge-success">Sent</span>`, `name="q" value="JANE@example"`)
+	if strings.Contains(w.Body.String(), "Zq to Bob") {
+		t.Error("the search shows an email to another address")
+	}
+	expect(t, "a search keeps its pages", e.get("/admin/emails?q=zq-none"), 200, "No matches", "Try another search, status or kind.")
+	expect(t, "a % is a %", e.get("/admin/emails?q=%25"), 200, "No matches")
+}

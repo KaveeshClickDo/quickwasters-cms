@@ -36,21 +36,24 @@ update email_outbox
 update email_outbox set status = 'skipped', updated_at = now() where id = $1 and status = 'pending';
 
 -- name: AdminListEmails :many
--- The sending log, newest first: every email, or one status's and kind's.
+-- The sending log, newest first: every email, or one status's and kind's, or
+-- those to an address matching a pattern.
 select o.id, o.kind, o.to_addr, o.subject, o.status, o.attempts, o.next_attempt_at, o.last_error, o.created_at,
-       e.number, coalesce(u.name, '')::text as sent_by
+       e.number, e.kind as enquiry_kind, coalesce(u.name, '')::text as sent_by
   from email_outbox o
   join enquiries e on e.id = o.enquiry_id
   left join users u on u.id = o.sent_by
  where (sqlc.narg('status')::text is null or o.status = sqlc.narg('status')::text)
    and (sqlc.narg('kind')::text is null or o.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('pattern')::text is null or o.to_addr ilike sqlc.narg('pattern')::text)
  order by o.created_at desc, o.id
  limit sqlc.arg('lim')::int offset sqlc.arg('off')::int;
 
 -- name: AdminCountEmails :one
 select count(*)::int from email_outbox o
  where (sqlc.narg('status')::text is null or o.status = sqlc.narg('status')::text)
-   and (sqlc.narg('kind')::text is null or o.kind = sqlc.narg('kind')::text);
+   and (sqlc.narg('kind')::text is null or o.kind = sqlc.narg('kind')::text)
+   and (sqlc.narg('pattern')::text is null or o.to_addr ilike sqlc.narg('pattern')::text);
 
 -- name: AdminUnsentEmails :one
 -- For the dashboard: the forms' emails waiting to be tried again, and those

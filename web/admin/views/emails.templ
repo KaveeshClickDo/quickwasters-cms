@@ -7,6 +7,7 @@ templ EmailsPage(d EmailsData) {
 		@PageHeader("Office", "Sent emails", "Every email sent about an enquiry, newest first. A form's email that couldn't be sent is tried again for about a day.", nil)
 		<div class="toolbar">
 			@FilterForm("/admin/emails") {
+				@SearchBox("q", d.Query, "Search by address")
 				@StatusFilter("status", d.Status, "Every status", EmailStatuses)
 				@StatusFilter("kind", d.Kind, "Every kind", EmailKinds)
 			}
@@ -15,7 +16,7 @@ templ EmailsPage(d EmailsData) {
 		@Results(d.Path, "data-card") {
 			if len(d.Rows) == 0 {
 				if d.Filtered() || d.Page > 1 {
-					@EmptyState("mail", "No matches", "Try another status or kind.")
+					@EmptyState("mail", "No matches", "Try another search, status or kind.")
 				} else {
 					@EmptyState("mail", "No emails yet", "The emails the forms and the inbox send appear here.")
 				}
@@ -35,6 +36,7 @@ templ EmailsPage(d EmailsData) {
 								<td role="cell" class="change-what">
 									<strong>{ EmailKindLabel(m.Kind) }</strong>
 									<a href={ templ.SafeURL(EnquiryURL(m.Number)) }>{ m.Subject }</a>
+									<small>About <a class="email-enquiry" href={ templ.SafeURL(EnquiryURL(m.Number)) }>{ EnquiryTitle(m.EnquiryKind, m.Number) }</a></small>
 									if m.SentBy != "" {
 										<small>Sent by { m.SentBy }</small>
 									}

@@ -34,8 +34,8 @@ type EmailsData struct {
 	Rows         []repository.EmailRow
 }
 
-// Filtered reports whether the log shows one status or one kind.
-func (d EmailsData) Filtered() bool { return d.Status != "" || d.Kind != "" }
+// Filtered reports whether the log shows one status, one kind or a search.
+func (d EmailsData) Filtered() bool { return d.Status != "" || d.Kind != "" || d.Query != "" }
 
 // PageURL is this filter's page n.
 func (d EmailsData) PageURL(n int) string {
@@ -46,6 +46,9 @@ func (d EmailsData) PageURL(n int) string {
 	if d.Kind != "" {
 		v.Set("kind", d.Kind)
 	}
+	if d.Query != "" {
+		v.Set("q", d.Query)
+	}
 	if n > 1 {
 		v.Set("page", strconv.Itoa(n))
 	}
@@ -55,10 +58,10 @@ func (d EmailsData) PageURL(n int) string {
 	return "/admin/emails?" + v.Encode()
 }
 
-// EmailStatusBadge is an email's status as a badge's tone and words; a sent one has none.
+// EmailStatusBadge is an email's status as a badge's tone and words, a sent one's green like the others' colours.
 func EmailStatusBadge(status string) (Tone, string) {
 	for _, o := range EmailStatuses {
-		if o.Value == status && status != repository.EmailSent {
+		if o.Value == status {
 			return o.Tone, o.Label
 		}
 	}

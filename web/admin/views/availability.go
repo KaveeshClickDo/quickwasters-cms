@@ -38,3 +38,18 @@ func AvailabilityEnd(until, now time.Time) string {
 	}
 	return clock + " on " + u.Format("Mon 2 Jan")
 }
+
+// EndChoice is the end chosen for the bar: as sent when the form is drawn again, a time chosen when the bar that's up
+// fills the form, and two hours otherwise.
+func (d AvailabilityData) EndChoice() string {
+	switch {
+	case d.Form.Value("ends") != "":
+		return d.Form.Value("ends")
+	case d.Form.Value("until") != "":
+		return "other"
+	}
+	return "2h"
+}
+
+// SixOffered reports whether Until 6pm today is still to come in London.
+func (d AvailabilityData) SixOffered() bool { return d.Now.In(London).Hour() < 18 }

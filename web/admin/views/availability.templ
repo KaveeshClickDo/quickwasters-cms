@@ -43,13 +43,28 @@ templ AvailabilityPage(d AvailabilityData) {
 							<p>It shows on every page straight away, and until the time you choose.</p>
 						</div>
 					</div>
-					<form data-unsaved-warning class="form-grid card-body" method="post" action="/admin/availability">
+					<form data-unsaved-warning class="form-grid card-body availability-form" method="post" action="/admin/availability">
 						@FormError(d.Form.Error)
 						@FieldSpan("full", "What it says", "One short line, up to 90 characters, such as: Next slot: today 2pm to 4pm.", d.Form.Err("text")) {
 							<input type="text" name="text" maxlength="90" required autocomplete="off" value={ d.Form.Value("text") }/>
 						}
-						@FieldSpan("full", "Shows until", "London time, within the next 7 days.", d.Form.Err("until")) {
-							<input type="datetime-local" name="until" required min={ d.Min } max={ d.Max } value={ d.Form.Value("until") }/>
+						// The end: a quick choice, worked out when it's saved, or a time chosen, whose box shows only then (admin.css).
+						<fieldset class={ "field", "full", "availability-ends", templ.KV("has-error", d.Form.Err("ends") != "") }>
+							<legend class="field-label">Shows for</legend>
+							<div class="choice-pills">
+								@endChoice("2h", "For 2 hours", d.EndChoice())
+								if d.SixOffered() {
+									@endChoice("6pm", "Until 6pm today", d.EndChoice())
+								}
+								@endChoice("noon", "Until tomorrow noon", d.EndChoice())
+								@endChoice("other", "Choose a time", d.EndChoice())
+							</div>
+							if d.Form.Err("ends") != "" {
+								<em>{ d.Form.Err("ends") }</em>
+							}
+						</fieldset>
+						@FieldSpan("full availability-other", "It stops at", "London time, within the next 7 days.", d.Form.Err("until")) {
+							<input type="datetime-local" name="until" min={ d.Min } max={ d.Max } value={ d.Form.Value("until") }/>
 						}
 						@SaveActions("Show the bar")
 					</form>
@@ -57,4 +72,12 @@ templ AvailabilityPage(d AvailabilityData) {
 			</div>
 		</div>
 	</div>
+}
+
+// endChoice is one of the bar's quick ends, as a pill.
+templ endChoice(value, label, chosen string) {
+	<label class="choice-pill">
+		<input type="radio" name="ends" value={ value } checked?={ value == chosen }/>
+		<span>{ label }</span>
+	</label>
 }
