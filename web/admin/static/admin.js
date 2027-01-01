@@ -121,6 +121,55 @@
     row.remove();
   });
 
+  // ---- Email address boxes (Settings) ---------------------------------------
+  // One box per address. Add another copies the row template, up to the list's
+  // data-max; a row's x removes it, or empties the last box left. Each change
+  // fires input on the list, so the form counts as changed.
+  function updateEmailAdder(list) {
+    var add = list.parentElement.querySelector("[data-add-email]");
+    var max = parseInt(list.getAttribute("data-max"), 10) || 5;
+    if (add) add.hidden = list.querySelectorAll("[data-email-row]").length >= max;
+  }
+  function showEmailAdders() {
+    document.querySelectorAll("[data-email-rows]").forEach(updateEmailAdder);
+  }
+  showEmailAdders();
+  document.addEventListener("htmx:afterSwap", showEmailAdders);
+  document.addEventListener("click", function (event) {
+    var add = event.target.closest("[data-add-email]");
+    var remove = event.target.closest("[data-remove-email]");
+    if (!add && !remove) return;
+    var field = (add || remove).closest("fieldset");
+    var list = field && field.querySelector("[data-email-rows]");
+    if (!list) return;
+    if (add) {
+      var template = field.querySelector("template[data-email-row-template]");
+      var row = template.content.firstElementChild.cloneNode(true);
+      list.appendChild(row);
+      row.querySelector("input").focus();
+    } else {
+      var gone = remove.closest("[data-email-row]");
+      if (list.querySelectorAll("[data-email-row]").length > 1) gone.remove();
+      else gone.querySelector("input").value = "";
+      var first = list.querySelector("input");
+      if (first) first.focus();
+    }
+    updateEmailAdder(list);
+    list.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Settings' test email goes to the saved addresses, so after a change not
+  // saved yet it waits, and says why.
+  document.addEventListener("input", function (event) {
+    if (!event.target.closest || !event.target.closest("[data-office-emails]")) return;
+    document.querySelectorAll("[data-test-email]").forEach(function (test) {
+      var button = test.querySelector("button[type=submit]");
+      var note = test.querySelector("[data-test-email-note]");
+      if (button) button.disabled = true;
+      if (note) note.hidden = false;
+    });
+  });
+
   // ---- Password fields ------------------------------------------------------
   // The eye button shows and hides what was typed. It stays hidden until this
   // script runs, and a form always sends its passwords as password fields, so
