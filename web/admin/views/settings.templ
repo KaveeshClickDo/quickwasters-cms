@@ -14,7 +14,7 @@ templ SettingsPage(d SettingsData) {
 							<p>Quote requests, contact messages and data requests come here, with every answer.</p>
 						</div>
 					</div>
-					<form class="form-grid card-body" method="post" action="/admin/settings/office-emails" data-office-emails>
+					<form data-unsaved-warning class="form-grid card-body" method="post" action="/admin/settings/office-emails" data-office-emails>
 						@FormError(d.Office.Error)
 						<fieldset class={ "field", "full", "email-list", templ.KV("has-error", d.Office.Err("office_emails") != "") }>
 							<legend class="field-label">Email addresses</legend>
@@ -61,7 +61,7 @@ templ SettingsPage(d SettingsData) {
 							<p>What robots.txt lets AI companies' crawlers do with the site.</p>
 						</div>
 					</div>
-					<form class="form-grid card-body" method="post" action="/admin/settings/ai">
+					<form data-unsaved-warning class="form-grid card-body" method="post" action="/admin/settings/ai">
 						<label class="check-row full">
 							<input type="checkbox" class="switch" role="switch" name="ai_search" checked?={ d.Settings.AISearch }/>
 							<span>

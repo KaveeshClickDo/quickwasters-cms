@@ -14,7 +14,7 @@ templ AccountPage(d AccountData) {
 							<p>{ d.User.Email }, with the { RoleLabel(d.User.Role) } role</p>
 						</div>
 					</div>
-					<form class="form-grid card-body" method="post" action="/admin/account/name">
+					<form data-unsaved-warning class="form-grid card-body" method="post" action="/admin/account/name">
 						@FormError(d.NameForm.Error)
 						@FieldSpan("full", "Name", "The other staff see it, and so does the change log.", d.NameForm.Err("name")) {
 							<input name="name" value={ d.NameForm.Value("name") } required maxlength="120" autocomplete="name"/>

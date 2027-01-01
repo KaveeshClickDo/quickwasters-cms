@@ -3,7 +3,7 @@ package views
 // Parts shared by the editor pages.
 
 templ SEOForm(action string, f Form) {
-	<form class="form-grid" hx-post={ action } hx-target="this" hx-swap="outerHTML" novalidate>
+	<form data-unsaved-warning class="form-grid" hx-post={ action } hx-target="this" hx-swap="outerHTML" novalidate>
 		@SectionHeading("globe", "Search engines", "The page uses these exactly. Left empty, the post's own title and summary are used.", nil)
 		@FormError(f.Error)
 		@FieldSpan("full", "SEO title", "About 50–60 characters; shown as the search result's headline.", f.Err("seo_title")) {

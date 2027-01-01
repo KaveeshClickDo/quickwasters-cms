@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -617,4 +618,23 @@ func TestSidebarMenu(t *testing.T) {
 		t.Error("Your account has a link in the menu too")
 	}
 	expect(t, "Settings", e.get("/admin/settings"), 200, `<span class="eyebrow">Admin</span>`)
+}
+
+// The forms that edit something warn before the page is left with changes not saved (admin.js): the post's three tabs,
+// Settings, the availability bar, the gallery's, the account name, an enquiry's note, and the price and reply boxes.
+func TestEditingFormsWarnBeforeLeaving(t *testing.T) {
+	e := setup(t)
+	expect(t, "category", e.do("POST", "/admin/blog-categories", url.Values{"name": {"Furniture"}}), 204)
+	w := e.do("POST", "/admin/blogs", url.Values{"title": {"Old sofas"}, "category_id": {e.category("Furniture").ID}, "summary": {"S"}, "content": {"<p>C</p>"}})
+	post := "/admin/blogs/" + regexp.MustCompile(`/admin/blogs/([^?]+)`).FindStringSubmatch(w.Header().Get("HX-Redirect"))[1]
+	quote := strconv.FormatInt(e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Jane Smith", Email: "jane@example.com"}), 10)
+	for page, want := range map[string]int{
+		"/admin/blogs/new": 1, post: 1, post + "?tab=image": 1, post + "?tab=seo": 1, "/admin/settings": 2, "/admin/availability": 1,
+		"/admin/gallery/new": 1, "/admin/account": 1, "/admin/enquiries/" + quote: 1, "/admin/enquiries/" + quote + "/price": 1,
+		"/admin/enquiries/" + quote + "/reply": 1,
+	} {
+		if n := strings.Count(e.get(page).Body.String(), "<form data-unsaved-warning "); n != want {
+			t.Errorf("%s: %d forms warn before leaving, want %d", page, n, want)
+		}
+	}
 }

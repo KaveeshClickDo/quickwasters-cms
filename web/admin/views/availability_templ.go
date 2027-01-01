@@ -117,7 +117,7 @@ func AvailabilityPage(d AvailabilityData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</h2><p>It shows on every page straight away, and until the time you choose.</p></div></div><form class=\"form-grid card-body\" method=\"post\" action=\"/admin/availability\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</h2><p>It shows on every page straight away, and until the time you choose.</p></div></div><form data-unsaved-warning class=\"form-grid card-body\" method=\"post\" action=\"/admin/availability\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
