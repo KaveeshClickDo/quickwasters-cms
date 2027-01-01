@@ -1,10 +1,14 @@
 -- Admin. Every update sets updated_at; inserts get it from the column default.
 
 -- name: AdminCounts :one
-select (select count(*) from blog_posts)::bigint as blogs,
-       (select count(*) from blog_categories)::bigint as blog_categories,
-       (select count(*) from users)::bigint as users,
-       (select count(*) from enquiries where status = 'new')::bigint as new_enquiries;
+-- The dashboard's numbers: the enquiries waiting at each step, and the blog's
+-- posts by status (a published post dated to come is scheduled).
+select (select count(*) from enquiries where status = 'new')::bigint as new_enquiries,
+       (select count(*) from enquiries where status = 'price_sent')::bigint as prices_waiting,
+       (select count(*) from enquiries where status = 'booked')::bigint as booked,
+       (select count(*) from blog_posts where status = 'draft')::bigint as drafts,
+       (select count(*) from blog_posts where status = 'published' and published_at > now())::bigint as scheduled,
+       (select count(*) from blog_posts where status = 'published' and published_at <= now())::bigint as published;
 
 -- ---- Blog categories --------------------------------------------------------
 

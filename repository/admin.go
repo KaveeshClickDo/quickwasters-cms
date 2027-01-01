@@ -64,12 +64,18 @@ func rows(n int64, err error) error {
 	return nil
 }
 
-// AdminCounts are the dashboard totals.
-type AdminCounts struct{ Blogs, BlogCategories, Users, NewEnquiries int }
+// AdminCounts are the dashboard's numbers: the enquiries waiting at each step, and the blog's posts by status.
+type AdminCounts struct {
+	NewEnquiries, PricesWaiting, Booked int
+	Drafts, Scheduled, Published        int // a published post dated to come is scheduled
+}
 
 func (p *Postgres) AdminCounts(ctx context.Context) (AdminCounts, error) {
 	r, err := p.q.AdminCounts(ctx)
-	return AdminCounts{int(r.Blogs), int(r.BlogCategories), int(r.Users), int(r.NewEnquiries)}, err
+	return AdminCounts{
+		NewEnquiries: int(r.NewEnquiries), PricesWaiting: int(r.PricesWaiting), Booked: int(r.Booked),
+		Drafts: int(r.Drafts), Scheduled: int(r.Scheduled), Published: int(r.Published),
+	}, err
 }
 
 // ---- Blog categories ---------------------------------------------------------

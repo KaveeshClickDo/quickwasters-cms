@@ -32,10 +32,11 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 type DashboardData struct {
 	Counts repository.AdminCounts
-	Latest []repository.AdminEnquiryRow // the newest enquiries, spam left out
-	Emails repository.UnsentEmails      // the forms' emails not sent yet, or not at all this week
+	Latest []repository.AdminEnquiryRow   // the newest enquiries, spam left out
+	Prices []repository.AdminPriceWaiting // the prices waiting longest for an answer
+	Emails repository.UnsentEmails        // the forms' emails not sent yet, or not at all this week
 	// What the person's role may use, so the dashboard shows only that.
-	Inbox, Blog, Staff bool
+	Inbox, Blog bool
 	// The gallery: Gallery for those who check its photos, with how many wait; Upload for the crew, who upload them.
 	Gallery, Upload bool
 	GalleryDrafts   int
@@ -44,57 +45,88 @@ type DashboardData struct {
 // Intro is the line under the dashboard's heading, by what the role may use.
 func (d DashboardData) Intro() string {
 	switch {
-	case d.Staff:
-		return "Enquiries, the blog and staff accounts at a glance."
 	case d.Inbox && d.Blog:
-		return "Enquiries and the blog at a glance."
+		return "What's waiting for the office, and the blog's posts."
 	case d.Inbox:
-		return "The enquiries at a glance."
+		return "What's waiting for the office."
 	case d.Blog:
-		return "The blog at a glance."
+		return "The blog's posts."
 	case d.Upload:
 		return "The photos of your jobs, for the website's gallery."
 	}
 	return "You're signed in."
 }
 
+// EmailsNotSent is how many of the forms' emails wait to be tried again, or couldn't be sent at all this week.
+func (d DashboardData) EmailsNotSent() int { return d.Emails.Waiting + d.Emails.Failed }
+
+// EmailsHint says what became of the emails EmailsNotSent counts.
+func (d DashboardData) EmailsHint() string {
+	switch {
+	case d.Emails.Failed > 0:
+		return "Couldn't be sent this week"
+	case d.Emails.Waiting > 0:
+		return "Will be tried again"
+	}
+	return "All sent"
+}
+
+// EmailsURL is the sending log at those emails: the ones not sent at all first, then the ones waiting.
+func (d DashboardData) EmailsURL() string {
+	switch {
+	case d.Emails.Failed > 0:
+		return "/admin/emails?status=failed"
+	case d.Emails.Waiting > 0:
+		return "/admin/emails?status=pending"
+	}
+	return "/admin/emails"
+}
+
 templ Dashboard(d DashboardData) {
 	<div class="page">
 		@PageHeader("Overview", "Dashboard", d.Intro(), nil)
-		if d.Inbox || d.Blog || d.Staff {
+		if d.Inbox {
+			<h2 class="dashboard-group">Office</h2>
 			<div class="stat-grid">
-				if d.Inbox {
-					@stat("New enquiries", itoa(d.Counts.NewEnquiries), ternary(d.Counts.NewEnquiries == 0, "Nothing waiting", "Waiting for the office"), InboxURL("new", "", "", "", 1), "inbox")
-				}
+				@stat("New enquiries", itoa(d.Counts.NewEnquiries), ternary(d.Counts.NewEnquiries == 0, "Nothing waiting", "Waiting for the office"), InboxURL(repository.StatusNew, "", "", "", 1), "inbox")
+				@stat("Prices waiting for an answer", itoa(d.Counts.PricesWaiting), ternary(d.Counts.PricesWaiting == 0, "None waiting", "Emailed, not booked yet"), InboxURL(repository.StatusPriceSent, "", "", "", 1), "send")
+				@stat("Booked jobs", itoa(d.Counts.Booked), ternary(d.Counts.Booked == 0, "None booked", "To do"), InboxURL(repository.StatusBooked, "", "", "", 1), "calendar")
+				@stat("Emails not sent", itoa(d.EmailsNotSent()), d.EmailsHint(), d.EmailsURL(), "mail")
+			</div>
+		}
+		if d.Gallery || d.Blog {
+			<h2 class="dashboard-group">Website</h2>
+			<div class="stat-grid">
 				if d.Gallery {
-					@stat("Gallery photos", itoa(d.GalleryDrafts), ternary(d.GalleryDrafts == 0, "Nothing waiting", "Waiting to be checked"), "/admin/gallery?status=draft", "image")
+					@stat("Photos to check", itoa(d.GalleryDrafts), ternary(d.GalleryDrafts == 0, "Nothing waiting", "Waiting to be checked"), "/admin/gallery?status=draft", "image")
 				}
 				if d.Blog {
-					@stat("Blog posts", itoa(d.Counts.Blogs), "", "/admin/blogs", "book-open")
-					@stat("Blog categories", itoa(d.Counts.BlogCategories), "", "/admin/blog-categories", "folder")
-				}
-				if d.Staff {
-					@stat("Staff accounts", itoa(d.Counts.Users), "", "/admin/staff", "users")
+					@stat("Draft posts", itoa(d.Counts.Drafts), ternary(d.Counts.Drafts == 0, "None", "Not on the site yet"), "/admin/blogs", "pen-line")
+					@stat("Scheduled posts", itoa(d.Counts.Scheduled), ternary(d.Counts.Scheduled == 0, "None", "Going out on their dates"), "/admin/blogs", "clock-3")
+					@stat("Published posts", itoa(d.Counts.Published), "On the blog", "/admin/blogs", "book-open")
 				}
 			</div>
-		} else if d.Upload {
-			<section class="card" aria-labelledby="dashboard-upload">
-				<div class="card-header">
-					<div>
-						<h2 id="dashboard-upload">Photos of your jobs</h2>
-						<p>Before and after, for the website's gallery. The office checks each one first.</p>
+		}
+		if !d.Inbox && !d.Gallery && !d.Blog {
+			if d.Upload {
+				<section class="card" aria-labelledby="dashboard-upload">
+					<div class="card-header">
+						<div>
+							<h2 id="dashboard-upload">Photos of your jobs</h2>
+							<p>Before and after, for the website's gallery. The office checks each one first.</p>
+						</div>
 					</div>
-				</div>
-				<div class="card-body dashboard-upload">
-					<a class="btn btn-primary" href="/admin/gallery/new">
-						@Icon("upload", 16)
-						Upload photos
-					</a>
-					<a class="btn btn-secondary" href="/admin/gallery">Your uploads</a>
-				</div>
-			</section>
-		} else {
-			@EmptyState("users", "Nothing here for your role yet", "The admin has no pages for your role yet.")
+					<div class="card-body dashboard-upload">
+						<a class="btn btn-primary" href="/admin/gallery/new">
+							@Icon("upload", 16)
+							Upload photos
+						</a>
+						<a class="btn btn-secondary" href="/admin/gallery">Your uploads</a>
+					</div>
+				</section>
+			} else {
+				@EmptyState("users", "Nothing here for your role yet", "The admin has no pages for your role yet.")
+			}
 		}
 		if d.Inbox && (d.Emails.Waiting > 0 || d.Emails.Failed > 0) {
 			<div class="dashboard-notices">
@@ -113,7 +145,10 @@ templ Dashboard(d DashboardData) {
 			</div>
 		}
 		if d.Inbox {
-			@latestEnquiries(d.Latest)
+			<div class="dashboard-lists">
+				@latestEnquiries(d.Latest)
+				@pricesWaiting(d.Prices)
+			</div>
 		}
 	</div>
 }
@@ -132,9 +167,34 @@ templ latestEnquiries(rows []repository.AdminEnquiryRow) {
 					<li>
 						<a href={ templ.SafeURL(EnquiryURL(r.Number)) }>
 							<strong>{ ternary(r.Name == "", "No name given", r.Name) }</strong>
-							<span>{ EnquiryTitle(r.Kind, r.Number) } · { Day(r.CreatedAt) }, { Clock(r.CreatedAt) }</span>
+							<span>{ EnquiryTitle(r.Kind, r.Number) } · { ReceivedDay(r.CreatedAt) }, { Clock(r.CreatedAt) }</span>
 						</a>
 						@StatusBadge(StatusOf(r.Status))
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// pricesWaiting are the enquiries whose price has waited longest for the customer's answer, to follow up.
+templ pricesWaiting(rows []repository.AdminPriceWaiting) {
+	<section class="card" aria-labelledby="prices-waiting">
+		<header class="card-header">
+			<h2 id="prices-waiting">Prices waiting longest</h2>
+			<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(InboxURL(repository.StatusPriceSent, "", "", "", 1)) }>See all</a>
+		</header>
+		if len(rows) == 0 {
+			@EmptyState("send", "None waiting", "An enquiry whose price was emailed waits here until it's booked, the longest first.")
+		} else {
+			<ul class="latest-list">
+				for _, p := range rows {
+					<li>
+						<a href={ templ.SafeURL(EnquiryURL(p.Number)) }>
+							<strong>{ ternary(p.Name == "", "No name given", p.Name) }</strong>
+							<span>{ EnquiryTitle(p.Kind, p.Number) } · { PriceWait(p) }</span>
+						</a>
+						@StatusBadge(StatusOf(repository.StatusPriceSent))
 					</li>
 				}
 			</ul>

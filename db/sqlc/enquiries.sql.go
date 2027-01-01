@@ -514,6 +514,50 @@ func (q *Queries) AdminLockEnquiry(ctx context.Context, number *int64) (AdminLoc
 	return i, err
 }
 
+const adminPricesWaiting = `-- name: AdminPricesWaiting :many
+select number, kind, name, price_pence, price_sent_at
+  from enquiries
+ where status = 'price_sent'
+ order by price_sent_at nulls last, created_at, number
+ limit $1::int
+`
+
+type AdminPricesWaitingRow struct {
+	Number      *int64
+	Kind        string
+	Name        string
+	PricePence  *int32
+	PriceSentAt *time.Time
+}
+
+// For the dashboard: the enquiries whose price went longest ago without a
+// booking, oldest first.
+func (q *Queries) AdminPricesWaiting(ctx context.Context, lim int32) ([]AdminPricesWaitingRow, error) {
+	rows, err := q.db.Query(ctx, adminPricesWaiting, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminPricesWaitingRow{}
+	for rows.Next() {
+		var i AdminPricesWaitingRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Kind,
+			&i.Name,
+			&i.PricePence,
+			&i.PriceSentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminRecordPrice = `-- name: AdminRecordPrice :execrows
 update enquiries set price_pence = $1, price_sent_at = now(),
        status = $2, updated_at = now()

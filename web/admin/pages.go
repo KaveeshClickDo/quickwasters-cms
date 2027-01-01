@@ -49,7 +49,7 @@ func listData(r *http.Request, shown, total int, singular, plural string) views.
 // number of staff accounts.
 func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 	u := auth.FromContext(r.Context())
-	d := views.DashboardData{Inbox: u.May(auth.Inbox), Blog: u.May(auth.Blog), Staff: u.May(auth.OwnerOnly), Gallery: u.May(auth.GalleryCheck)}
+	d := views.DashboardData{Inbox: u.May(auth.Inbox), Blog: u.May(auth.Blog), Gallery: u.May(auth.GalleryCheck)}
 	d.Upload = u.May(auth.Gallery) && !d.Gallery
 	if d.Gallery {
 		n, err := a.Store.AdminCountGalleryDrafts(r.Context())
@@ -59,7 +59,7 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		d.GalleryDrafts = n
 	}
-	if d.Inbox || d.Blog || d.Staff {
+	if d.Inbox || d.Blog {
 		counts, err := a.Store.AdminCounts(r.Context())
 		if err != nil {
 			a.fail(w, r, err)
@@ -74,6 +74,10 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Latest = latest.Rows
+		if d.Prices, err = a.Store.AdminPricesWaiting(r.Context(), 5); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 		if d.Emails, err = a.Store.AdminUnsentEmails(r.Context()); err != nil {
 			a.fail(w, r, err)
 			return

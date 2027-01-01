@@ -298,7 +298,7 @@ func TestAdminWrites(t *testing.T) {
 		t.Fatalf("SEO not cleared: %+v", b.SEO)
 	}
 	counts, err := p.AdminCounts(ctx)
-	if err != nil || counts.Blogs != 1 || counts.BlogCategories != 2 {
+	if err != nil || counts.Drafts+counts.Scheduled+counts.Published != 1 {
 		t.Fatalf("AdminCounts: %+v, %v", counts, err)
 	}
 
