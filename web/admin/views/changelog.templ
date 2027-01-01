@@ -4,7 +4,7 @@ package views
 
 templ ChangeLogPage(d ChangeLogData) {
 	<div class="page">
-		@PageHeader("Staff", "Change log", "Who changed what in the admin, and who signed in, newest first. An enquiry is named by its number only.", nil)
+		@PageHeader("Admin", "Change log", "Who changed what in the admin, and who signed in, newest first. An enquiry is named by its number only.", nil)
 		<div class="toolbar">
 			@FilterForm("/admin/change-log") {
 				@StatusFilter("who", d.Who, "Everyone", d.People)

@@ -50,6 +50,19 @@ func isActive(current, href string) bool {
 	return current == href || strings.HasPrefix(current, href+"/")
 }
 
+// navActive reports whether the link stands for the page open now: its own, or one it's Also for.
+func navActive(current string, item NavItem) bool {
+	if isActive(current, item.Href) {
+		return true
+	}
+	for _, also := range item.Also {
+		if isActive(current, also) {
+			return true
+		}
+	}
+	return false
+}
+
 templ themeIcons() {
 	<span class="when-light">
 		@Icon("moon", 17)
@@ -83,9 +96,11 @@ templ Page(shell Shell, collapsed bool) {
 					<nav class="sidebar-nav">
 						for _, group := range NavFor(shell.User) {
 							<div class="nav-group">
-								<span class="nav-label">{ group.Label }</span>
+								if group.Label != "" {
+									<span class="nav-label">{ group.Label }</span>
+								}
 								for _, item := range group.Items {
-									<a href={ templ.SafeURL(item.Href) } class={ templ.KV("active", isActive(shell.Path, item.Href)) } title={ item.Label }>
+									<a href={ templ.SafeURL(item.Href) } class={ templ.KV("active", navActive(shell.Path, item)) } title={ item.Label }>
 										@Icon(item.Icon, 17)
 										<span>{ item.Label }</span>
 										if NavCount(shell, item) > 0 {
@@ -95,25 +110,21 @@ templ Page(shell Shell, collapsed bool) {
 								}
 							</div>
 						}
-						<div class="nav-group">
-							<span class="nav-label">Site</span>
-							<a href="/" target="_blank" rel="noopener" title="View the website">
-								@Icon("external-link", 17)
-								<span>View website</span>
-							</a>
-						</div>
 					</nav>
 					<div class="sidebar-footer">
 						if shell.User != nil {
-							<a class="sidebar-user" href="/admin/account" title={ "Your account: " + shell.User.DisplayName() }>
+							<a class={ "sidebar-user", templ.KV("active", isActive(shell.Path, "/admin/account")) } href="/admin/account" title={ "Your account: " + shell.User.DisplayName() }>
 								<div class="avatar">{ Initials(shell.User.DisplayName()) }</div>
 								<div class="sidebar-user-details">
 									<strong>{ shell.User.DisplayName() }</strong>
-									<span>{ shell.User.Email }</span>
+									<span>Your account</span>
 								</div>
 							</a>
 						}
 						<div class="sidebar-actions">
+							<a class="sidebar-action" href="/" target="_blank" rel="noopener" aria-label="View the website" title="View the website">
+								@Icon("external-link", 17)
+							</a>
 							<button class="sidebar-action" type="button" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode">
 								@themeIcons()
 							</button>

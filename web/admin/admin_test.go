@@ -229,22 +229,27 @@ func TestEveryAddressNamesItsRoles(t *testing.T) {
 	(&routeTable{a: a, mux: http.NewServeMux(), access: map[string]auth.Access{}}).handle("GET /admin/x", nil, func(http.ResponseWriter, *http.Request) {})
 }
 
-// The sidebar shows each role the links it may use, and hides a group with none.
+// The sidebar shows each role the links it may use, in the order they're used most, and hides a group with none. Your
+// account and the website are in the sidebar's foot, the blog's categories on the posts page.
 func TestNavFollowsTheRole(t *testing.T) {
 	labels := func(u *auth.User) string {
 		var l []string
 		for _, g := range views.NavFor(u) {
 			for _, it := range g.Items {
-				l = append(l, g.Label+"/"+it.Label)
+				if g.Label == "" {
+					l = append(l, it.Label)
+				} else {
+					l = append(l, g.Label+"/"+it.Label)
+				}
 			}
 		}
 		return strings.Join(l, ", ")
 	}
 	for role, want := range map[string]string{
-		auth.RoleOwner:  "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Office/Availability bar, Content/Blog posts, Content/Blog categories, Content/Gallery, Content/Redirects, Staff/Staff accounts, Staff/Change log, Staff/Settings",
-		auth.RoleOffice: "Overview/Dashboard, Overview/Your account, Office/Enquiries, Office/Emails, Office/Availability bar, Content/Gallery",
-		auth.RoleWriter: "Overview/Dashboard, Overview/Your account, Content/Blog posts, Content/Blog categories",
-		auth.RoleCrew:   "Overview/Dashboard, Overview/Your account, Content/Gallery",
+		auth.RoleOwner:  "Dashboard, Office/Enquiries, Office/Availability bar, Office/Sent emails, Website/Blog posts, Website/Gallery, Admin/Staff accounts, Admin/Redirects, Admin/Change log, Admin/Settings",
+		auth.RoleOffice: "Dashboard, Office/Enquiries, Office/Availability bar, Office/Sent emails, Website/Gallery",
+		auth.RoleWriter: "Dashboard, Website/Blog posts",
+		auth.RoleCrew:   "Dashboard, Website/Gallery",
 	} {
 		if got := labels(&auth.User{Role: role}); got != want {
 			t.Errorf("%s: %s", role, got)

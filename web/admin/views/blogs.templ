@@ -13,7 +13,7 @@ type BlogsData struct {
 
 templ BlogsPage(d BlogsData) {
 	<div class="page">
-		@PageHeader("Content", "Blog posts", "Posts on /blog/, newest first.", newBlogButton())
+		@PageHeader("Website", "Blog posts", "Posts on /blog/, newest first.", blogListActions())
 		@Toolbar(d.Count) {
 			@FilterForm("/admin/blogs") {
 				@SearchBox("q", d.Query, "Search posts")
@@ -73,6 +73,16 @@ templ BlogsPage(d BlogsData) {
 	</div>
 }
 
+// blogListActions are the posts list's buttons: the categories, which have no link of their own in the sidebar, and a
+// new post.
+templ blogListActions() {
+	<a class="btn btn-secondary" href="/admin/blog-categories">
+		@Icon("folder", 16)
+		Categories
+	</a>
+	@newBlogButton()
+}
+
 templ newBlogButton() {
 	<a class="btn btn-primary" href="/admin/blogs/new">
 		@Icon("plus", 16)
@@ -97,9 +107,9 @@ templ BlogEditorPage(e BlogEditor) {
 			All posts
 		</a>
 		if e.Blog == nil {
-			@PageHeader("Content", "New post", "It's kept as a draft, which visitors can't see: add its pictures, cover and SEO fields, then publish it.", nil)
+			@PageHeader("Blog posts", "New post", "It's kept as a draft, which visitors can't see: add its pictures, cover and SEO fields, then publish it.", nil)
 		} else {
-			@PageHeader("Content", e.Blog.Title, "/"+e.Blog.Slug+"/ · updated "+DateTime(e.Blog.UpdatedAt), blogActions(e.Blog))
+			@PageHeader("Blog posts", e.Blog.Title, "/"+e.Blog.Slug+"/ · updated "+DateTime(e.Blog.UpdatedAt), blogActions(e.Blog))
 			<nav class="tabs" aria-label="Post sections">
 				for _, t := range blogTabs {
 					<a href={ templ.SafeURL("/admin/blogs/" + e.Blog.ID + "?tab=" + t.Value) } class={ "tab", templ.KV("active", e.Tab == t.Value) }>{ t.Label }</a>

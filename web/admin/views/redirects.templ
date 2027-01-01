@@ -4,7 +4,7 @@ package views
 
 templ RedirectsPage(d RedirectsData) {
 	<div class="page">
-		@PageHeader("Content", "Redirects", "The rules that send the old site's addresses on, the most used first. Each takes one hop to a page that's there.", OpenModalButton("New redirect", "plus", "/admin/redirects/new"))
+		@PageHeader("Admin", "Redirects", "The rules that send the old site's addresses on, the most used first. Each takes one hop to a page that's there.", OpenModalButton("New redirect", "plus", "/admin/redirects/new"))
 		<div class="toolbar">
 			@FilterForm("/admin/redirects") {
 				@SearchBox("q", d.Query, "Search the addresses and notes")

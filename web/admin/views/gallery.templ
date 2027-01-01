@@ -11,7 +11,7 @@ templ galleryUploadButton() {
 
 templ GalleryPage(d GalleryData) {
 	<div class="page">
-		@PageHeader("Content", "Gallery", d.Intro(), galleryUploadButton())
+		@PageHeader("Website", "Gallery", d.Intro(), galleryUploadButton())
 		if d.CanCheck {
 			<div class="toolbar">
 				@FilterForm("/admin/gallery") {
@@ -58,7 +58,7 @@ templ GalleryPage(d GalleryData) {
 
 templ GalleryNewPage(d GalleryNewData) {
 	<div class="page">
-		@PageHeader("Content", "Upload a job's photos", "From a phone or a computer. The office checks the photos before they go on the website's gallery.", nil)
+		@PageHeader("Gallery", "Upload a job's photos", "From a phone or a computer. The office checks the photos before they go on the website's gallery.", nil)
 		<div class="account-grid">
 			<div class="account-col">
 				<section class="card" aria-labelledby="gallery-new">
@@ -100,7 +100,7 @@ templ GalleryNewPage(d GalleryNewData) {
 
 templ GalleryItemPage(d GalleryItemData) {
 	<div class="page">
-		@PageHeader("Content", d.Card.Title, d.Card.Where(), nil)
+		@PageHeader("Gallery", d.Card.Title, d.Card.Where(), nil)
 		<div class="gallery-item">
 			<div class="gallery-photos">
 				if d.Card.Before != nil {

@@ -106,7 +106,7 @@ type categoryResource struct {
 
 func (a *Admin) blogCategoryResource() categoryResource {
 	s := a.Store
-	kind := views.CategoryKind{Base: "/admin/blog-categories", Eyebrow: "Content", Title: "Blog categories", Description: "Each has a page at /category/<slug>/. A category with posts cannot be deleted.", Noun: "Blog category", UsesLabel: "Posts", Icon: "folder", Slug: true}
+	kind := views.CategoryKind{Base: "/admin/blog-categories", Eyebrow: "Blog posts", Title: "Blog categories", Description: "Each has a page at /category/<slug>/. A category with posts cannot be deleted.", Noun: "Blog category", UsesLabel: "Posts", Icon: "folder", Slug: true, Back: "/admin/blogs", BackLabel: "All posts"}
 	return categoryResource{
 		kind: kind,
 		list: func(r *http.Request) ([]repository.AdminCategory, error) { return s.AdminBlogCategories(r.Context()) },

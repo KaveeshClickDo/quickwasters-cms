@@ -160,7 +160,8 @@ templ stat(label, value, hint, href, icon string) {
 // CategoryKind configures a category page.
 type CategoryKind struct {
 	Base, Eyebrow, Title, Description, Noun, UsesLabel, Icon string
-	Slug                                                    bool // has a public slug
+	Slug                                                    bool   // has a public slug
+	Back, BackLabel                                         string // the page it belongs to, linked above the title
 }
 
 type CategoriesData struct {
@@ -171,6 +172,12 @@ type CategoriesData struct {
 
 templ CategoriesPage(d CategoriesData) {
 	<div class="page">
+		if d.Kind.Back != "" {
+			<a class="back-link" href={ templ.SafeURL(d.Kind.Back) }>
+				@Icon("arrow-left", 15)
+				{ d.Kind.BackLabel }
+			</a>
+		}
 		@PageHeader(d.Kind.Eyebrow, d.Kind.Title, d.Kind.Description, OpenModalButton("New "+lowerFirst(d.Kind.Noun), "plus", d.Kind.Base+"/new"))
 		@Toolbar(d.Count) {
 			@FilterForm(d.Kind.Base) {

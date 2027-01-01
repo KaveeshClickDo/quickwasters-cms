@@ -31,7 +31,7 @@ func RedirectsPage(d RedirectsData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = PageHeader("Content", "Redirects", "The rules that send the old site's addresses on, the most used first. Each takes one hop to a page that's there.", OpenModalButton("New redirect", "plus", "/admin/redirects/new")).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = PageHeader("Admin", "Redirects", "The rules that send the old site's addresses on, the most used first. Each takes one hop to a page that's there.", OpenModalButton("New redirect", "plus", "/admin/redirects/new")).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
