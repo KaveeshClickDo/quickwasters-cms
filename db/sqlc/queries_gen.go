@@ -60,6 +60,7 @@ var AllQueries = map[string]string{
 	"AdminLockEnquiry":               adminLockEnquiry,
 	"AdminLockOwners":                adminLockOwners,
 	"AdminPostOrCategoryAt":          adminPostOrCategoryAt,
+	"AdminPricesWaiting":             adminPricesWaiting,
 	"AdminPromoteUser":               adminPromoteUser,
 	"AdminPublishBlog":               adminPublishBlog,
 	"AdminPublishGalleryItem":        adminPublishGalleryItem,

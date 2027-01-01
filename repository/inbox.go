@@ -225,6 +225,27 @@ func (p *Postgres) AdminEnquiryBoroughs(ctx context.Context) ([]string, error) {
 	return p.q.AdminListEnquiryBoroughs(ctx)
 }
 
+// AdminPriceWaiting is an enquiry whose price is waiting for the customer's answer.
+type AdminPriceWaiting struct {
+	Number      int64
+	Kind, Name  string
+	PricePence  *int32
+	PriceSentAt *time.Time
+}
+
+// AdminPricesWaiting are the n enquiries whose price went longest ago without a booking, oldest first.
+func (p *Postgres) AdminPricesWaiting(ctx context.Context, n int) ([]AdminPriceWaiting, error) {
+	rows, err := p.q.AdminPricesWaiting(ctx, int32(n))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AdminPriceWaiting, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AdminPriceWaiting{Number: deref(r.Number), Kind: r.Kind, Name: r.Name, PricePence: r.PricePence, PriceSentAt: r.PriceSentAt})
+	}
+	return out, nil
+}
+
 // AdminCountNewEnquiries is how many enquiries are waiting for the office.
 func (p *Postgres) AdminCountNewEnquiries(ctx context.Context) (int, error) {
 	n, err := p.q.AdminCountNewEnquiries(ctx)

@@ -94,28 +94,36 @@ func (q *Queries) AdminBlogSlugTaken(ctx context.Context, arg AdminBlogSlugTaken
 
 const adminCounts = `-- name: AdminCounts :one
 
-select (select count(*) from blog_posts)::bigint as blogs,
-       (select count(*) from blog_categories)::bigint as blog_categories,
-       (select count(*) from users)::bigint as users,
-       (select count(*) from enquiries where status = 'new')::bigint as new_enquiries
+select (select count(*) from enquiries where status = 'new')::bigint as new_enquiries,
+       (select count(*) from enquiries where status = 'price_sent')::bigint as prices_waiting,
+       (select count(*) from enquiries where status = 'booked')::bigint as booked,
+       (select count(*) from blog_posts where status = 'draft')::bigint as drafts,
+       (select count(*) from blog_posts where status = 'published' and published_at > now())::bigint as scheduled,
+       (select count(*) from blog_posts where status = 'published' and published_at <= now())::bigint as published
 `
 
 type AdminCountsRow struct {
-	Blogs          int64
-	BlogCategories int64
-	Users          int64
-	NewEnquiries   int64
+	NewEnquiries  int64
+	PricesWaiting int64
+	Booked        int64
+	Drafts        int64
+	Scheduled     int64
+	Published     int64
 }
 
 // Admin. Every update sets updated_at; inserts get it from the column default.
+// The dashboard's numbers: the enquiries waiting at each step, and the blog's
+// posts by status (a published post dated to come is scheduled).
 func (q *Queries) AdminCounts(ctx context.Context) (AdminCountsRow, error) {
 	row := q.db.QueryRow(ctx, adminCounts)
 	var i AdminCountsRow
 	err := row.Scan(
-		&i.Blogs,
-		&i.BlogCategories,
-		&i.Users,
 		&i.NewEnquiries,
+		&i.PricesWaiting,
+		&i.Booked,
+		&i.Drafts,
+		&i.Scheduled,
+		&i.Published,
 	)
 	return i, err
 }

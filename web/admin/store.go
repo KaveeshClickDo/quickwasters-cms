@@ -32,6 +32,7 @@ type Store interface {
 	AdminAddMedia(ctx context.Context, m repository.MediaInput) error
 
 	AdminEnquiries(ctx context.Context, f repository.EnquiryFilter) (repository.AdminEnquiryPage, error)
+	AdminPricesWaiting(ctx context.Context, n int) ([]repository.AdminPriceWaiting, error)
 	AdminEnquiryBoroughs(ctx context.Context) ([]string, error)
 	AdminEnquiry(ctx context.Context, number int64) (*repository.AdminEnquiry, error)
 	AdminSetEnquiryStatus(ctx context.Context, number int64, status, userID string) (bool, error)

@@ -132,6 +132,15 @@ update enquiries set price_pence = sqlc.arg('price_pence'), price_sent_at = now(
 -- aren't in the database: the caller deletes them first.
 delete from enquiries where id = $1;
 
+-- name: AdminPricesWaiting :many
+-- For the dashboard: the enquiries whose price went longest ago without a
+-- booking, oldest first.
+select number, kind, name, price_pence, price_sent_at
+  from enquiries
+ where status = 'price_sent'
+ order by price_sent_at nulls last, created_at, number
+ limit sqlc.arg('lim')::int;
+
 -- name: AdminCountNewEnquiries :one
 -- The enquiries waiting for the office, for the sidebar on every admin page.
 select count(*)::int from enquiries where status = 'new';

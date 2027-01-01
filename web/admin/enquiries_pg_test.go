@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -802,5 +803,47 @@ func TestEnquiryStepsAndHistory(t *testing.T) {
 	}
 	if !strings.Contains(body, `<li class="timeline-item is-status">`) || !strings.Contains(body, "Quote request from the website, sent from ") {
 		t.Error("the status changes aren't marked, or where it came from isn't said")
+	}
+}
+
+// The dashboard shows the work waiting: the enquiries at each step, the emails not sent, the blog's posts by status,
+// and the prices waiting longest for an answer, the longest first, with the price and how long ago it went.
+func TestDashboardShowsTheWorkWaiting(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	quote, contact, _ := e.threeEnquiries()
+	older := e.enquiry(repository.EnquiryInput{Kind: repository.KindQuote, Name: "Pat Older", Email: "pat@example.com"})
+	e.exec("update enquiries set status = 'price_sent', price_pence = 18500, price_sent_at = now() - interval '3 days' where number = $1", quote)
+	e.exec("update enquiries set status = 'price_sent', price_pence = 9000, price_sent_at = now() - interval '6 days' where number = $1", older)
+	e.exec("update enquiries set status = 'booked' where number = $1", contact)
+	count := func(q string) string {
+		var n int
+		if err := e.tx.QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return strconv.Itoa(n)
+	}
+	body := e.get("/admin").Body.String()
+	for label, want := range map[string]string{
+		"New enquiries":                count("select count(*) from enquiries where status = 'new'"),
+		"Prices waiting for an answer": count("select count(*) from enquiries where status = 'price_sent'"),
+		"Booked jobs":                  count("select count(*) from enquiries where status = 'booked'"),
+		"Emails not sent":              "0",
+		"Draft posts":                  count("select count(*) from blog_posts where status = 'draft'"),
+		"Scheduled posts":              count("select count(*) from blog_posts where status = 'published' and published_at > now()"),
+		"Published posts":              count("select count(*) from blog_posts where status = 'published' and published_at <= now()"),
+	} {
+		if !regexp.MustCompile(regexp.QuoteMeta(label+"</span>") + `\s*<strong class="stat-value">` + want + `</strong>`).MatchString(body) {
+			t.Errorf("the dashboard's %q isn't %s", label, want)
+		}
+	}
+	expect(t, "dashboard", e.get("/admin"), 200, "All sent", `href="/admin/emails"`, `href="/admin/enquiries?status=price_sent"`,
+		`href="/admin/enquiries?status=booked"`, "Prices waiting longest", "£90 emailed 6 days ago", "£185 emailed 3 days ago")
+	prices := body[strings.Index(body, `id="prices-waiting"`):]
+	if older, newer := strings.Index(prices, "Pat Older"), strings.Index(prices, "Jane Smith"); older < 0 || newer < older {
+		t.Error("the prices waiting aren't the longest first")
+	}
+	if strings.Contains(body, "Blog categories") || strings.Contains(body, `class="stat-label">Staff accounts`) {
+		t.Error("the dashboard still counts categories or staff accounts")
 	}
 }

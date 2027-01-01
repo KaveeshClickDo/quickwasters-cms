@@ -40,7 +40,7 @@ type fakeAdmin struct {
 }
 
 func (*fakeAdmin) AdminCounts(context.Context) (repository.AdminCounts, error) {
-	return repository.AdminCounts{Blogs: 2, BlogCategories: 1, Users: 2, NewEnquiries: 1}, nil
+	return repository.AdminCounts{NewEnquiries: 1, Drafts: 1, Published: 2}, nil
 }
 
 func (*fakeAdmin) AdminCountNewEnquiries(context.Context) (int, error) { return 1, nil }
@@ -49,6 +49,10 @@ func (*fakeAdmin) AdminCountGalleryDrafts(context.Context) (int, error) { return
 
 func (*fakeAdmin) AdminUnsentEmails(context.Context) (repository.UnsentEmails, error) {
 	return repository.UnsentEmails{}, nil
+}
+
+func (*fakeAdmin) AdminPricesWaiting(context.Context, int) ([]repository.AdminPriceWaiting, error) {
+	return nil, nil
 }
 
 func (*fakeAdmin) AdminEnquiries(context.Context, repository.EnquiryFilter) (repository.AdminEnquiryPage, error) {
@@ -539,10 +543,10 @@ func TestEachRoleSeesItsOwnPages(t *testing.T) {
 		shows, hides []string
 		refused      []string
 	}{
-		{"u2", "owner", []string{"New enquiries", "Latest enquiries", "Blog posts", "Staff accounts", "Gallery photos", `href="/admin/enquiries"`, `href="/admin/blog-categories"`, `href="/admin/gallery"`}, nil, nil},
-		{"u3", "office", []string{"New enquiries", "Latest enquiries", "Gallery photos", `href="/admin/enquiries"`, `href="/admin/gallery"`}, []string{"Blog posts", "Staff accounts", `href="/admin/blogs"`}, []string{"/admin/blogs", "/admin/blog-categories", "/admin/enquiries/export"}},
-		{"u4", "writer", []string{"Blog posts", `href="/admin/blogs"`}, []string{"New enquiries", "Latest enquiries", "Staff accounts", `href="/admin/enquiries"`, `href="/admin/gallery"`}, []string{"/admin/enquiries", "/admin/enquiries/12", "/admin/gallery"}},
-		{"u1", "crew", []string{"Photos of your jobs", `href="/admin/gallery/new"`, `href="/admin/gallery"`}, []string{"New enquiries", "Blog posts", "Gallery photos", `href="/admin/enquiries"`, `href="/admin/blogs"`}, []string{"/admin/enquiries", "/admin/blogs"}},
+		{"u2", "owner", []string{"New enquiries", "Prices waiting for an answer", "Latest enquiries", "Prices waiting longest", "Draft posts", "Photos to check", "Staff accounts", `href="/admin/enquiries"`, `href="/admin/blogs"`, `href="/admin/gallery"`}, nil, nil},
+		{"u3", "office", []string{"New enquiries", "Booked jobs", "Latest enquiries", "Photos to check", `href="/admin/enquiries"`, `href="/admin/gallery"`}, []string{"Draft posts", "Staff accounts", `href="/admin/blogs"`}, []string{"/admin/blogs", "/admin/blog-categories", "/admin/enquiries/export"}},
+		{"u4", "writer", []string{"Draft posts", "Published posts", `href="/admin/blogs"`}, []string{"New enquiries", "Latest enquiries", "Staff accounts", `href="/admin/enquiries"`, `href="/admin/gallery"`}, []string{"/admin/enquiries", "/admin/enquiries/12", "/admin/gallery"}},
+		{"u1", "crew", []string{"Photos of your jobs", `href="/admin/gallery/new"`, `href="/admin/gallery"`}, []string{"New enquiries", "Draft posts", "Photos to check", `href="/admin/enquiries"`, `href="/admin/blogs"`}, []string{"/admin/enquiries", "/admin/blogs"}},
 	} {
 		as := e.signedIn(tc.id)
 		rec := get(e.h, "/admin", as)
