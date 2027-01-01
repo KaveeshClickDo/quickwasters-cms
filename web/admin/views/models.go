@@ -23,10 +23,12 @@ type Flash struct {
 	Message string `json:"message"`
 }
 
-// NavItem is one sidebar link, shown to the roles Access names. Count names the number shown beside it, if any.
+// NavItem is one sidebar link, shown to the roles Access names. Count names the number shown beside it, if any. Also
+// names other pages the link stands for, so it's marked while one of them is open (Blog posts for its categories).
 type NavItem struct {
 	Href, Label, Icon, Count string
 	Access                   auth.Access
+	Also                     []string
 }
 
 // CountNewEnquiries is the count of enquiries waiting for the office.
@@ -43,33 +45,33 @@ func NavCount(shell Shell, item NavItem) int {
 	return shell.Counts[item.Count]
 }
 
-// NavGroup is a labelled group of sidebar links.
+// NavGroup is a group of sidebar links, with a label unless it's the first.
 type NavGroup struct {
 	Label string
 	Items []NavItem
 }
 
-// Nav is the side navigation, each link with the roles that may use its pages.
+// Nav is the side navigation, each link with the roles that may use its pages, in the order the pages are used most:
+// the office's daily work first, then the website's content, then the owner's pages. Your account (the name at the
+// sidebar's foot) and the website are in the foot, not here.
 var Nav = []NavGroup{
-	{"Overview", []NavItem{
-		{"/admin", "Dashboard", "layout-dashboard", "", auth.AnyStaff},
-		{"/admin/account", "Your account", "settings", "", auth.AnyStaff},
+	{"", []NavItem{
+		{Href: "/admin", Label: "Dashboard", Icon: "layout-dashboard", Access: auth.AnyStaff},
 	}},
 	{"Office", []NavItem{
-		{"/admin/enquiries", "Enquiries", "inbox", CountNewEnquiries, auth.Inbox},
-		{"/admin/emails", "Emails", "mail", "", auth.Inbox},
-		{"/admin/availability", "Availability bar", "calendar", "", auth.Inbox},
+		{Href: "/admin/enquiries", Label: "Enquiries", Icon: "inbox", Count: CountNewEnquiries, Access: auth.Inbox},
+		{Href: "/admin/availability", Label: "Availability bar", Icon: "calendar", Access: auth.Inbox},
+		{Href: "/admin/emails", Label: "Sent emails", Icon: "mail", Access: auth.Inbox},
 	}},
-	{"Content", []NavItem{
-		{"/admin/blogs", "Blog posts", "book-open", "", auth.Blog},
-		{"/admin/blog-categories", "Blog categories", "folder", "", auth.Blog},
-		{"/admin/gallery", "Gallery", "image", CountGalleryDrafts, auth.Gallery},
-		{"/admin/redirects", "Redirects", "route", "", auth.OwnerOnly},
+	{"Website", []NavItem{
+		{Href: "/admin/blogs", Label: "Blog posts", Icon: "book-open", Access: auth.Blog, Also: []string{"/admin/blog-categories"}},
+		{Href: "/admin/gallery", Label: "Gallery", Icon: "image", Count: CountGalleryDrafts, Access: auth.Gallery},
 	}},
-	{"Staff", []NavItem{
-		{"/admin/staff", "Staff accounts", "users", "", auth.OwnerOnly},
-		{"/admin/change-log", "Change log", "clock-3", "", auth.OwnerOnly},
-		{"/admin/settings", "Settings", "list-checks", "", auth.OwnerOnly},
+	{"Admin", []NavItem{
+		{Href: "/admin/staff", Label: "Staff accounts", Icon: "users", Access: auth.OwnerOnly},
+		{Href: "/admin/redirects", Label: "Redirects", Icon: "route", Access: auth.OwnerOnly},
+		{Href: "/admin/change-log", Label: "Change log", Icon: "clock-3", Access: auth.OwnerOnly},
+		{Href: "/admin/settings", Label: "Settings", Icon: "settings", Access: auth.OwnerOnly},
 	}},
 }
 

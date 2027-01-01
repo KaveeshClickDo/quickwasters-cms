@@ -31,7 +31,7 @@ func ChangeLogPage(d ChangeLogData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = PageHeader("Staff", "Change log", "Who changed what in the admin, and who signed in, newest first. An enquiry is named by its number only.", nil).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = PageHeader("Admin", "Change log", "Who changed what in the admin, and who signed in, newest first. An enquiry is named by its number only.", nil).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

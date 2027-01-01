@@ -31,7 +31,7 @@ func EmailsPage(d EmailsData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = PageHeader("Office", "Emails", "Every email sent about an enquiry, newest first. A form's email that couldn't be sent is tried again for about a day.", nil).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = PageHeader("Office", "Sent emails", "Every email sent about an enquiry, newest first. A form's email that couldn't be sent is tried again for about a day.", nil).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

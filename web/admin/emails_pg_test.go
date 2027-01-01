@@ -51,7 +51,7 @@ func TestSendingLog(t *testing.T) {
 	waiting := "Not sent yet, tried once: it&#39;s tried again at 15:04 on 2 Jan 2030. The last try: the email service is down"
 
 	log := e.get("/admin/emails")
-	expect(t, "the log", log, 200, "<h1", "Emails", "3 emails", "Sending again", waiting, "Quote request 1 from Jane Smith",
+	expect(t, "the log", log, 200, "<h1", "Sent emails", "3 emails", "Sending again", waiting, "Quote request 1 from Jane Smith",
 		"the address was refused", "Your quote from Quick Wasters (reference 1)", "Sent by Ada", `href="`+page+`"`)
 	if n := strings.Count(log.Body.String(), "Try again now"); n != 2 {
 		t.Errorf("Try again on %d emails, want 2: the form's two", n)

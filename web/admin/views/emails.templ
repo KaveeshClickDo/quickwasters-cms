@@ -4,7 +4,7 @@ package views
 
 templ EmailsPage(d EmailsData) {
 	<div class="page">
-		@PageHeader("Office", "Emails", "Every email sent about an enquiry, newest first. A form's email that couldn't be sent is tried again for about a day.", nil)
+		@PageHeader("Office", "Sent emails", "Every email sent about an enquiry, newest first. A form's email that couldn't be sent is tried again for about a day.", nil)
 		<div class="toolbar">
 			@FilterForm("/admin/emails") {
 				@StatusFilter("status", d.Status, "Every status", EmailStatuses)

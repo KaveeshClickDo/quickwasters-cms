@@ -35,7 +35,7 @@ func (a *Admin) emailsPage(w http.ResponseWriter, r *http.Request) {
 	if res.Total == 1 {
 		count = "1 email"
 	}
-	a.page(w, r, "Emails", views.EmailsPage(views.EmailsData{
+	a.page(w, r, "Sent emails", views.EmailsPage(views.EmailsData{
 		ListData: views.ListData{Path: r.URL.RequestURI(), Count: count, Total: res.Total},
 		Status:   f.Status, Kind: f.Kind,
 		Page: f.Page, Pages: (res.Total + repository.EmailPageSize - 1) / repository.EmailPageSize, Rows: res.Rows,

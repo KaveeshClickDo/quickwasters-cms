@@ -597,3 +597,24 @@ func countLog(t *testing.T, e *env, subject, action string) int {
 	}
 	return n
 }
+
+// The sidebar: the blog's categories open from the posts page and mark Blog posts in the menu, and the foot links to
+// Your account and the website.
+func TestSidebarMenu(t *testing.T) {
+	e := setup(t)
+	expect(t, "the posts page", e.get("/admin/blogs"), 200, `href="/admin/blog-categories"`, "Categories", "New post",
+		`href="/admin/blogs" class="active"`)
+	categories := e.get("/admin/blog-categories")
+	expect(t, "the categories page", categories, 200, `class="back-link" href="/admin/blogs"`, "All posts",
+		`href="/admin/blogs" class="active"`, `<span class="eyebrow">Blog posts</span>`)
+	if strings.Contains(categories.Body.String(), `<span>Blog categories</span>`) {
+		t.Error("the categories have a link of their own in the menu")
+	}
+	account := e.get("/admin/account")
+	expect(t, "Your account", account, 200, `class="sidebar-user active" href="/admin/account"`, "<span>Your account</span>",
+		`href="/" target="_blank" rel="noopener" aria-label="View the website"`, `<span class="eyebrow">Account</span>`)
+	if strings.Contains(account.Body.String(), `class="active" title="Your account"`) {
+		t.Error("Your account has a link in the menu too")
+	}
+	expect(t, "Settings", e.get("/admin/settings"), 200, `<span class="eyebrow">Admin</span>`)
+}

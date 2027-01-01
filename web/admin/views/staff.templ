@@ -6,7 +6,7 @@ import "quickwasters-cms/repository"
 
 templ StaffPage(d StaffData) {
 	<div class="page">
-		@PageHeader("Staff", "Staff accounts", "Who can sign in to the admin, and with which role. An invite emails the person a link to set their password, which works once, for 7 days.", OpenModalButton("Invite someone", "plus", "/admin/staff/new"))
+		@PageHeader("Admin", "Staff accounts", "Who can sign in to the admin, and with which role. An invite emails the person a link to set their password, which works once, for 7 days.", OpenModalButton("Invite someone", "plus", "/admin/staff/new"))
 		<div class="toolbar">
 			<span class="toolbar-count" id="result-count">{ d.Count }</span>
 		</div>

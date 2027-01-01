@@ -286,13 +286,13 @@ code {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 0;
+  padding: 6px 0;
   scrollbar-width: none;
 }
 .nav-group {
   display: grid;
   gap: 2px;
-  padding: 8px 0;
+  padding: 6px 0;
 }
 .nav-label {
   padding: 4px 10px 6px;
@@ -387,7 +387,7 @@ code {
 }
 .sidebar-actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 .sidebar-action {
@@ -405,6 +405,9 @@ code {
 .sidebar-action:hover {
   color: var(--sidebar-text-strong);
   background: var(--sidebar-hover);
+}
+a.sidebar-action {
+  text-decoration: none;
 }
 
 .sidebar-collapsed .brand {
@@ -466,10 +469,14 @@ code {
   max-width: 680px;
   color: var(--text-3);
 }
+/* The buttons wrap rather than push the page wider than the screen. */
 .page-header-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .eyebrow {
   color: var(--accent-text);
@@ -661,8 +668,10 @@ code {
    Toolbar, search, selects
    ========================================================================== */
 
+/* The count goes to a line of its own when the filters fill the row, never under them. */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 14px;
@@ -920,6 +929,14 @@ tbody tr:hover {
 }
 tbody tr:last-child td {
   border-bottom: 0;
+}
+/* A table's titles are links in the accent colour, underlined on hover. */
+tbody td a:not(.btn) {
+  text-decoration: none;
+}
+tbody td a:not(.btn):hover,
+tbody td a:not(.btn):focus-visible {
+  text-decoration: underline;
 }
 tr.is-clickable {
   cursor: pointer;
@@ -1326,13 +1343,28 @@ tr.is-clickable {
   }
   .sidebar-actions,
   .sidebar-collapsed .sidebar-actions {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
+  }
+  /* Thumb-sized: the links and the close button 44 px. */
+  .sidebar-nav a {
+    height: 44px;
+  }
+  .sidebar-action {
+    height: 40px;
+  }
+  .sidebar .brand-logo img {
+    width: 72%;
   }
   .sidebar-collapse {
     display: none;
   }
   .mobile-close {
-    display: block;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    top: -6px;
+    right: -4px;
   }
   .scrim {
     display: block;
@@ -1392,8 +1424,16 @@ tr.is-clickable {
   .page-header h1 {
     font-size: 22px;
   }
+  .page-header-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
   .page-header-actions .btn {
     width: 100%;
+  }
+  .page-header-actions .badge {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
   .toolbar {
     flex-wrap: wrap;
@@ -1674,6 +1714,8 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
    while a long post scrolls; the editing area is light in both themes, so its
    headings are dark there too. */
 .data-card.editor-card { overflow: visible; }
+/* The editor keeps to its column whatever the post holds: a picture whose file is missing, or a long link. */
+.rich-wrap { min-width: 0; }
 .rich-tools .ql-toolbar.ql-snow { position: sticky; top: 0; z-index: 4; }
 @media (max-width: 780px) { .rich-tools .ql-toolbar.ql-snow { top: 56px; } }
 .rich-editor .ql-editor :is(h1, h2, h3, h4, h5, h6) { color: #1b2420; font-family: inherit; letter-spacing: 0; }
@@ -1849,6 +1891,9 @@ dialog.qw-dialog::backdrop { background: #07110bb3; backdrop-filter: blur(3px); 
   display: block;
   min-width: 180px;
   max-width: 340px;
+}
+.enquiry-table .enquiry-ref {
+  white-space: nowrap;
 }
 .enquiry-files {
   display: inline-flex;
@@ -2313,13 +2358,20 @@ a.file-view:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* The name at the sidebar's foot opens Your account, which has no link in the menu. */
 .sidebar-user {
+  margin: -5px -6px;
+  padding: 5px 6px;
+  border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
 }
-.sidebar-user:hover strong,
-.sidebar-user:focus-visible strong {
-  text-decoration: underline;
+.sidebar-user:hover,
+.sidebar-user:focus-visible {
+  background: var(--sidebar-hover);
+}
+.sidebar-user.active {
+  background: var(--sidebar-active);
 }
 .money-field {
   position: relative;

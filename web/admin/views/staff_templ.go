@@ -33,7 +33,7 @@ func StaffPage(d StaffData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = PageHeader("Staff", "Staff accounts", "Who can sign in to the admin, and with which role. An invite emails the person a link to set their password, which works once, for 7 days.", OpenModalButton("Invite someone", "plus", "/admin/staff/new")).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = PageHeader("Admin", "Staff accounts", "Who can sign in to the admin, and with which role. An invite emails the person a link to set their password, which works once, for 7 days.", OpenModalButton("Invite someone", "plus", "/admin/staff/new")).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

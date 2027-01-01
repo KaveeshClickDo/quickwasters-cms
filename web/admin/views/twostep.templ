@@ -76,7 +76,7 @@ templ RecoveryCodesPage(d RecoveryCodesData) {
 // AccountRecoveryCodes shows new recovery codes once, inside the admin.
 templ AccountRecoveryCodes(codes []string) {
 	<div class="page">
-		@PageHeader("Overview", "Your recovery codes", "Your old codes no longer work.", nil)
+		@PageHeader("Account", "Your recovery codes", "Your old codes no longer work.", nil)
 		<section class="card recovery-card">
 			@recoveryCodes(codes)
 			<a class="btn btn-primary" href="/admin/account">I've kept them: back to your account</a>
