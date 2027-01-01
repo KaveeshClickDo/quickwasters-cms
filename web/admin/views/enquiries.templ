@@ -150,6 +150,10 @@ templ EnquiryPage(d EnquiryData) {
 		</a>
 		@PageHeader("Enquiries", EnquiryTitle(d.Enquiry.Kind, d.Enquiry.Number), "From "+ternary(d.Enquiry.Name == "", "someone who gave no name", d.Enquiry.Name)+", received "+DateTime(d.Enquiry.CreatedAt)+".", enquiryActions(d.Enquiry))
 		<div class="enquiry-layout">
+			// First, so a phone shows the status under the buttons; on a wide screen the grid puts it in the side column.
+			<div class="enquiry-status-slot">
+				@EnquiryStatus(d.Enquiry)
+			</div>
 			<div class="enquiry-main">
 				@enquiryCustomer(d.Enquiry)
 				if len(d.Enquiry.Answers) > 0 || d.Enquiry.Message != "" {
@@ -172,20 +176,20 @@ templ EnquiryPage(d EnquiryData) {
 					</section>
 				}
 				@enquiryFiles(d.Enquiry, d.FilesShown)
-				@EnquiryEmails(d.Enquiry.Number, d.Emails)
-				@EnquiryNotes(d.Enquiry, Form{})
+				@EnquiryHistory(d.Enquiry, d.Emails, Form{})
 			</div>
 			<div class="enquiry-side">
-				@EnquiryStatus(d.Enquiry)
 				@enquiryDetails(d.Enquiry, d.CanDelete)
 			</div>
 		</div>
 	</div>
 }
 
-// EnquiryStatus shows an enquiry's status, with a button for each other
-// status: one press moves it there, and the change is noted. While it's spam,
-// it also says why, when the form gave a reason (its spam trap filled).
+// EnquiryStatus shows an enquiry's status as steps, New to Done: each step
+// passed is marked, the one it's at says so, and a press on another moves it
+// there, the change noted. The next step it usually takes is the main button,
+// and Spam sits apart. While it's spam, it also says why, when the form gave a
+// reason (its spam trap filled).
 templ EnquiryStatus(e *repository.AdminEnquiry) {
 	<section class="card" id="enquiry-status-card" aria-labelledby="enquiry-status">
 		<header class="card-header">
@@ -196,80 +200,49 @@ templ EnquiryStatus(e *repository.AdminEnquiry) {
 			if e.Status == repository.StatusSpam && e.SpamReason != "" {
 				<p class="spam-reason"><strong>Why it's spam:</strong> { e.SpamReason }</p>
 			}
-			<p class="muted">Move it to:</p>
-			<div class="status-buttons">
-				for _, s := range EnquiryStatuses {
-					if s.Value != e.Status {
-						<button type="submit" name="status" value={ s.Value } class={ "btn", "btn-sm", templ.KV("btn-secondary", s.Value != repository.StatusSpam), templ.KV("btn-danger-outline", s.Value == repository.StatusSpam) }>{ s.Label }</button>
-					}
+			<ol class={ "status-steps", templ.KV("is-spam", e.Status == repository.StatusSpam) }>
+				for _, s := range StatusSteps() {
+					<li class={ "status-step", templ.KV("is-passed", StepPassed(s.Value, e.Status)), templ.KV("is-current", s.Value == e.Status) }>
+						if s.Value == e.Status {
+							<span class="status-step-label" aria-current="step">
+								<span class="status-step-dot" aria-hidden="true"></span>
+								{ s.Label }
+							</span>
+						} else {
+							<button type="submit" name="status" value={ s.Value } class="status-step-label" title={ "Move it to " + s.Label }>
+								<span class="status-step-dot" aria-hidden="true"></span>
+								{ s.Label }
+							</button>
+						}
+					</li>
+				}
+			</ol>
+			<div class="status-actions">
+				if next := NextStep(e.Status); next.Value != "" {
+					<button type="submit" name="status" value={ next.Value } class="btn btn-primary btn-sm">
+						@Icon("circle-check", 15)
+						{ next.Label }
+					</button>
+				}
+				if e.Status != repository.StatusSpam {
+					<button type="submit" name="status" value={ repository.StatusSpam } class="btn btn-danger-outline btn-sm">Mark as spam</button>
 				}
 			</div>
 		</form>
 	</section>
 }
 
-// EnquiryEmails are the emails about an enquiry, oldest first: the office's
-// copy of the form, the customer's confirmation and each price, with when,
-// to whom and by whom each was sent, whether it went, and what it said.
-templ EnquiryEmails(number int64, emails []repository.EnquiryEmail) {
-	<section class="card" id="enquiry-emails-card" aria-labelledby="enquiry-emails">
+// EnquiryHistory is what happened to an enquiry, oldest first (EnquiryTimeline),
+// with the box that adds a note under it.
+templ EnquiryHistory(e *repository.AdminEnquiry, emails []repository.EnquiryEmail, f Form) {
+	<section class="card" id="enquiry-history-card" aria-labelledby="enquiry-history">
 		<header class="card-header">
-			<h2 id="enquiry-emails">Emails</h2>
-			<p>What was sent about this enquiry. The customer's replies go to the office's mailbox.</p>
+			<h2 id="enquiry-history">History</h2>
+			<p>The emails sent about it and the office's notes, oldest first. Only the office sees the notes; the customer's replies go to the office's mailbox.</p>
 		</header>
 		<div class="card-body">
-			if len(emails) == 0 {
-				<p class="muted notes-empty">No emails kept for this enquiry yet.</p>
-			} else {
-				<ol class="note-list email-list">
-					for _, m := range emails {
-						<li>
-							<div class="note-meta">
-								<strong>{ EmailKindLabel(m.Kind) }</strong>
-								<span>{ DateTime(m.At) }</span>
-								if m.Status == repository.EmailFailed {
-									@Badge(ToneDanger, "Not sent")
-								} else if m.Status == repository.EmailPending {
-									@Badge(ToneWarning, "Sending again")
-								} else if m.Status == repository.EmailSkipped {
-									@Badge(ToneWarning, "Not sent")
-								}
-							</div>
-							<p class="email-meta">To { m.To }{ ternary(m.SentBy == "", ", sent by the site", ", sent by "+m.SentBy) }</p>
-							if p := EmailProblem(m.Status, m.Error, m.FromForm(), m.Tries, m.NextAttempt); p != "" {
-								<p class="email-problem">{ p }</p>
-							}
-							if CanRetry(m.FromForm(), m.Status) {
-								<form class="email-retry" method="post" action={ templ.SafeURL(EnquiryURL(number) + "/emails/" + m.ID + "/retry") } hx-post={ EnquiryURL(number) + "/emails/" + m.ID + "/retry" } hx-target="#enquiry-emails-card" hx-swap="outerHTML">
-									<button type="submit" class="btn btn-secondary btn-sm">
-										@Icon("rotate-ccw", 14)
-										Try again now
-									</button>
-								</form>
-							}
-							<details class="email-body">
-								<summary>{ m.Subject }</summary>
-								<p class="multiline">{ m.Text }</p>
-							</details>
-						</li>
-					}
-				</ol>
-			}
-		</div>
-	</section>
-}
-
-// EnquiryNotes are the office's notes on an enquiry, oldest first, and the
-// form that adds one.
-templ EnquiryNotes(e *repository.AdminEnquiry, f Form) {
-	<section class="card" id="enquiry-notes-card" aria-labelledby="enquiry-notes">
-		<header class="card-header">
-			<h2 id="enquiry-notes">Notes</h2>
-			<p>Only the office sees these.</p>
-		</header>
-		<div class="card-body">
-			@EnquiryNoteList(e, false)
-			<form data-unsaved-warning class="note-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/notes") } hx-post={ EnquiryURL(e.Number) + "/notes" } hx-target="#enquiry-notes-card" hx-swap="outerHTML" novalidate>
+			@EnquiryTimeline(e, emails, false)
+			<form data-unsaved-warning class="note-form" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/notes") } hx-post={ EnquiryURL(e.Number) + "/notes" } hx-target="#enquiry-history-card" hx-swap="outerHTML" novalidate>
 				@FormError(f.Error)
 				<label class={ "field", templ.KV("has-error", f.Err("body") != "") }>
 					<span class="field-label">Add a note</span>
@@ -288,6 +261,91 @@ templ EnquiryNotes(e *repository.AdminEnquiry, f Form) {
 			</form>
 		</div>
 	</section>
+}
+
+// EnquiryTimeline is an enquiry's history, oldest first: when it came, each
+// email about it (the office's copy of the form, the customer's confirmation,
+// each price and reply, with when, to whom and by whom it was sent, whether it
+// went, and its words), and each note (a status change is one). oob marks it
+// for HTMX to swap in beside another answer (a status change), leaving a note
+// being written as it is.
+templ EnquiryTimeline(e *repository.AdminEnquiry, emails []repository.EnquiryEmail, oob bool) {
+	<ol class="timeline" id="enquiry-timeline" { swapOOB(oob)... }>
+		for _, it := range HistoryOf(e, emails) {
+			switch it.Kind {
+				case "received":
+					<li class="timeline-item">
+						<span class="timeline-icon">
+							@Icon("inbox", 15)
+						</span>
+						<div class="timeline-body">
+							<div class="note-meta">
+								<strong>Received</strong>
+								<span>{ DateTime(it.At) }</span>
+							</div>
+							<p class="timeline-text">
+								{ KindLabel(e.Kind) } from the website{ ternary(SitePath(e.SourcePage) != "", ", sent from", "") }
+								if SitePath(e.SourcePage) != "" {
+									<a href={ SitePath(e.SourcePage) } target="_blank" rel="noopener">{ e.SourcePage }</a>
+								}
+							</p>
+						</div>
+					</li>
+				case "email":
+					<li class="timeline-item">
+						<span class="timeline-icon">
+							@Icon("mail", 15)
+						</span>
+						<div class="timeline-body">
+							<div class="note-meta">
+								<strong>{ EmailKindLabel(it.Email.Kind) }</strong>
+								<span>{ DateTime(it.At) }</span>
+								if it.Email.Status == repository.EmailFailed {
+									@Badge(ToneDanger, "Not sent")
+								} else if it.Email.Status == repository.EmailPending {
+									@Badge(ToneWarning, "Sending again")
+								} else if it.Email.Status == repository.EmailSkipped {
+									@Badge(ToneWarning, "Not sent")
+								}
+							</div>
+							<p class="email-meta">To { it.Email.To }{ ternary(it.Email.SentBy == "", ", sent by the site", ", sent by "+it.Email.SentBy) }</p>
+							if p := EmailProblem(it.Email.Status, it.Email.Error, it.Email.FromForm(), it.Email.Tries, it.Email.NextAttempt); p != "" {
+								<p class="email-problem">{ p }</p>
+							}
+							if CanRetry(it.Email.FromForm(), it.Email.Status) {
+								<form class="email-retry" method="post" action={ templ.SafeURL(EnquiryURL(e.Number) + "/emails/" + it.Email.ID + "/retry") } hx-post={ EnquiryURL(e.Number) + "/emails/" + it.Email.ID + "/retry" } hx-target="#enquiry-timeline" hx-swap="outerHTML">
+									<button type="submit" class="btn btn-secondary btn-sm">
+										@Icon("rotate-ccw", 14)
+										Try again now
+									</button>
+								</form>
+							}
+							<details class="email-body">
+								<summary>{ it.Email.Subject }</summary>
+								<p class="multiline">{ it.Email.Text }</p>
+							</details>
+						</div>
+					</li>
+				default:
+					<li class={ "timeline-item", templ.KV("is-status", IsStatusNote(it.Note.Body)) }>
+						<span class="timeline-icon">
+							if IsStatusNote(it.Note.Body) {
+								@Icon("circle-check", 15)
+							} else {
+								@Icon("sticky-note", 15)
+							}
+						</span>
+						<div class="timeline-body">
+							<div class="note-meta">
+								<strong>{ ternary(it.Note.Author == "", "Former staff", it.Note.Author) }</strong>
+								<span>{ DateTime(it.At) }</span>
+							</div>
+							<p class="multiline">{ it.Note.Body }</p>
+						</div>
+					</li>
+			}
+		}
+	</ol>
 }
 
 templ enquiryActions(e *repository.AdminEnquiry) {
@@ -394,28 +452,6 @@ templ detailValue(label, value string) {
 	<div>
 		<dt>{ label }</dt>
 		<dd>{ ternary(value == "", "Not given", value) }</dd>
-	</div>
-}
-
-// EnquiryNoteList is the notes alone. oob marks it for HTMX to swap in beside
-// another answer (a status change), leaving a note being written as it is.
-templ EnquiryNoteList(e *repository.AdminEnquiry, oob bool) {
-	<div id="enquiry-note-list" { swapOOB(oob)... }>
-		if len(e.Notes) == 0 {
-			<p class="muted notes-empty">No notes yet.</p>
-		} else {
-			<ol class="note-list">
-				for _, n := range e.Notes {
-					<li>
-						<div class="note-meta">
-							<strong>{ ternary(n.Author == "", "Former staff", n.Author) }</strong>
-							<span>{ DateTime(n.CreatedAt) }</span>
-						</div>
-						<p class="multiline">{ n.Body }</p>
-					</li>
-				}
-			</ol>
-		}
 	</div>
 }
 

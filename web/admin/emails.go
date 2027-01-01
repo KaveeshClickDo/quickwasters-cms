@@ -66,11 +66,16 @@ func (a *Admin) retryEmail(w http.ResponseWriter, r *http.Request) {
 		a.redirect(w, r, back)
 		return
 	}
+	e, err := a.Store.AdminEnquiry(r.Context(), number)
+	if err != nil {
+		a.serviceError(w, "show the history", err)
+		return
+	}
 	emails, err := a.Store.AdminEnquiryEmails(r.Context(), number)
 	if err != nil {
 		a.serviceError(w, "show the emails", err)
 		return
 	}
 	toast(w, "success", done)
-	a.render(w, r, http.StatusOK, views.EnquiryEmails(number, emails))
+	a.render(w, r, http.StatusOK, views.EnquiryTimeline(e, emails, false))
 }

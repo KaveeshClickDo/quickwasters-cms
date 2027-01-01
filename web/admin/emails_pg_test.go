@@ -72,7 +72,7 @@ func TestSendingLog(t *testing.T) {
 
 	// From the enquiry's page: its emails again, the confirmation waiting, and the change log says who asked.
 	w := e.do("POST", page+"/emails/"+confirmation+"/retry", nil)
-	expect(t, "tried again", w, 200, `id="enquiry-emails-card"`)
+	expect(t, "tried again", w, 200, `id="enquiry-timeline"`, `hx-target="#enquiry-timeline"`)
 	if !strings.Contains(w.Header().Get("HX-Trigger"), "It will be tried again within a minute.") {
 		t.Errorf("toast: %q", w.Header().Get("HX-Trigger"))
 	}

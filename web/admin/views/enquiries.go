@@ -2,6 +2,7 @@ package views
 
 import (
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -357,3 +358,68 @@ func FileSize(n int64) string {
 func FileURL(number int64, fileID, suffix string) templ.SafeURL {
 	return templ.SafeURL(EnquiryURL(number) + "/files/" + url.PathEscape(fileID) + suffix)
 }
+
+// StatusSteps are the steps an enquiry moves through, in order: every status but spam.
+func StatusSteps() []StatusOption {
+	var steps []StatusOption
+	for _, s := range EnquiryStatuses {
+		if s.Value != repository.StatusSpam {
+			steps = append(steps, s)
+		}
+	}
+	return steps
+}
+
+// StepPassed reports whether step comes before status among the steps; spam has passed none.
+func StepPassed(step, status string) bool {
+	at, i := -1, -1
+	for n, s := range StatusSteps() {
+		if s.Value == status {
+			at = n
+		}
+		if s.Value == step {
+			i = n
+		}
+	}
+	return at >= 0 && i >= 0 && i < at
+}
+
+// NextStep is the status an enquiry usually moves to from status, with its button's words: booked after a new one or
+// a price (a price goes with Email price), done after booked, and new again from spam. None once it's done.
+func NextStep(status string) StatusOption {
+	switch status {
+	case repository.StatusNew, repository.StatusPriceSent:
+		return StatusOption{Value: repository.StatusBooked, Label: "Mark as booked"}
+	case repository.StatusBooked:
+		return StatusOption{Value: repository.StatusDone, Label: "Mark as done"}
+	case repository.StatusSpam:
+		return StatusOption{Value: repository.StatusNew, Label: "Not spam: move to New"}
+	}
+	return StatusOption{}
+}
+
+// HistoryItem is one entry in an enquiry's history: when it came, an email about it, or a note.
+type HistoryItem struct {
+	Kind  string // "received", "email" or "note"
+	At    time.Time
+	Email repository.EnquiryEmail
+	Note  repository.AdminEnquiryNote
+}
+
+// HistoryOf is an enquiry's history, oldest first: when it came, then its emails and the office's notes in the order
+// they happened.
+func HistoryOf(e *repository.AdminEnquiry, emails []repository.EnquiryEmail) []HistoryItem {
+	items := []HistoryItem{{Kind: "received", At: e.CreatedAt}}
+	for _, m := range emails {
+		items = append(items, HistoryItem{Kind: "email", At: m.At, Email: m})
+	}
+	for _, n := range e.Notes {
+		items = append(items, HistoryItem{Kind: "note", At: n.CreatedAt, Note: n})
+	}
+	rest := items[1:]
+	sort.SliceStable(rest, func(i, j int) bool { return rest[i].At.Before(rest[j].At) })
+	return items
+}
+
+// IsStatusNote reports whether a note is the one the admin writes when the status changes.
+func IsStatusNote(body string) bool { return strings.HasPrefix(body, "Status changed from ") }
